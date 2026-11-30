@@ -1,8 +1,15 @@
 package com.mnml.launcher.ui.home
 
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,9 +34,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,12 +55,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -72,6 +85,7 @@ fun NiagaraHomeScreen(
     loadIcon: suspend (AppInfo) -> ImageBitmap?,
     onAppClick: (AppInfo) -> Unit,
     onAppLongClick: (AppInfo) -> Unit,
+    onOpenNotesPage: (noteId: String?) -> Unit,
     onSelectFavorites: () -> Unit,
     onSelectLetter: (Char) -> Unit,
     onOpenSearch: () -> Unit,
@@ -90,7 +104,7 @@ fun NiagaraHomeScreen(
 ) {
     var isScrubbingLocal by remember { mutableStateOf(false) }
     val contentAlpha by animateFloatAsState(
-        targetValue = if (isScrubbingLocal) 0.60f else 1f,
+        targetValue = if (isScrubbingLocal) 0.58f else 1f,
         animationSpec = tween(durationMillis = 140),
         label = "scrub_content_dim"
     )
@@ -108,11 +122,13 @@ fun NiagaraHomeScreen(
                 onLongClick = onOpenSettings
             )
     ) {
-        // Main left/center column (leaves clean breathing room for right-edge alphabet rail)
-        Crossfade(
+        AnimatedContent(
             targetState = state.homeMode,
-            animationSpec = tween(durationMillis = 160),
-            label = "home_mode_crossfade",
+            transitionSpec = {
+                (fadeIn(tween(190)) + slideInVertically(tween(190)) { it / 28 }) togetherWith
+                    (fadeOut(tween(140)) + slideOutVertically(tween(140)) { -it / 28 })
+            },
+            label = "home_mode_animated",
             modifier = Modifier
                 .fillMaxSize()
                 .padding(start = 28.dp, end = 52.dp)
@@ -126,6 +142,7 @@ fun NiagaraHomeScreen(
                         loadIcon = loadIcon,
                         onAppClick = onAppClick,
                         onAppLongClick = onAppLongClick,
+                        onOpenNotesPage = onOpenNotesPage,
                         onOpenFavoritesPicker = onOpenFavoritesPicker,
                         onOpenSearch = onOpenSearch,
                         onExpandNotifications = onExpandNotifications,
@@ -145,6 +162,8 @@ fun NiagaraHomeScreen(
                         activeLetter = state.activeLetter,
                         iconCacheKey = state.preferences.iconCacheKey,
                         circularIcons = state.preferences.circularIcons,
+                        iconSize = state.preferences.iconSizeDp.dp,
+                        showAppIcons = state.preferences.showAppIcons,
                         getCachedIcon = getCachedIcon,
                         loadIcon = loadIcon,
                         onAppClick = onAppClick,
@@ -154,7 +173,6 @@ fun NiagaraHomeScreen(
             }
         }
 
-        // Right-edge scrollable A-Z rail with continuous Niagara wave animation
         if (state.activeLetters.isNotEmpty()) {
             AlphabetRail(
                 letters = state.activeLetters,
@@ -176,6 +194,7 @@ fun NiagaraHomeScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FavoritesHomeContent(
     state: LauncherUiState,
@@ -183,6 +202,7 @@ private fun FavoritesHomeContent(
     loadIcon: suspend (AppInfo) -> ImageBitmap?,
     onAppClick: (AppInfo) -> Unit,
     onAppLongClick: (AppInfo) -> Unit,
+    onOpenNotesPage: (noteId: String?) -> Unit,
     onOpenFavoritesPicker: () -> Unit,
     onOpenSearch: () -> Unit,
     onExpandNotifications: () -> Unit,
@@ -195,15 +215,11 @@ private fun FavoritesHomeContent(
     onDismissHomeBanner: () -> Unit
 ) {
     val strings = LocalStrings.current
+    val prefs = state.preferences
     val listState = rememberLazyListState()
     val density = LocalDensity.current
     val triggerThresholdPx = with(density) { 52.dp.toPx() }
 
-    /**
-     * Vertical gestures on Home screen:
-     * - Swipe UP (overscroll past bottom / upward drag when list fits) -> Open App Search
-     * - Swipe DOWN (overscroll past top / downward drag from top) -> Expand Notification Shade
-     */
     val homeSwipeConnection = remember(triggerThresholdPx, onOpenSearch, onExpandNotifications) {
         object : NestedScrollConnection {
             private var overscrollY = 0f
@@ -217,7 +233,6 @@ private fun FavoritesHomeContent(
                 if (source != NestedScrollSource.UserInput) return Offset.Zero
                 if (abs(available.y) <= abs(available.x) || available.y == 0f) return Offset.Zero
 
-                // Reset accumulator if user reverses vertical direction
                 if ((overscrollY > 0f && available.y < 0f) || (overscrollY < 0f && available.y > 0f)) {
                     overscrollY = 0f
                     gestureTriggered = false
@@ -252,25 +267,37 @@ private fun FavoritesHomeContent(
         }
     }
 
+    val pinnedNotes = remember(state.notesSnapshot.notes) {
+        state.notesSnapshot.notes.filter { it.pinnedToHome }
+    }
+    val openTasksCount = remember(state.notesSnapshot.checklist) {
+        state.notesSnapshot.checklist.count { !it.checked }
+    }
+
     LazyColumn(
         state = listState,
         modifier = Modifier
             .fillMaxSize()
             .nestedScroll(homeSwipeConnection),
-        contentPadding = PaddingValues(top = 120.dp, bottom = 36.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
+        contentPadding = PaddingValues(top = prefs.homeTopOffsetDp.dp, bottom = 36.dp),
+        verticalArrangement = Arrangement.spacedBy(prefs.appRowSpacingDp.dp)
     ) {
         item(key = "at_a_glance_header") {
             AtAGlanceHeader(
                 nowMillis = state.nowMillis,
-                use24HourClock = state.preferences.use24HourClock,
-                temperatureUnit = state.preferences.temperatureUnit,
+                use24HourClock = prefs.use24HourClock,
+                clockStyle = prefs.clockStyle,
+                clockScale = prefs.clockScale,
+                clockCentered = prefs.clockCentered,
+                showWeather = prefs.showWeather,
+                showCalendar = prefs.showCalendar,
+                temperatureUnit = prefs.temperatureUnit,
                 weather = state.weather,
                 weatherNeedsPermission = state.weatherNeedsPermission,
                 weatherNeedsManualCity = state.weatherNeedsManualCity,
                 nextEvent = state.nextEvent,
                 calendarNeedsPermission = state.calendarNeedsPermission,
-                showDefaultHomeBanner = !state.isDefaultHome && !state.preferences.dismissedHomeBanner,
+                showDefaultHomeBanner = !state.isDefaultHome && !prefs.dismissedHomeBanner,
                 onClockClick = onClockClick,
                 onDateClick = onDateClick,
                 onWeatherClick = onWeatherClick,
@@ -282,7 +309,43 @@ private fun FavoritesHomeContent(
             Spacer(modifier = Modifier.height(22.dp))
         }
 
-        if (state.favoriteApps.isEmpty()) {
+        // Pinned Notes shortcut icon on Home screen
+        if (prefs.pinNotesOnHome) {
+            item(key = "pinned_notes_hub") {
+                val badge = if (openTasksCount > 0) "$openTasksCount" else null
+                PinnedHomeShortcutRow(
+                    icon = Icons.Rounded.EditNote,
+                    label = strings.notesTitle,
+                    badge = badge,
+                    iconSize = prefs.iconSizeDp.dp,
+                    circularIcons = prefs.circularIcons,
+                    showIcon = prefs.showAppIcons,
+                    onClick = { onOpenNotesPage(null) },
+                    modifier = Modifier.animateItem(
+                        placementSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                    )
+                )
+            }
+        }
+
+        // Individually pinned notes
+        items(items = pinnedNotes, key = { "pinned_note_${it.id}" }) { note ->
+            val label = note.title.ifBlank { note.content.lineSequence().firstOrNull().orEmpty() }
+            PinnedHomeShortcutRow(
+                icon = Icons.Rounded.Description,
+                label = label,
+                badge = null,
+                iconSize = prefs.iconSizeDp.dp,
+                circularIcons = prefs.circularIcons,
+                showIcon = prefs.showAppIcons,
+                onClick = { onOpenNotesPage(note.id) },
+                modifier = Modifier.animateItem(
+                    placementSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                )
+            )
+        }
+
+        if (state.favoriteApps.isEmpty() && !prefs.pinNotesOnHome && pinnedNotes.isEmpty()) {
             item(key = "empty_favorites_cta") {
                 Column(
                     modifier = Modifier
@@ -332,14 +395,89 @@ private fun FavoritesHomeContent(
             ) { app ->
                 AppRowItem(
                     app = app,
-                    iconCacheKey = state.preferences.iconCacheKey,
-                    circularIcons = state.preferences.circularIcons,
+                    iconCacheKey = prefs.iconCacheKey,
+                    circularIcons = prefs.circularIcons,
                     cachedIcon = getCachedIcon(app.key),
                     loadIcon = loadIcon,
+                    iconSize = prefs.iconSizeDp.dp,
+                    showIcon = prefs.showAppIcons,
                     onClick = { onAppClick(app) },
-                    onLongClick = { onAppLongClick(app) }
+                    onLongClick = { onAppLongClick(app) },
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = tween(220),
+                        placementSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        fadeOutSpec = tween(180)
+                    )
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun PinnedHomeShortcutRow(
+    icon: ImageVector,
+    label: String,
+    badge: String?,
+    iconSize: Dp,
+    circularIcons: Boolean,
+    showIcon: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val shape = if (circularIcons) CircleShape else RoundedCornerShape(12.dp)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (showIcon) {
+            Box(
+                modifier = Modifier
+                    .size(iconSize)
+                    .clip(shape)
+                    .background(Color(0xE61A1A1F))
+                    .border(0.75.dp, MnmlColors.SubtleBorder, shape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = MnmlColors.PureWhite,
+                    modifier = Modifier.size(iconSize * 0.52f)
+                )
+            }
+            Spacer(modifier = Modifier.width(18.dp))
+        }
+
+        Text(
+            text = label,
+            modifier = Modifier.weight(1f),
+            style = TextStyle(
+                color = MnmlColors.PureWhite,
+                fontSize = if (showIcon) 16.sp else 18.sp,
+                fontWeight = FontWeight.Normal,
+                letterSpacing = 0.1.sp,
+                shadow = WallpaperTextShadow
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        if (badge != null) {
+            Text(
+                text = badge,
+                color = MnmlColors.SoftWhite,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color(0x33FFFFFF))
+                    .padding(horizontal = 8.dp, vertical = 2.dp)
+            )
         }
     }
 }
@@ -356,12 +494,15 @@ private sealed interface AlphabetListItem {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AlphabetAppsContent(
     sections: List<AlphabetSection>,
     activeLetter: Char?,
     iconCacheKey: String,
     circularIcons: Boolean,
+    iconSize: Dp,
+    showAppIcons: Boolean,
     getCachedIcon: (String) -> ImageBitmap?,
     loadIcon: suspend (AppInfo) -> ImageBitmap?,
     onAppClick: (AppInfo) -> Unit,
@@ -425,8 +566,11 @@ private fun AlphabetAppsContent(
                         circularIcons = circularIcons,
                         cachedIcon = getCachedIcon(item.app.key),
                         loadIcon = loadIcon,
+                        iconSize = iconSize,
+                        showIcon = showAppIcons,
                         onClick = { onAppClick(item.app) },
-                        onLongClick = { onAppLongClick(item.app) }
+                        onLongClick = { onAppLongClick(item.app) },
+                        modifier = Modifier.animateItem()
                     )
                 }
             }

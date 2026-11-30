@@ -1,5 +1,6 @@
 package com.mnml.launcher.ui.settings
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -37,6 +38,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
@@ -54,18 +56,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mnml.launcher.data.apps.AppInfo
+import com.mnml.launcher.data.icons.IconStyle
 import com.mnml.launcher.data.prefs.AppLanguage
+import com.mnml.launcher.data.prefs.ClockStyle
 import com.mnml.launcher.data.prefs.TemperatureUnit
 import com.mnml.launcher.data.prefs.WeatherMode
-import com.mnml.launcher.data.icons.IconStyle
 import com.mnml.launcher.data.update.UpdateStatus
 import com.mnml.launcher.data.weather.CitySearchResult
+import com.mnml.launcher.data.weather.WeatherProvider
 import com.mnml.launcher.ui.LauncherUiState
 import com.mnml.launcher.ui.home.AppRowItem
 import com.mnml.launcher.ui.theme.LocalStrings
 import com.mnml.launcher.ui.theme.MnmlColors
-import androidx.compose.material3.LinearProgressIndicator
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @Composable
 fun SettingsScreen(
@@ -75,6 +82,7 @@ fun SettingsScreen(
     onOpenFavoritesPicker: () -> Unit,
     onUnhideApp: (AppInfo) -> Unit,
     onSelectAutoWeather: () -> Unit,
+    onWeatherProviderChange: (WeatherProvider) -> Unit,
     onRequestLocationPermission: () -> Unit,
     onCityQueryChange: (String) -> Unit,
     onSelectCity: (CitySearchResult) -> Unit,
@@ -85,6 +93,16 @@ fun SettingsScreen(
     onIconStyleChange: (IconStyle) -> Unit,
     onAutoMonochromeUnthemedChange: (Boolean) -> Unit,
     onCircularIconsChange: (Boolean) -> Unit,
+    onClockStyleChange: (ClockStyle) -> Unit,
+    onClockScaleChange: (Float) -> Unit,
+    onClockCenteredChange: (Boolean) -> Unit,
+    onHomeTopOffsetChange: (Float) -> Unit,
+    onIconSizeChange: (Float) -> Unit,
+    onAppSpacingChange: (Float) -> Unit,
+    onShowAppIconsChange: (Boolean) -> Unit,
+    onShowWeatherChange: (Boolean) -> Unit,
+    onShowCalendarChange: (Boolean) -> Unit,
+    onPinNotesOnHomeChange: (Boolean) -> Unit,
     onClock24hChange: (Boolean) -> Unit,
     onScrimChange: (Float) -> Unit,
     onLanguageChange: (AppLanguage) -> Unit,
@@ -99,11 +117,10 @@ fun SettingsScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xF5111015))
+            .background(Color(0xFF0E0E13))
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        // Top Bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -152,7 +169,79 @@ fun SettingsScreen(
                 }
             }
 
-            // 2. Favorites
+            // 2. Clock & Home Layout Customization
+            item {
+                SettingsCard(title = strings.clockAndHomeSection) {
+                    Text(
+                        text = strings.clockStyleLabel,
+                        color = MnmlColors.SoftWhite,
+                        fontSize = 13.5.sp
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        ClockStyle.entries.forEach { style ->
+                            val label = when (style) {
+                                ClockStyle.MINIMAL -> "Minimal"
+                                ClockStyle.BOLD -> "Bold"
+                                ClockStyle.STACKED -> "Stacked"
+                                ClockStyle.MONO -> "Mono"
+                            }
+                            SegmentedChip(
+                                label = label,
+                                selected = prefs.clockStyle == style,
+                                onClick = { onClockStyleChange(style) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    LabeledSlider(
+                        label = "${strings.clockSizeLabel} (${(prefs.clockScale * 100).roundToInt()}%)",
+                        value = prefs.clockScale,
+                        range = 0.85f..1.55f,
+                        onValueChange = onClockScaleChange
+                    )
+
+                    LabeledSlider(
+                        label = "${strings.homeTopOffsetLabel} (${prefs.homeTopOffsetDp.roundToInt()} dp)",
+                        value = prefs.homeTopOffsetDp,
+                        range = 36f..220f,
+                        onValueChange = onHomeTopOffsetChange
+                    )
+
+                    LabeledSlider(
+                        label = "${strings.iconSizeLabel} (${prefs.iconSizeDp.roundToInt()} dp)",
+                        value = prefs.iconSizeDp,
+                        range = 30f..54f,
+                        onValueChange = onIconSizeChange
+                    )
+
+                    LabeledSlider(
+                        label = "${strings.appSpacingLabel} (${prefs.appRowSpacingDp.roundToInt()} dp)",
+                        value = prefs.appRowSpacingDp,
+                        range = 0f..16f,
+                        onValueChange = onAppSpacingChange
+                    )
+
+                    Spacer(modifier = Modifier.height(4.dp))
+                    HorizontalDivider(color = Color(0x1FFFFFFF))
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    ToggleRow(strings.clockCenteredLabel, prefs.clockCentered, onClockCenteredChange)
+                    ToggleRow(strings.clock24Hour, prefs.use24HourClock, onClock24hChange)
+                    ToggleRow(strings.showAppIconsLabel, prefs.showAppIcons, onShowAppIconsChange)
+                    ToggleRow(strings.showWeatherLabel, prefs.showWeather, onShowWeatherChange)
+                    ToggleRow(strings.showCalendarLabel, prefs.showCalendar, onShowCalendarChange)
+                    ToggleRow(strings.pinNotesOnHomeLabel, prefs.pinNotesOnHome, onPinNotesOnHomeChange)
+                }
+            }
+
+            // 3. Favorites
             item {
                 SettingsCard(title = strings.favoritesSection) {
                     Row(
@@ -178,7 +267,7 @@ fun SettingsScreen(
                 }
             }
 
-            // 3. Icons & Icon Packs (Nothing Monochrome + Custom Icon Packs)
+            // 4. Icons & Icon Packs
             item {
                 SettingsCard(title = strings.iconsSection) {
                     IconOptionRow(
@@ -221,26 +310,11 @@ fun SettingsScreen(
 
                         if (prefs.iconStyle is IconStyle.IconPack) {
                             Spacer(modifier = Modifier.height(6.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = strings.autoMonochromeUnthemed,
-                                    color = MnmlColors.SoftWhite,
-                                    fontSize = 14.sp,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Switch(
-                                    checked = prefs.autoMonochromeUnthemed,
-                                    onCheckedChange = onAutoMonochromeUnthemedChange,
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = Color(0xFF141418),
-                                        checkedTrackColor = MnmlColors.PureWhite
-                                    )
-                                )
-                            }
+                            ToggleRow(
+                                label = strings.autoMonochromeUnthemed,
+                                checked = prefs.autoMonochromeUnthemed,
+                                onCheckedChange = onAutoMonochromeUnthemedChange
+                            )
                         }
                     } else {
                         Spacer(modifier = Modifier.height(10.dp))
@@ -256,31 +330,64 @@ fun SettingsScreen(
                     HorizontalDivider(color = Color(0x1FFFFFFF))
                     Spacer(modifier = Modifier.height(6.dp))
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = strings.circularIconsLabel,
-                            color = MnmlColors.PureWhite,
-                            fontSize = 14.5.sp
-                        )
-                        Switch(
-                            checked = prefs.circularIcons,
-                            onCheckedChange = onCircularIconsChange,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color(0xFF141418),
-                                checkedTrackColor = MnmlColors.PureWhite
-                            )
-                        )
-                    }
+                    ToggleRow(strings.circularIconsLabel, prefs.circularIcons, onCircularIconsChange)
                 }
             }
 
-            // 4. Weather (Open-Meteo)
+            // 5. Weather (Yr.no / Open-Meteo)
             item {
                 SettingsCard(title = strings.weatherSection) {
+                    // Current status preview so user can verify detected city & accuracy
+                    state.weather?.let { w ->
+                        val updatedTime = Instant.ofEpochMilli(w.updatedAtMillis)
+                            .atZone(ZoneId.systemDefault())
+                            .format(DateTimeFormatter.ofPattern("HH:mm"))
+                        val loc = w.locationLabel.ifBlank { "GPS" }
+                        val providerLabel = if (w.provider == WeatherProvider.YR_NO) "Yr.no" else "Open-Meteo"
+                        Text(
+                            text = "$loc · ${w.formattedTemperature(prefs.temperatureUnit)} · $providerLabel ($updatedTime)",
+                            color = MnmlColors.BatteryGood,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
+
+                    state.weatherErrorMessage?.let { err ->
+                        Text(
+                            text = err,
+                            color = MnmlColors.BatteryLow,
+                            fontSize = 12.5.sp
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
+
+                    Text(
+                        text = strings.weatherProviderLabel,
+                        color = MnmlColors.MutedWhite,
+                        fontSize = 12.sp
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        SegmentedChip(
+                            label = "Yr.no (MET)",
+                            selected = prefs.weatherProvider == WeatherProvider.YR_NO,
+                            onClick = { onWeatherProviderChange(WeatherProvider.YR_NO) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        SegmentedChip(
+                            label = "Open-Meteo",
+                            selected = prefs.weatherProvider == WeatherProvider.OPEN_METEO,
+                            onClick = { onWeatherProviderChange(WeatherProvider.OPEN_METEO) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -316,7 +423,6 @@ fun SettingsScreen(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    // Manual city search field (always available to pick a city in 1 step)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -400,19 +506,27 @@ fun SettingsScreen(
                                 onClick = onRefreshWeather,
                                 modifier = Modifier.size(34.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Refresh,
-                                    contentDescription = strings.refreshNow,
-                                    tint = MnmlColors.SoftWhite,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                                if (state.isWeatherRefreshing) {
+                                    CircularProgressIndicator(
+                                        strokeWidth = 2.dp,
+                                        color = MnmlColors.PureWhite,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Refresh,
+                                        contentDescription = strings.refreshNow,
+                                        tint = MnmlColors.SoftWhite,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // 4. Google Calendar
+            // 6. Google Calendar
             item {
                 SettingsCard(title = strings.calendarSection) {
                     if (state.calendarNeedsPermission) {
@@ -474,7 +588,7 @@ fun SettingsScreen(
                 }
             }
 
-            // 5. Hidden Apps
+            // 7. Hidden Apps
             item {
                 SettingsCard(title = strings.hiddenAppsSection) {
                     if (state.hiddenApps.isEmpty()) {
@@ -514,47 +628,17 @@ fun SettingsScreen(
                 }
             }
 
-            // 6. Appearance & Language
+            // 8. Appearance & Language
             item {
                 SettingsCard(title = strings.appearanceSection) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = strings.clock24Hour,
-                            color = MnmlColors.PureWhite,
-                            fontSize = 14.5.sp
-                        )
-                        Switch(
-                            checked = prefs.use24HourClock,
-                            onCheckedChange = onClock24hChange,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color(0xFF141418),
-                                checkedTrackColor = MnmlColors.PureWhite
-                            )
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Text(
-                        text = "${strings.wallpaperDim} (${(prefs.wallpaperScrimAlpha * 100).toInt()}%)",
-                        color = MnmlColors.SoftWhite,
-                        fontSize = 14.sp
-                    )
-                    Slider(
+                    LabeledSlider(
+                        label = "${strings.wallpaperDim} (${(prefs.wallpaperScrimAlpha * 100).toInt()}%)",
                         value = prefs.wallpaperScrimAlpha,
-                        onValueChange = onScrimChange,
-                        valueRange = 0f..0.45f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = MnmlColors.PureWhite,
-                            activeTrackColor = MnmlColors.PureWhite
-                        )
+                        range = 0f..0.45f,
+                        onValueChange = onScrimChange
                     )
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -582,7 +666,7 @@ fun SettingsScreen(
                 }
             }
 
-            // 7. Updates (GitHub Releases OTA)
+            // 9. Updates (GitHub Releases OTA)
             item {
                 SettingsCard(title = strings.updatesSection) {
                     Row(
@@ -766,6 +850,60 @@ fun SettingsScreen(
 }
 
 @Composable
+private fun ToggleRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            color = MnmlColors.PureWhite,
+            fontSize = 14.sp,
+            modifier = Modifier.weight(1f)
+        )
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color(0xFF141418),
+                checkedTrackColor = MnmlColors.PureWhite
+            )
+        )
+    }
+}
+
+@Composable
+private fun LabeledSlider(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit
+) {
+    Text(
+        text = label,
+        color = MnmlColors.SoftWhite,
+        fontSize = 13.5.sp
+    )
+    Slider(
+        value = value,
+        onValueChange = onValueChange,
+        valueRange = range,
+        colors = SliderDefaults.colors(
+            thumbColor = MnmlColors.PureWhite,
+            activeTrackColor = MnmlColors.PureWhite
+        )
+    )
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
 fun FavoritesPickerScreen(
     allApps: List<AppInfo>,
     favoriteApps: List<AppInfo>,
@@ -786,7 +924,7 @@ fun FavoritesPickerScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xF5111015))
+            .background(Color(0xFF0E0E13))
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
@@ -828,6 +966,7 @@ fun FavoritesPickerScreen(
                         onClick = { onToggleFavorite(app) },
                         onLongClick = {},
                         iconSize = 36.dp,
+                        modifier = Modifier.animateItem(),
                         trailingContent = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (idx > 0) {
@@ -890,6 +1029,7 @@ fun FavoritesPickerScreen(
                     onClick = { onToggleFavorite(app) },
                     onLongClick = {},
                     iconSize = 36.dp,
+                    modifier = Modifier.animateItem(),
                     trailingContent = {
                         Icon(
                             imageVector = Icons.Rounded.StarOutline,
@@ -989,13 +1129,13 @@ private fun SegmentedChip(
             .clip(RoundedCornerShape(10.dp))
             .background(if (selected) MnmlColors.PureWhite else Color(0xFF26242E))
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .padding(horizontal = 10.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
             color = if (selected) Color(0xFF141418) else MnmlColors.SoftWhite,
-            fontSize = 13.sp,
+            fontSize = 12.5.sp,
             fontWeight = FontWeight.Medium
         )
     }

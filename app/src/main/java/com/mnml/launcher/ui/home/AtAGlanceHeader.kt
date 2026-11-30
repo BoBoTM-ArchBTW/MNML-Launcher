@@ -37,6 +37,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -44,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mnml.launcher.data.calendar.CalendarEvent
 import com.mnml.launcher.data.calendar.CalendarLogic
+import com.mnml.launcher.data.prefs.ClockStyle
 import com.mnml.launcher.data.prefs.TemperatureUnit
 import com.mnml.launcher.data.weather.WeatherCondition
 import com.mnml.launcher.data.weather.WeatherSnapshot
@@ -59,6 +61,11 @@ import java.util.Locale
 fun AtAGlanceHeader(
     nowMillis: Long,
     use24HourClock: Boolean,
+    clockStyle: ClockStyle,
+    clockScale: Float,
+    clockCentered: Boolean,
+    showWeather: Boolean,
+    showCalendar: Boolean,
     temperatureUnit: TemperatureUnit,
     weather: WeatherSnapshot?,
     weatherNeedsPermission: Boolean,
@@ -81,40 +88,114 @@ fun AtAGlanceHeader(
         Instant.ofEpochMilli(nowMillis).atZone(ZoneId.systemDefault())
     }
 
-    val timeText = remember(zonedNow, use24HourClock) {
-        val pattern = if (use24HourClock) "HH:mm" else "h:mm"
-        zonedNow.format(DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH))
+    val hourText = remember(zonedNow, use24HourClock) {
+        zonedNow.format(DateTimeFormatter.ofPattern(if (use24HourClock) "HH" else "h", Locale.ENGLISH))
     }
+    val minuteText = remember(zonedNow) {
+        zonedNow.format(DateTimeFormatter.ofPattern("mm", Locale.ENGLISH))
+    }
+    val timeText = "$hourText:$minuteText"
 
     val dateText = remember(zonedNow, locale) {
         zonedNow.format(DateTimeFormatter.ofPattern("EEE, d MMM", locale))
     }
 
+    val colAlignment = if (clockCentered) Alignment.CenterHorizontally else Alignment.Start
+    val rowArrangement = if (clockCentered) Arrangement.Center else Arrangement.Start
+
     Column(
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth(),
+        horizontalAlignment = colAlignment
     ) {
-        // Large minimalist clock
-        Text(
-            text = timeText,
+        // Styled Clock
+        Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(12.dp))
                 .clickable(onClick = onClockClick)
-                .padding(vertical = 2.dp),
-            style = TextStyle(
-                color = MnmlColors.PureWhite,
-                fontSize = 56.sp,
-                fontWeight = FontWeight.Normal,
-                letterSpacing = (-1.5).sp,
-                fontFeatureSettings = "tnum",
-                shadow = WallpaperTextShadow
-            )
-        )
+                .padding(vertical = 2.dp)
+        ) {
+            when (clockStyle) {
+                ClockStyle.MINIMAL -> {
+                    Text(
+                        text = timeText,
+                        style = TextStyle(
+                            color = MnmlColors.PureWhite,
+                            fontSize = (58f * clockScale).sp,
+                            fontWeight = FontWeight.Light,
+                            letterSpacing = (-2f * clockScale).sp,
+                            fontFeatureSettings = "tnum",
+                            shadow = WallpaperTextShadow
+                        )
+                    )
+                }
 
-        Spacer(modifier = Modifier.height(2.dp))
+                ClockStyle.BOLD -> {
+                    Text(
+                        text = timeText,
+                        style = TextStyle(
+                            color = MnmlColors.PureWhite,
+                            fontSize = (62f * clockScale).sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-2.4f * clockScale).sp,
+                            fontFeatureSettings = "tnum",
+                            shadow = WallpaperTextShadow
+                        )
+                    )
+                }
 
-        // Date + Weather row directly under clock
+                ClockStyle.STACKED -> {
+                    val stackedSize = (64f * clockScale).sp
+                    Column(horizontalAlignment = colAlignment) {
+                        Text(
+                            text = hourText,
+                            style = TextStyle(
+                                color = MnmlColors.PureWhite,
+                                fontSize = stackedSize,
+                                lineHeight = (58f * clockScale).sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = (-2.5f * clockScale).sp,
+                                fontFeatureSettings = "tnum",
+                                shadow = WallpaperTextShadow
+                            )
+                        )
+                        Text(
+                            text = minuteText,
+                            style = TextStyle(
+                                color = MnmlColors.SoftWhite,
+                                fontSize = stackedSize,
+                                lineHeight = (58f * clockScale).sp,
+                                fontWeight = FontWeight.Light,
+                                letterSpacing = (-2.5f * clockScale).sp,
+                                fontFeatureSettings = "tnum",
+                                shadow = WallpaperTextShadow
+                            )
+                        )
+                    }
+                }
+
+                ClockStyle.MONO -> {
+                    Text(
+                        text = timeText,
+                        style = TextStyle(
+                            color = MnmlColors.PureWhite,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = (52f * clockScale).sp,
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 1.5.sp,
+                            fontFeatureSettings = "tnum",
+                            shadow = WallpaperTextShadow
+                        )
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        // Date + Weather row
         Row(
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = rowArrangement,
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
@@ -131,60 +212,141 @@ fun AtAGlanceHeader(
                 )
             )
 
-            Text(
-                text = "  ·  ",
-                style = TextStyle(
-                    color = MnmlColors.MutedWhite,
-                    fontSize = 15.sp,
-                    shadow = WallpaperTextShadow
-                )
-            )
-
-            if (weather != null) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable(onClick = onWeatherClick)
-                        .padding(vertical = 3.dp, horizontal = 2.dp)
-                ) {
-                    Icon(
-                        imageVector = weatherIconFor(weather.condition),
-                        contentDescription = null,
-                        tint = MnmlColors.SoftWhite,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
+            if (showWeather) {
+                if (weather != null) {
                     Text(
-                        text = weather.formattedTemperature(temperatureUnit),
-                        style = TextStyle(
-                            color = MnmlColors.SoftWhite,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Normal,
-                            shadow = WallpaperTextShadow
-                        )
-                    )
-                }
-            } else if (weatherNeedsPermission || weatherNeedsManualCity) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable(onClick = onWeatherClick)
-                        .padding(vertical = 3.dp, horizontal = 2.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.LocationOn,
-                        contentDescription = null,
-                        tint = MnmlColors.MutedWhite,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = strings.setWeather,
+                        text = "  ·  ",
                         style = TextStyle(
                             color = MnmlColors.MutedWhite,
+                            fontSize = 15.sp,
+                            shadow = WallpaperTextShadow
+                        )
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClick = onWeatherClick)
+                            .padding(vertical = 3.dp, horizontal = 2.dp)
+                    ) {
+                        Icon(
+                            imageVector = weatherIconFor(weather.condition),
+                            contentDescription = null,
+                            tint = MnmlColors.SoftWhite,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = weather.formattedTemperature(temperatureUnit),
+                            style = TextStyle(
+                                color = MnmlColors.SoftWhite,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Normal,
+                                shadow = WallpaperTextShadow
+                            )
+                        )
+                    }
+                } else if (weatherNeedsPermission || weatherNeedsManualCity) {
+                    Text(
+                        text = "  ·  ",
+                        style = TextStyle(
+                            color = MnmlColors.MutedWhite,
+                            fontSize = 15.sp,
+                            shadow = WallpaperTextShadow
+                        )
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClick = onWeatherClick)
+                            .padding(vertical = 3.dp, horizontal = 2.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.LocationOn,
+                            contentDescription = null,
+                            tint = MnmlColors.MutedWhite,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = strings.setWeather,
+                            style = TextStyle(
+                                color = MnmlColors.MutedWhite,
+                                fontSize = 14.sp,
+                                shadow = WallpaperTextShadow
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        // Next Google Calendar event
+        if (showCalendar) {
+            if (nextEvent != null) {
+                Spacer(modifier = Modifier.height(5.dp))
+                val timePrefix = remember(nextEvent, nowMillis, use24HourClock, strings.isCzech) {
+                    CalendarLogic.formatEventTimePrefix(
+                        event = nextEvent,
+                        nowMillis = nowMillis,
+                        use24Hour = use24HourClock,
+                        isCzech = strings.isCzech
+                    )
+                }
+                val dotColor = remember(nextEvent.calendarColor) {
+                    if (nextEvent.calendarColor != 0) Color(nextEvent.calendarColor) else MnmlColors.SoftWhite
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = rowArrangement,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onEventClick(nextEvent) }
+                        .padding(vertical = 3.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(dotColor)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "$timePrefix · ${nextEvent.title}",
+                        style = TextStyle(
+                            color = MnmlColors.SoftWhite,
                             fontSize = 14.sp,
+                            fontWeight = FontWeight.Normal,
+                            shadow = WallpaperTextShadow
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            } else if (calendarNeedsPermission) {
+                Spacer(modifier = Modifier.height(5.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = rowArrangement,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onRequestCalendarPermission)
+                        .padding(vertical = 3.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CalendarToday,
+                        contentDescription = null,
+                        tint = MnmlColors.MutedWhite,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = strings.connectCalendar,
+                        style = TextStyle(
+                            color = MnmlColors.MutedWhite,
+                            fontSize = 13.sp,
                             shadow = WallpaperTextShadow
                         )
                     )
@@ -192,75 +354,6 @@ fun AtAGlanceHeader(
             }
         }
 
-        // Next Google Calendar event directly under Date & Weather
-        if (nextEvent != null) {
-            Spacer(modifier = Modifier.height(5.dp))
-            val timePrefix = remember(nextEvent, nowMillis, use24HourClock, strings.isCzech) {
-                CalendarLogic.formatEventTimePrefix(
-                    event = nextEvent,
-                    nowMillis = nowMillis,
-                    use24Hour = use24HourClock,
-                    isCzech = strings.isCzech
-                )
-            }
-            val dotColor = remember(nextEvent.calendarColor) {
-                if (nextEvent.calendarColor != 0) Color(nextEvent.calendarColor) else MnmlColors.SoftWhite
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable { onEventClick(nextEvent) }
-                    .padding(vertical = 3.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(dotColor)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "$timePrefix · ${nextEvent.title}",
-                    style = TextStyle(
-                        color = MnmlColors.SoftWhite,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Normal,
-                        shadow = WallpaperTextShadow
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        } else if (calendarNeedsPermission) {
-            Spacer(modifier = Modifier.height(5.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onRequestCalendarPermission)
-                    .padding(vertical = 3.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.CalendarToday,
-                    contentDescription = null,
-                    tint = MnmlColors.MutedWhite,
-                    modifier = Modifier.size(13.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = strings.connectCalendar,
-                    style = TextStyle(
-                        color = MnmlColors.MutedWhite,
-                        fontSize = 13.sp,
-                        shadow = WallpaperTextShadow
-                    )
-                )
-            }
-        }
-
-        // Optional Niagara-style frosted banner when MNML is not yet default home screen
         if (showDefaultHomeBanner) {
             Spacer(modifier = Modifier.height(14.dp))
             DefaultHomeBanner(

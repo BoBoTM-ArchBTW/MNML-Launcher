@@ -1,17 +1,18 @@
 package com.mnml.launcher.ui
 
 import androidx.compose.runtime.Immutable
+import com.mnml.launcher.BuildConfig
 import com.mnml.launcher.data.apps.AlphabetSection
 import com.mnml.launcher.data.apps.AppInfo
-import com.mnml.launcher.data.battery.DeviceBattery
 import com.mnml.launcher.data.calendar.CalendarEvent
-import com.mnml.launcher.BuildConfig
 import com.mnml.launcher.data.calendar.CalendarSource
 import com.mnml.launcher.data.icons.InstalledIconPack
+import com.mnml.launcher.data.notes.NotesSnapshot
 import com.mnml.launcher.data.prefs.LauncherPreferences
 import com.mnml.launcher.data.update.UpdateStatus
 import com.mnml.launcher.data.weather.CitySearchResult
 import com.mnml.launcher.data.weather.WeatherSnapshot
+import com.mnml.launcher.data.widgets.AvailableWidgetGroup
 
 enum class HomeMode {
     FAVORITES,
@@ -32,19 +33,22 @@ data class LauncherUiState(
     val searchResults: List<AppInfo> = emptyList(),
     val isSettingsOpen: Boolean = false,
     val isFavoritesPickerOpen: Boolean = false,
+    val isWidgetPickerOpen: Boolean = false,
+    val availableWidgetGroups: List<AvailableWidgetGroup> = emptyList(),
     val selectedAppForActions: AppInfo? = null,
     val weather: WeatherSnapshot? = null,
     val weatherNeedsPermission: Boolean = false,
     val weatherNeedsManualCity: Boolean = false,
     val isWeatherRefreshing: Boolean = false,
+    val weatherErrorMessage: String? = null,
     val citySearchQuery: String = "",
     val citySearchResults: List<CitySearchResult> = emptyList(),
     val isCitySearching: Boolean = false,
     val nextEvent: CalendarEvent? = null,
     val calendarNeedsPermission: Boolean = false,
     val availableCalendars: List<CalendarSource> = emptyList(),
-    val batteryDevices: List<DeviceBattery> = emptyList(),
-    val isBatteryCloudSynced: Boolean = false,
+    val notesSnapshot: NotesSnapshot = NotesSnapshot(),
+    val requestedEditNoteId: String? = null,
     val currentVersionName: String = BuildConfig.VERSION_NAME,
     val updateStatus: UpdateStatus = UpdateStatus.Idle,
     val isDefaultHome: Boolean = true,

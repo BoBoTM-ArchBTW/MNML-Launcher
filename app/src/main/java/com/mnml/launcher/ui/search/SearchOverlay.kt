@@ -1,5 +1,9 @@
 package com.mnml.launcher.ui.search
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -52,6 +56,11 @@ import com.mnml.launcher.ui.home.AppRowItem
 import com.mnml.launcher.ui.theme.LocalStrings
 import com.mnml.launcher.ui.theme.MnmlColors
 
+/**
+ * Clean dedicated fullscreen Search overlay with zero home-screen bleed-through
+ * and animated search result transitions.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SearchOverlay(
     query: String,
@@ -78,7 +87,7 @@ fun SearchOverlay(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xD9101014))
+            .background(Color(0xFF0E0E13))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -89,12 +98,11 @@ fun SearchOverlay(
             .imePadding()
             .padding(horizontal = 22.dp, vertical = 14.dp)
     ) {
-        // Minimal search bar + Settings button
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(18.dp))
-                .background(MnmlColors.FrostedCardStrong)
+                .background(Color(0xFF1A1920))
                 .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(18.dp))
                 .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -125,9 +133,7 @@ fun SearchOverlay(
                     ),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                     keyboardActions = KeyboardActions(
-                        onGo = {
-                            results.firstOrNull()?.let(onAppClick)
-                        }
+                        onGo = { results.firstOrNull()?.let(onAppClick) }
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -204,7 +210,12 @@ fun SearchOverlay(
                         loadIcon = loadIcon,
                         onClick = { onAppClick(app) },
                         onLongClick = { onAppLongClick(app) },
-                        trailingBadge = if (app.key in hiddenKeys) strings.hiddenBadge else null
+                        trailingBadge = if (app.key in hiddenKeys) strings.hiddenBadge else null,
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = tween(160),
+                            placementSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                            fadeOutSpec = tween(120)
+                        )
                     )
                 }
             }

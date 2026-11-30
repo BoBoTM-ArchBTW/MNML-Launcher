@@ -1,0 +1,204 @@
+package com.mnml.launcher.data.notes
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+private val Context.notesDataStore: DataStore<Preferences> by preferencesDataStore(name = "mnml_notes_store")
+
+/**
+ * Pure JSON serializer/deserializer for local checklist items and notes.
+ */
+object NotesCodec {
+    fun encodeChecklist(items: List<ChecklistItem>): String {
+        val arr = JSONArray()
+        items.forEach { item ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", item.id)
+                    put("text", item.text)
+                    put("checked", item.checked)
+                    put("createdAt", item.createdAt)
+                }
+            )
+        }
+        return arr.toString()
+    }
+
+    fun decodeChecklist(raw: String?): List<ChecklistItem> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList(arr.length()) {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val id = obj.optString("id", "")
+                    if (id.isBlank()) continue
+                    val text = obj.optString("text", "")
+                    if (text.isBlank()) continue
+                    add(
+                        ChecklistItem(
+                            id = id,
+                            text = text,
+                            checked = obj.optBoolean("checked", false),
+                            createdAt = obj.optLong("createdAt", 0L)
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun encodeNotes(notes: List<LocalNote>): String {
+        val arr = JSONArray()
+        notes.forEach { note ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", note.id)
+                    put("title", note.title)
+                    put("content", note.content)
+                    put("updatedAt", note.updatedAt)
+                    put("pinnedToHome", note.pinnedToHome)
+                }
+            )
+        }
+        return arr.toString()
+    }
+
+    fun decodeNotes(raw: String?): List<LocalNote> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList(arr.length()) {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val id = obj.optString("id", "")
+                    if (id.isBlank()) continue
+                    add(
+                        LocalNote(
+                            id = id,
+                            title = obj.optString("title", ""),
+                            content = obj.optString("content", ""),
+                            updatedAt = obj.optLong("updatedAt", 0L),
+                            pinnedToHome = obj.optBoolean("pinnedToHome", false)
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+}
+
+class NotesRepository(private val context: Context) {
+
+    private object Keys {
+        val CHECKLIST_JSON = stringPreferencesKey("checklist_json")
+        val NOTES_JSON = stringPreferencesKey("notes_json")
+    }
+
+    val snapshotFlow: Flow<NotesSnapshot> = context.notesDataStore.data.map { prefs ->
+        NotesSnapshot(
+            checklist = NotesCodec.decodeChecklist(prefs[Keys.CHECKLIST_JSON]),
+            notes = NotesCodec.decodeNotes(prefs[Keys.NOTES_JSON])
+        )
+    }
+
+    suspend fun addChecklistItem(text: String) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return
+        context.notesDataStore.edit { prefs ->
+            val current = NotesCodec.decodeChecklist(prefs[Keys.CHECKLIST_JSON]).toMutableList()
+            current.add(
+                0,
+                ChecklistItem(
+                    id = UUID.randomUUID().toString(),
+                    text = trimmed,
+                    checked = false,
+                    createdAt = System.currentTimeMillis()
+                )
+            )
+            prefs[Keys.CHECKLIST_JSON] = NotesCodec.encodeChecklist(current)
+        }
+    }
+
+    suspend fun toggleChecklistItem(id: String) {
+        context.notesDataStore.edit { prefs ->
+            val current = NotesCodec.decodeChecklist(prefs[Keys.CHECKLIST_JSON]).map { item ->
+                if (item.id == id) item.copy(checked = !item.checked) else item
+            }
+            prefs[Keys.CHECKLIST_JSON] = NotesCodec.encodeChecklist(current)
+        }
+    }
+
+    suspend fun deleteChecklistItem(id: String) {
+        context.notesDataStore.edit { prefs ->
+            val current = NotesCodec.decodeChecklist(prefs[Keys.CHECKLIST_JSON])
+                .filterNot { it.id == id }
+            prefs[Keys.CHECKLIST_JSON] = NotesCodec.encodeChecklist(current)
+        }
+    }
+
+    suspend fun clearCompletedChecklist() {
+        context.notesDataStore.edit { prefs ->
+            val current = NotesCodec.decodeChecklist(prefs[Keys.CHECKLIST_JSON])
+                .filterNot { it.checked }
+            prefs[Keys.CHECKLIST_JSON] = NotesCodec.encodeChecklist(current)
+        }
+    }
+
+    suspend fun saveNote(id: String?, title: String, content: String, pinnedToHome: Boolean = false) {
+        val cleanTitle = title.trim()
+        val cleanContent = content.trim()
+        if (cleanTitle.isEmpty() && cleanContent.isEmpty()) return
+        val now = System.currentTimeMillis()
+        context.notesDataStore.edit { prefs ->
+            val current = NotesCodec.decodeNotes(prefs[Keys.NOTES_JSON]).toMutableList()
+            val existingIdx = if (id != null) current.indexOfFirst { it.id == id } else -1
+            if (existingIdx >= 0) {
+                val existing = current[existingIdx]
+                current[existingIdx] = existing.copy(
+                    title = cleanTitle,
+                    content = cleanContent,
+                    updatedAt = now
+                )
+            } else {
+                current.add(
+                    0,
+                    LocalNote(
+                        id = id ?: UUID.randomUUID().toString(),
+                        title = cleanTitle,
+                        content = cleanContent,
+                        updatedAt = now,
+                        pinnedToHome = pinnedToHome
+                    )
+                )
+            }
+            prefs[Keys.NOTES_JSON] = NotesCodec.encodeNotes(current.sortedByDescending { it.updatedAt })
+        }
+    }
+
+    suspend fun toggleNotePinned(id: String) {
+        context.notesDataStore.edit { prefs ->
+            val current = NotesCodec.decodeNotes(prefs[Keys.NOTES_JSON]).map { note ->
+                if (note.id == id) note.copy(pinnedToHome = !note.pinnedToHome) else note
+            }
+            prefs[Keys.NOTES_JSON] = NotesCodec.encodeNotes(current)
+        }
+    }
+
+    suspend fun deleteNote(id: String) {
+        context.notesDataStore.edit { prefs ->
+            val current = NotesCodec.decodeNotes(prefs[Keys.NOTES_JSON])
+                .filterNot { it.id == id }
+            prefs[Keys.NOTES_JSON] = NotesCodec.encodeNotes(current)
+        }
+    }
+}

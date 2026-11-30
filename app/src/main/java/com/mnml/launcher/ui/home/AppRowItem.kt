@@ -1,9 +1,14 @@
 package com.mnml.launcher.ui.home
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,11 +22,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -44,68 +51,86 @@ fun AppRowItem(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
     iconSize: Dp = 40.dp,
+    showIcon: Boolean = true,
     trailingBadge: String? = null,
     trailingContent: (@Composable () -> Unit)? = null
 ) {
     val iconShape = if (circularIcons) CircleShape else RoundedCornerShape(12.dp)
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.965f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "app_row_press"
+    )
 
     val iconBitmap by produceState(
         initialValue = cachedIcon,
         key1 = app.key,
         key2 = iconCacheKey
     ) {
-        value = cachedIcon ?: loadIcon(app)
+        if (showIcon) {
+            value = cachedIcon ?: loadIcon(app)
+        }
     }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
             .clip(RoundedCornerShape(14.dp))
             .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
                 onClick = onClick,
                 onLongClick = onLongClick
             )
             .padding(horizontal = 4.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(iconSize)
-                .clip(iconShape),
-            contentAlignment = Alignment.Center
-        ) {
-            val bmp = iconBitmap
-            if (bmp != null) {
-                Image(
-                    bitmap = bmp,
-                    contentDescription = app.label,
-                    modifier = Modifier.size(iconSize)
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(iconSize)
-                        .background(Color(0x33FFFFFF), iconShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = app.sectionLetter.toString(),
-                        color = MnmlColors.PureWhite,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Medium
+        if (showIcon) {
+            Box(
+                modifier = Modifier
+                    .size(iconSize)
+                    .clip(iconShape),
+                contentAlignment = Alignment.Center
+            ) {
+                val bmp = iconBitmap
+                if (bmp != null) {
+                    Image(
+                        bitmap = bmp,
+                        contentDescription = app.label,
+                        modifier = Modifier.size(iconSize)
                     )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(iconSize)
+                            .background(Color(0x33FFFFFF), iconShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = app.sectionLetter.toString(),
+                            color = MnmlColors.PureWhite,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
                 }
             }
-        }
 
-        Spacer(modifier = Modifier.width(18.dp))
+            Spacer(modifier = Modifier.width(18.dp))
+        }
 
         Text(
             text = app.label,
             modifier = Modifier.weight(1f),
             style = TextStyle(
                 color = MnmlColors.PureWhite,
-                fontSize = 16.sp,
+                fontSize = if (showIcon) 16.sp else 18.sp,
                 fontWeight = FontWeight.Normal,
                 letterSpacing = 0.1.sp,
                 shadow = WallpaperTextShadow
