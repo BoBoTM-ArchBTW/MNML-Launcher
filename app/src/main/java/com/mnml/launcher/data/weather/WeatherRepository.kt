@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
+import android.location.Geocoder
 import android.location.Location
 import android.location.LocationManager
 import android.os.Build
@@ -17,7 +18,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.Locale
 import kotlin.coroutines.resume
+import kotlin.math.abs
 
 sealed interface WeatherFetchResult {
     data class Success(val snapshot: WeatherSnapshot) : WeatherFetchResult
@@ -27,15 +30,17 @@ sealed interface WeatherFetchResult {
 }
 
 /**
- * Coordinates Open-Meteo weather fetching with Android's lightweight LocationManager
- * and DataStore caching (30-minute TTL).
+ * Coordinates weather fetching via Yr.no (MET Norway, default) or Open-Meteo with
+ * automatic fallback, fresh Android LocationManager resolution, reverse geocoding,
+ * and DataStore caching (20-minute TTL).
  */
 class WeatherRepository(
     private val context: Context,
     private val prefsRepo: PreferencesRepository
 ) {
     companion object {
-        private const val CACHE_TTL_MS = 30L * 60L * 1000L
+        private const val CACHE_TTL_MS = 20L * 60L * 1000L
+        private const val FRESH_LOCATION_MAX_AGE_MS = 10L * 60L * 1000L
     }
 
     val cachedWeatherFlow: Flow<WeatherSnapshot?> = prefsRepo.cachedWeatherFlow
@@ -58,7 +63,11 @@ class WeatherRepository(
     ): WeatherFetchResult = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         val cached = prefsRepo.getCachedWeather()
-        if (!force && cached != null && (now - cached.updatedAtMillis) < CACHE_TTL_MS) {
+        if (!force &&
+            cached != null &&
+            cached.provider == prefs.weatherProvider &&
+            (now - cached.updatedAtMillis) < CACHE_TTL_MS
+        ) {
             return@withContext WeatherFetchResult.Success(cached)
         }
 
@@ -76,37 +85,68 @@ class WeatherRepository(
                 if (!hasLocationPermission()) {
                     return@withContext WeatherFetchResult.NeedsLocationPermission
                 }
-                val location = resolveCoarseLocation()
+                val location = resolveValidLocation(forceFresh = force)
                     ?: return@withContext cached?.let { WeatherFetchResult.Success(it) }
-                        ?: WeatherFetchResult.Error("Location unavailable")
-                Triple(location.latitude, location.longitude, "")
+                        ?: WeatherFetchResult.Error("Location unavailable — try manual city")
+                val cityName = reverseGeocodeCity(location.latitude, location.longitude)
+                    ?: String.format(Locale.US, "%.2f, %.2f", location.latitude, location.longitude)
+                Triple(location.latitude, location.longitude, cityName)
             }
         }
 
-        return@withContext runCatching {
-            val snapshot = OpenMeteoClient.fetchCurrentWeather(
-                latitude = coords.first,
-                longitude = coords.second,
-                locationLabel = coords.third,
-                nowMillis = now
-            )
-            prefsRepo.saveCachedWeather(snapshot)
-            WeatherFetchResult.Success(snapshot)
-        }.getOrElse { error ->
-            if (cached != null && !force) {
-                WeatherFetchResult.Success(cached)
-            } else {
-                WeatherFetchResult.Error(error.message ?: "Weather unavailable")
-            }
+        val primary = prefs.weatherProvider
+        val fallback = if (primary == WeatherProvider.YR_NO) {
+            WeatherProvider.OPEN_METEO
+        } else {
+            WeatherProvider.YR_NO
         }
+
+        val fetched = runCatching {
+            fetchFromProvider(primary, coords.first, coords.second, coords.third, now)
+        }.recoverCatching {
+            fetchFromProvider(fallback, coords.first, coords.second, coords.third, now)
+        }
+
+        return@withContext fetched.fold(
+            onSuccess = { snapshot ->
+                prefsRepo.saveCachedWeather(snapshot)
+                WeatherFetchResult.Success(snapshot)
+            },
+            onFailure = { error ->
+                if (cached != null && !force) {
+                    WeatherFetchResult.Success(cached)
+                } else {
+                    WeatherFetchResult.Error(error.message ?: "Weather unavailable")
+                }
+            }
+        )
+    }
+
+    private fun fetchFromProvider(
+        provider: WeatherProvider,
+        lat: Double,
+        lon: Double,
+        locationLabel: String,
+        nowMillis: Long
+    ): WeatherSnapshot = when (provider) {
+        WeatherProvider.YR_NO -> YrNoClient.fetchCurrentWeather(lat, lon, locationLabel, nowMillis)
+        WeatherProvider.OPEN_METEO -> OpenMeteoClient.fetchCurrentWeather(lat, lon, locationLabel, nowMillis)
+            .copy(provider = WeatherProvider.OPEN_METEO)
     }
 
     suspend fun searchCities(query: String): List<CitySearchResult> = withContext(Dispatchers.IO) {
         runCatching { OpenMeteoClient.searchCities(query) }.getOrDefault(emptyList())
     }
 
+    private fun isValidCoordinate(loc: Location): Boolean {
+        if (loc.latitude.isNaN() || loc.longitude.isNaN()) return false
+        // Guard against null-island (0.0, 0.0) default bogus fixes
+        if (abs(loc.latitude) < 0.001 && abs(loc.longitude) < 0.001) return false
+        return loc.latitude in -90.0..90.0 && loc.longitude in -180.0..180.0
+    }
+
     @SuppressLint("MissingPermission")
-    private suspend fun resolveCoarseLocation(): Location? {
+    private suspend fun resolveValidLocation(forceFresh: Boolean): Location? {
         val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
         val providers = buildList {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -119,35 +159,55 @@ class WeatherRepository(
 
         val bestLastKnown = providers
             .mapNotNull { provider -> runCatching { lm.getLastKnownLocation(provider) }.getOrNull() }
+            .filter { isValidCoordinate(it) }
             .maxByOrNull { it.time }
 
-        // If we have a recent fix (< 30 min old), avoid waking GPS/network radios at all.
-        if (bestLastKnown != null && (System.currentTimeMillis() - bestLastKnown.time) < CACHE_TTL_MS) {
+        if (!forceFresh &&
+            bestLastKnown != null &&
+            (System.currentTimeMillis() - bestLastKnown.time) < FRESH_LOCATION_MAX_AGE_MS
+        ) {
             return bestLastKnown
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && providers.isNotEmpty()) {
-            val primaryProvider = providers.first()
-            val fresh = withTimeoutOrNull(6_000L) {
-                suspendCancellableCoroutine<Location?> { cont ->
-                    val signal = CancellationSignal()
-                    cont.invokeOnCancellation { signal.cancel() }
-                    runCatching {
-                        lm.getCurrentLocation(
-                            primaryProvider,
-                            signal,
-                            context.mainExecutor
-                        ) { location ->
-                            if (cont.isActive) cont.resume(location)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val activeProviders = providers.filter { it != LocationManager.PASSIVE_PROVIDER }
+            for (provider in activeProviders) {
+                val fresh = withTimeoutOrNull(5_000L) {
+                    suspendCancellableCoroutine<Location?> { cont ->
+                        val signal = CancellationSignal()
+                        cont.invokeOnCancellation { signal.cancel() }
+                        runCatching {
+                            lm.getCurrentLocation(
+                                provider,
+                                signal,
+                                context.mainExecutor
+                            ) { location ->
+                                if (cont.isActive) cont.resume(location)
+                            }
+                        }.onFailure {
+                            if (cont.isActive) cont.resume(null)
                         }
-                    }.onFailure {
-                        if (cont.isActive) cont.resume(null)
                     }
                 }
+                if (fresh != null && isValidCoordinate(fresh)) {
+                    return fresh
+                }
             }
-            if (fresh != null) return fresh
         }
 
         return bestLastKnown
+    }
+
+    @Suppress("DEPRECATION")
+    private fun reverseGeocodeCity(lat: Double, lon: Double): String? {
+        if (!Geocoder.isPresent()) return null
+        return runCatching {
+            val geocoder = Geocoder(context, Locale.getDefault())
+            val addresses = geocoder.getFromLocation(lat, lon, 1)
+            val addr = addresses?.firstOrNull() ?: return@runCatching null
+            addr.locality
+                ?: addr.subAdminArea
+                ?: addr.adminArea
+        }.getOrNull()?.takeIf { it.isNotBlank() }
     }
 }

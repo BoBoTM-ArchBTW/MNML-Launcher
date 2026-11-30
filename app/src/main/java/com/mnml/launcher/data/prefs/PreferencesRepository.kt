@@ -13,7 +13,10 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.mnml.launcher.data.icons.IconStyle
+import com.mnml.launcher.data.weather.WeatherProvider
 import com.mnml.launcher.data.weather.WeatherSnapshot
+import com.mnml.launcher.data.widgets.PlacedWidget
+import com.mnml.launcher.data.widgets.WidgetCodec
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -22,7 +25,7 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
 
 /**
  * Async Jetpack DataStore repository for favorites, hidden apps, calendar filter,
- * weather settings/cache, icon pack config, and visual preferences.
+ * weather settings/cache, clock/home layout, icon packs, pinned notes, and placed widgets.
  */
 class PreferencesRepository(private val context: Context) {
 
@@ -31,17 +34,29 @@ class PreferencesRepository(private val context: Context) {
         val HIDDEN_APPS = stringSetPreferencesKey("hidden_apps")
         val SELECTED_CALENDAR_IDS = stringSetPreferencesKey("selected_calendar_ids")
         val WEATHER_MODE = stringPreferencesKey("weather_mode")
+        val WEATHER_PROVIDER = stringPreferencesKey("weather_provider")
         val MANUAL_CITY_NAME = stringPreferencesKey("manual_city_name")
         val MANUAL_LAT = doublePreferencesKey("manual_lat")
         val MANUAL_LON = doublePreferencesKey("manual_lon")
         val TEMPERATURE_UNIT = stringPreferencesKey("temperature_unit")
         val USE_24_HOUR_CLOCK = booleanPreferencesKey("use_24_hour_clock")
+        val CLOCK_STYLE = stringPreferencesKey("clock_style")
+        val CLOCK_SCALE = floatPreferencesKey("clock_scale")
+        val CLOCK_CENTERED = booleanPreferencesKey("clock_centered")
+        val HOME_TOP_OFFSET_DP = floatPreferencesKey("home_top_offset_dp")
+        val ICON_SIZE_DP = floatPreferencesKey("icon_size_dp")
+        val APP_ROW_SPACING_DP = floatPreferencesKey("app_row_spacing_dp")
+        val SHOW_APP_ICONS = booleanPreferencesKey("show_app_icons")
+        val SHOW_WEATHER = booleanPreferencesKey("show_weather")
+        val SHOW_CALENDAR = booleanPreferencesKey("show_calendar")
+        val PIN_NOTES_ON_HOME = booleanPreferencesKey("pin_notes_on_home")
         val WALLPAPER_SCRIM_ALPHA = floatPreferencesKey("wallpaper_scrim_alpha")
         val DISMISSED_HOME_BANNER = booleanPreferencesKey("dismissed_home_banner")
         val LANGUAGE = stringPreferencesKey("language")
         val ICON_STYLE = stringPreferencesKey("icon_style")
         val AUTO_MONOCHROME_UNTHEMED = booleanPreferencesKey("auto_monochrome_unthemed")
         val CIRCULAR_ICONS = booleanPreferencesKey("circular_icons")
+        val PLACED_WIDGETS_JSON = stringPreferencesKey("placed_widgets_json")
 
         // Weather cache keys
         val CACHED_WEATHER_TEMP_C = doublePreferencesKey("cached_weather_temp_c")
@@ -49,6 +64,7 @@ class PreferencesRepository(private val context: Context) {
         val CACHED_WEATHER_IS_DAY = booleanPreferencesKey("cached_weather_is_day")
         val CACHED_WEATHER_LOCATION = stringPreferencesKey("cached_weather_location")
         val CACHED_WEATHER_UPDATED_AT = longPreferencesKey("cached_weather_updated_at")
+        val CACHED_WEATHER_PROVIDER = stringPreferencesKey("cached_weather_provider")
     }
 
     private companion object {
@@ -72,32 +88,53 @@ class PreferencesRepository(private val context: Context) {
             ?.let { runCatching { WeatherMode.valueOf(it) }.getOrNull() }
             ?: WeatherMode.AUTO_GPS
 
+        val weatherProvider = prefs[Keys.WEATHER_PROVIDER]
+            ?.let { runCatching { WeatherProvider.valueOf(it) }.getOrNull() }
+            ?: WeatherProvider.YR_NO
+
         val tempUnit = prefs[Keys.TEMPERATURE_UNIT]
             ?.let { runCatching { TemperatureUnit.valueOf(it) }.getOrNull() }
             ?: TemperatureUnit.CELSIUS
+
+        val clockStyle = prefs[Keys.CLOCK_STYLE]
+            ?.let { runCatching { ClockStyle.valueOf(it) }.getOrNull() }
+            ?: ClockStyle.MINIMAL
 
         val language = prefs[Keys.LANGUAGE]
             ?.let { runCatching { AppLanguage.valueOf(it) }.getOrNull() }
             ?: AppLanguage.ENGLISH
 
         val iconStyle = IconStyle.deserialize(prefs[Keys.ICON_STYLE])
+        val widgets = WidgetCodec.decode(prefs[Keys.PLACED_WIDGETS_JSON])
 
         LauncherPreferences(
             favoriteApps = favorites,
             hiddenApps = prefs[Keys.HIDDEN_APPS].orEmpty(),
             selectedCalendarIds = calIds,
             weatherMode = weatherMode,
+            weatherProvider = weatherProvider,
             manualCityName = prefs[Keys.MANUAL_CITY_NAME].orEmpty(),
             manualLat = prefs[Keys.MANUAL_LAT],
             manualLon = prefs[Keys.MANUAL_LON],
             temperatureUnit = tempUnit,
             use24HourClock = prefs[Keys.USE_24_HOUR_CLOCK] ?: true,
+            clockStyle = clockStyle,
+            clockScale = (prefs[Keys.CLOCK_SCALE] ?: 1.15f).coerceIn(0.85f, 1.55f),
+            clockCentered = prefs[Keys.CLOCK_CENTERED] ?: false,
+            homeTopOffsetDp = (prefs[Keys.HOME_TOP_OFFSET_DP] ?: 112f).coerceIn(36f, 220f),
+            iconSizeDp = (prefs[Keys.ICON_SIZE_DP] ?: 40f).coerceIn(30f, 54f),
+            appRowSpacingDp = (prefs[Keys.APP_ROW_SPACING_DP] ?: 2f).coerceIn(0f, 16f),
+            showAppIcons = prefs[Keys.SHOW_APP_ICONS] ?: true,
+            showWeather = prefs[Keys.SHOW_WEATHER] ?: true,
+            showCalendar = prefs[Keys.SHOW_CALENDAR] ?: true,
+            pinNotesOnHome = prefs[Keys.PIN_NOTES_ON_HOME] ?: false,
             wallpaperScrimAlpha = (prefs[Keys.WALLPAPER_SCRIM_ALPHA] ?: 0.14f).coerceIn(0f, 0.5f),
             dismissedHomeBanner = prefs[Keys.DISMISSED_HOME_BANNER] ?: false,
             language = language,
             iconStyle = iconStyle,
             autoMonochromeUnthemed = prefs[Keys.AUTO_MONOCHROME_UNTHEMED] ?: true,
-            circularIcons = prefs[Keys.CIRCULAR_ICONS] ?: true
+            circularIcons = prefs[Keys.CIRCULAR_ICONS] ?: true,
+            placedWidgets = widgets
         )
     }
 
@@ -105,12 +142,16 @@ class PreferencesRepository(private val context: Context) {
         val tempC = prefs[Keys.CACHED_WEATHER_TEMP_C] ?: return@map null
         val code = prefs[Keys.CACHED_WEATHER_CODE] ?: return@map null
         val updatedAt = prefs[Keys.CACHED_WEATHER_UPDATED_AT] ?: return@map null
+        val provider = prefs[Keys.CACHED_WEATHER_PROVIDER]
+            ?.let { runCatching { WeatherProvider.valueOf(it) }.getOrNull() }
+            ?: WeatherProvider.YR_NO
         WeatherSnapshot(
             temperatureCelsius = tempC,
             weatherCode = code,
             isDay = prefs[Keys.CACHED_WEATHER_IS_DAY] ?: true,
             locationLabel = prefs[Keys.CACHED_WEATHER_LOCATION].orEmpty(),
-            updatedAtMillis = updatedAt
+            updatedAtMillis = updatedAt,
+            provider = provider
         )
     }
 
@@ -123,12 +164,7 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.CACHED_WEATHER_IS_DAY] = snapshot.isDay
             prefs[Keys.CACHED_WEATHER_LOCATION] = snapshot.locationLabel
             prefs[Keys.CACHED_WEATHER_UPDATED_AT] = snapshot.updatedAtMillis
-        }
-    }
-
-    suspend fun setFavorites(keys: List<String>) {
-        context.dataStore.edit { prefs ->
-            prefs[Keys.FAVORITES_ORDERED] = keys.distinct().joinToString(LIST_SEPARATOR)
+            prefs[Keys.CACHED_WEATHER_PROVIDER] = snapshot.provider.name
         }
     }
 
@@ -171,7 +207,6 @@ class PreferencesRepository(private val context: Context) {
             val updatedHidden = prefs[Keys.HIDDEN_APPS].orEmpty().toMutableSet()
             if (hidden) {
                 updatedHidden.add(appKey)
-                // Also remove from favorites when hiding
                 val favs = prefs[Keys.FAVORITES_ORDERED]
                     .orEmpty()
                     .split(LIST_SEPARATOR)
@@ -196,6 +231,12 @@ class PreferencesRepository(private val context: Context) {
         }
     }
 
+    suspend fun setWeatherProvider(provider: WeatherProvider) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.WEATHER_PROVIDER] = provider.name
+        }
+    }
+
     suspend fun setManualCity(name: String, lat: Double, lon: Double) {
         context.dataStore.edit { prefs ->
             prefs[Keys.WEATHER_MODE] = WeatherMode.MANUAL_CITY.name
@@ -206,50 +247,80 @@ class PreferencesRepository(private val context: Context) {
     }
 
     suspend fun setTemperatureUnit(unit: TemperatureUnit) {
-        context.dataStore.edit { prefs ->
-            prefs[Keys.TEMPERATURE_UNIT] = unit.name
-        }
+        context.dataStore.edit { prefs -> prefs[Keys.TEMPERATURE_UNIT] = unit.name }
     }
 
     suspend fun setUse24HourClock(use24Hour: Boolean) {
-        context.dataStore.edit { prefs ->
-            prefs[Keys.USE_24_HOUR_CLOCK] = use24Hour
-        }
+        context.dataStore.edit { prefs -> prefs[Keys.USE_24_HOUR_CLOCK] = use24Hour }
+    }
+
+    suspend fun setClockStyle(style: ClockStyle) {
+        context.dataStore.edit { prefs -> prefs[Keys.CLOCK_STYLE] = style.name }
+    }
+
+    suspend fun setClockScale(scale: Float) {
+        context.dataStore.edit { prefs -> prefs[Keys.CLOCK_SCALE] = scale.coerceIn(0.85f, 1.55f) }
+    }
+
+    suspend fun setClockCentered(centered: Boolean) {
+        context.dataStore.edit { prefs -> prefs[Keys.CLOCK_CENTERED] = centered }
+    }
+
+    suspend fun setHomeTopOffsetDp(dp: Float) {
+        context.dataStore.edit { prefs -> prefs[Keys.HOME_TOP_OFFSET_DP] = dp.coerceIn(36f, 220f) }
+    }
+
+    suspend fun setIconSizeDp(dp: Float) {
+        context.dataStore.edit { prefs -> prefs[Keys.ICON_SIZE_DP] = dp.coerceIn(30f, 54f) }
+    }
+
+    suspend fun setAppRowSpacingDp(dp: Float) {
+        context.dataStore.edit { prefs -> prefs[Keys.APP_ROW_SPACING_DP] = dp.coerceIn(0f, 16f) }
+    }
+
+    suspend fun setShowAppIcons(show: Boolean) {
+        context.dataStore.edit { prefs -> prefs[Keys.SHOW_APP_ICONS] = show }
+    }
+
+    suspend fun setShowWeather(show: Boolean) {
+        context.dataStore.edit { prefs -> prefs[Keys.SHOW_WEATHER] = show }
+    }
+
+    suspend fun setShowCalendar(show: Boolean) {
+        context.dataStore.edit { prefs -> prefs[Keys.SHOW_CALENDAR] = show }
+    }
+
+    suspend fun setPinNotesOnHome(pinned: Boolean) {
+        context.dataStore.edit { prefs -> prefs[Keys.PIN_NOTES_ON_HOME] = pinned }
     }
 
     suspend fun setWallpaperScrimAlpha(alpha: Float) {
-        context.dataStore.edit { prefs ->
-            prefs[Keys.WALLPAPER_SCRIM_ALPHA] = alpha.coerceIn(0f, 0.5f)
-        }
+        context.dataStore.edit { prefs -> prefs[Keys.WALLPAPER_SCRIM_ALPHA] = alpha.coerceIn(0f, 0.5f) }
     }
 
     suspend fun setDismissedHomeBanner(dismissed: Boolean) {
-        context.dataStore.edit { prefs ->
-            prefs[Keys.DISMISSED_HOME_BANNER] = dismissed
-        }
+        context.dataStore.edit { prefs -> prefs[Keys.DISMISSED_HOME_BANNER] = dismissed }
     }
 
     suspend fun setLanguage(language: AppLanguage) {
-        context.dataStore.edit { prefs ->
-            prefs[Keys.LANGUAGE] = language.name
-        }
+        context.dataStore.edit { prefs -> prefs[Keys.LANGUAGE] = language.name }
     }
 
     suspend fun setIconStyle(style: IconStyle) {
-        context.dataStore.edit { prefs ->
-            prefs[Keys.ICON_STYLE] = style.serialize()
-        }
+        context.dataStore.edit { prefs -> prefs[Keys.ICON_STYLE] = style.serialize() }
     }
 
     suspend fun setAutoMonochromeUnthemed(enabled: Boolean) {
-        context.dataStore.edit { prefs ->
-            prefs[Keys.AUTO_MONOCHROME_UNTHEMED] = enabled
-        }
+        context.dataStore.edit { prefs -> prefs[Keys.AUTO_MONOCHROME_UNTHEMED] = enabled }
     }
 
     suspend fun setCircularIcons(circular: Boolean) {
+        context.dataStore.edit { prefs -> prefs[Keys.CIRCULAR_ICONS] = circular }
+    }
+
+    suspend fun savePlacedWidgets(widgets: List<PlacedWidget>) {
         context.dataStore.edit { prefs ->
-            prefs[Keys.CIRCULAR_ICONS] = circular
+            prefs[Keys.PLACED_WIDGETS_JSON] = WidgetCodec.encode(widgets)
         }
     }
 }

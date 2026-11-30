@@ -2,6 +2,8 @@ package com.mnml.launcher.data.prefs
 
 import androidx.compose.runtime.Immutable
 import com.mnml.launcher.data.icons.IconStyle
+import com.mnml.launcher.data.weather.WeatherProvider
+import com.mnml.launcher.data.widgets.PlacedWidget
 
 enum class WeatherMode {
     AUTO_GPS,
@@ -18,23 +20,42 @@ enum class AppLanguage {
     CZECH
 }
 
+enum class ClockStyle {
+    MINIMAL,
+    BOLD,
+    STACKED,
+    MONO
+}
+
 @Immutable
 data class LauncherPreferences(
     val favoriteApps: List<String> = emptyList(),
     val hiddenApps: Set<String> = emptySet(),
     val selectedCalendarIds: Set<Long> = emptySet(),
     val weatherMode: WeatherMode = WeatherMode.AUTO_GPS,
+    val weatherProvider: WeatherProvider = WeatherProvider.YR_NO,
     val manualCityName: String = "",
     val manualLat: Double? = null,
     val manualLon: Double? = null,
     val temperatureUnit: TemperatureUnit = TemperatureUnit.CELSIUS,
     val use24HourClock: Boolean = true,
+    val clockStyle: ClockStyle = ClockStyle.MINIMAL,
+    val clockScale: Float = 1.15f,
+    val clockCentered: Boolean = false,
+    val homeTopOffsetDp: Float = 112f,
+    val iconSizeDp: Float = 40f,
+    val appRowSpacingDp: Float = 2f,
+    val showAppIcons: Boolean = true,
+    val showWeather: Boolean = true,
+    val showCalendar: Boolean = true,
+    val pinNotesOnHome: Boolean = false,
     val wallpaperScrimAlpha: Float = 0.14f,
     val dismissedHomeBanner: Boolean = false,
     val language: AppLanguage = AppLanguage.ENGLISH,
     val iconStyle: IconStyle = IconStyle.System,
     val autoMonochromeUnthemed: Boolean = true,
-    val circularIcons: Boolean = true
+    val circularIcons: Boolean = true,
+    val placedWidgets: List<PlacedWidget> = emptyList()
 ) {
     val iconCacheKey: String
         get() = "${iconStyle.serialize()}|$autoMonochromeUnthemed"

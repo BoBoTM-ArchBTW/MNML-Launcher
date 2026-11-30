@@ -1,6 +1,8 @@
 package com.mnml.launcher
 
 import android.Manifest
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -16,8 +18,12 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,23 +38,50 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mnml.launcher.data.prefs.WeatherMode
 import com.mnml.launcher.ui.LauncherViewModel
-import com.mnml.launcher.ui.battery.BatteryPanelScreen
 import com.mnml.launcher.ui.home.NiagaraHomeScreen
+import com.mnml.launcher.ui.notes.NotesPanelScreen
 import com.mnml.launcher.ui.search.SearchOverlay
 import com.mnml.launcher.ui.settings.FavoritesPickerScreen
 import com.mnml.launcher.ui.settings.SettingsScreen
 import com.mnml.launcher.ui.sheets.AppActionsSheet
 import com.mnml.launcher.ui.theme.MnmlTheme
+import com.mnml.launcher.ui.widgets.WidgetPickerScreen
+import com.mnml.launcher.ui.widgets.WidgetsPanelScreen
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
+    private companion object {
+        const val REQUEST_CONFIGURE_WIDGET = 4092
+    }
+
+    private data class PendingWidgetAdd(
+        val appWidgetId: Int,
+        val providerInfo: AppWidgetProviderInfo,
+        val colSpan: Int,
+        val rowSpan: Int
+    )
+
     private val viewModel: LauncherViewModel by viewModels()
     private val homeResetEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private var pendingWidget: PendingWidgetAdd? = null
+
+    private val bindWidgetLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val pending = pendingWidget ?: return@registerForActivityResult
+        if (result.resultCode == RESULT_OK) {
+            continueWidgetAddAfterBind(pending)
+        } else {
+            viewModel.widgetManager.deleteAppWidgetId(pending.appWidgetId)
+            pendingWidget = null
+        }
+    }
 
     private val timeTickReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -67,13 +100,15 @@ class MainActivity : ComponentActivity() {
         setContent {
             MnmlLauncherRoot(
                 viewModel = viewModel,
-                homeResetEvents = homeResetEvents
+                homeResetEvents = homeResetEvents,
+                onRequestAddWidget = ::startAddWidgetFlow
             )
         }
     }
 
     override fun onStart() {
         super.onStart()
+        viewModel.onStart()
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_TIME_TICK)
             addAction(Intent.ACTION_TIME_CHANGED)
@@ -90,6 +125,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        viewModel.onStop()
         runCatching { unregisterReceiver(timeTickReceiver) }
     }
 
@@ -99,8 +135,69 @@ class MainActivity : ComponentActivity() {
             viewModel.showFavorites()
             viewModel.closeSettings()
             viewModel.closeFavoritesPicker()
+            viewModel.closeWidgetPicker()
             viewModel.closeAppActions()
             homeResetEvents.tryEmit(Unit)
+        }
+    }
+
+    private fun startAddWidgetFlow(
+        providerInfo: AppWidgetProviderInfo,
+        colSpan: Int,
+        rowSpan: Int
+    ) {
+        viewModel.closeWidgetPicker()
+        val appWidgetId = viewModel.widgetManager.allocateAppWidgetId()
+        val pending = PendingWidgetAdd(appWidgetId, providerInfo, colSpan, rowSpan)
+        pendingWidget = pending
+
+        if (viewModel.widgetManager.bindIfAllowed(appWidgetId, providerInfo)) {
+            continueWidgetAddAfterBind(pending)
+        } else {
+            val bindIntent = Intent(AppWidgetManager.ACTION_APPWIDGET_BIND).apply {
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, providerInfo.provider)
+            }
+            runCatching { bindWidgetLauncher.launch(bindIntent) }.onFailure {
+                viewModel.widgetManager.deleteAppWidgetId(appWidgetId)
+                pendingWidget = null
+            }
+        }
+    }
+
+    private fun continueWidgetAddAfterBind(pending: PendingWidgetAdd) {
+        if (pending.providerInfo.configure != null) {
+            runCatching {
+                viewModel.widgetManager.appWidgetHost.startAppWidgetConfigureActivityForResult(
+                    this,
+                    pending.appWidgetId,
+                    0,
+                    REQUEST_CONFIGURE_WIDGET,
+                    null
+                )
+            }.onFailure {
+                // If configure cannot be launched, still add the bound widget gracefully
+                viewModel.addPlacedWidget(pending.appWidgetId, pending.colSpan, pending.rowSpan)
+                pendingWidget = null
+            }
+        } else {
+            viewModel.addPlacedWidget(pending.appWidgetId, pending.colSpan, pending.rowSpan)
+            pendingWidget = null
+        }
+    }
+
+    @Deprecated("Required for AppWidgetHost.startAppWidgetConfigureActivityForResult")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_CONFIGURE_WIDGET) {
+            val pending = pendingWidget ?: return
+            pendingWidget = null
+            if (resultCode == RESULT_OK) {
+                viewModel.addPlacedWidget(pending.appWidgetId, pending.colSpan, pending.rowSpan)
+            } else {
+                viewModel.widgetManager.deleteAppWidgetId(pending.appWidgetId)
+            }
         }
     }
 }
@@ -108,14 +205,35 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun MnmlLauncherRoot(
     viewModel: LauncherViewModel,
-    homeResetEvents: MutableSharedFlow<Unit>
+    homeResetEvents: MutableSharedFlow<Unit>,
+    onRequestAddWidget: (AppWidgetProviderInfo, Int, Int) -> Unit
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
-    // Page 0 = Future Firebase Battery Panel (swipe right from Home), Page 1 = Niagara Home Screen
-    val pagerState = rememberPagerState(initialPage = 1, pageCount = { 2 })
+    // 3-page HorizontalPager:
+    // Page 0 = Widgets Space (swipe right from Home)
+    // Page 1 = Main MNML Niagara Home Screen
+    // Page 2 = Local Notes & Checklist (swipe left from Home)
+    val pagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
     var isScrubbingRail by remember { mutableStateOf(false) }
+
+    val hasFullscreenOverlay = state.isSearchOpen ||
+        state.isSettingsOpen ||
+        state.isFavoritesPickerOpen ||
+        state.isWidgetPickerOpen
+
+    // Cleanly fade & tuck away the Home pager whenever Search/Settings/Pickers are open
+    val pagerAlpha by animateFloatAsState(
+        targetValue = if (hasFullscreenOverlay) 0f else 1f,
+        animationSpec = tween(durationMillis = 180),
+        label = "pager_overlay_alpha"
+    )
+    val pagerScale by animateFloatAsState(
+        targetValue = if (hasFullscreenOverlay) 0.96f else 1f,
+        animationSpec = tween(durationMillis = 200),
+        label = "pager_overlay_scale"
+    )
 
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -123,7 +241,6 @@ private fun MnmlLauncherRoot(
         if (granted) {
             viewModel.onPermissionsUpdated()
         } else {
-            // If user denies GPS, open Settings so they can pick a manual city instead
             viewModel.openSettings()
         }
     }
@@ -158,27 +275,36 @@ private fun MnmlLauncherRoot(
         ) {
             HorizontalPager(
                 state = pagerState,
-                userScrollEnabled = !isScrubbingRail &&
-                    !state.isSearchOpen &&
-                    !state.isSettingsOpen &&
-                    !state.isFavoritesPickerOpen,
-                modifier = Modifier.fillMaxSize()
+                userScrollEnabled = !isScrubbingRail && !hasFullscreenOverlay,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = pagerAlpha
+                        scaleX = pagerScale
+                        scaleY = pagerScale
+                    }
             ) { page ->
                 when (page) {
-                    0 -> BatteryPanelScreen(
-                        devices = state.batteryDevices,
-                        isCloudSynced = state.isBatteryCloudSynced,
-                        nowMillis = state.nowMillis,
-                        onRefresh = viewModel::refreshBatteries,
+                    0 -> WidgetsPanelScreen(
+                        placedWidgets = state.preferences.placedWidgets,
+                        widgetManager = viewModel.widgetManager,
+                        onOpenWidgetPicker = viewModel::openWidgetPicker,
+                        onResizeWidget = viewModel::resizePlacedWidget,
+                        onMoveWidget = viewModel::movePlacedWidget,
+                        onRemoveWidget = viewModel::removePlacedWidget,
                         onOpenSettings = viewModel::openSettings
                     )
 
-                    else -> NiagaraHomeScreen(
+                    1 -> NiagaraHomeScreen(
                         state = state,
                         getCachedIcon = viewModel::getCachedIcon,
                         loadIcon = viewModel::loadIcon,
                         onAppClick = viewModel::launchApp,
                         onAppLongClick = viewModel::openAppActions,
+                        onOpenNotesPage = { noteId ->
+                            if (noteId != null) viewModel.requestOpenNote(noteId)
+                            scope.launch { pagerState.animateScrollToPage(2) }
+                        },
                         onSelectFavorites = viewModel::showFavorites,
                         onSelectLetter = viewModel::selectAlphabetLetter,
                         onOpenSearch = viewModel::openSearch,
@@ -207,14 +333,29 @@ private fun MnmlLauncherRoot(
                         onDismissHomeBanner = viewModel::dismissHomeBanner,
                         onScrubbingChanged = { scrubbing -> isScrubbingRail = scrubbing }
                     )
+
+                    else -> NotesPanelScreen(
+                        notesSnapshot = state.notesSnapshot,
+                        isNotesPinnedToHome = state.preferences.pinNotesOnHome,
+                        editingNoteIdRequest = state.requestedEditNoteId,
+                        onConsumeEditRequest = viewModel::consumeEditNoteRequest,
+                        onTogglePinNotesHome = viewModel::togglePinNotesOnHome,
+                        onAddChecklistItem = viewModel::addChecklistItem,
+                        onToggleChecklistItem = viewModel::toggleChecklistItem,
+                        onDeleteChecklistItem = viewModel::deleteChecklistItem,
+                        onClearCompletedChecklist = viewModel::clearCompletedChecklist,
+                        onSaveNote = viewModel::saveNote,
+                        onTogglePinNote = viewModel::toggleNotePinned,
+                        onDeleteNote = viewModel::deleteNote
+                    )
                 }
             }
 
-            // Quick Search Overlay
+            // Dedicated Fullscreen Quick Search (smooth slide-up + fade, Home completely hidden)
             AnimatedVisibility(
                 visible = state.isSearchOpen,
-                enter = fadeIn(),
-                exit = fadeOut()
+                enter = fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 12 },
+                exit = fadeOut(tween(150)) + slideOutVertically(tween(160)) { it / 14 }
             ) {
                 SearchOverlay(
                     query = state.searchQuery,
@@ -235,8 +376,8 @@ private fun MnmlLauncherRoot(
             // Settings Screen
             AnimatedVisibility(
                 visible = state.isSettingsOpen,
-                enter = fadeIn(),
-                exit = fadeOut()
+                enter = fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 16 },
+                exit = fadeOut(tween(140))
             ) {
                 SettingsScreen(
                     state = state,
@@ -245,6 +386,7 @@ private fun MnmlLauncherRoot(
                     onOpenFavoritesPicker = viewModel::openFavoritesPicker,
                     onUnhideApp = { app -> viewModel.setAppHidden(app, false) },
                     onSelectAutoWeather = viewModel::setWeatherModeAuto,
+                    onWeatherProviderChange = viewModel::setWeatherProvider,
                     onRequestLocationPermission = {
                         locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
                     },
@@ -259,6 +401,16 @@ private fun MnmlLauncherRoot(
                     onIconStyleChange = viewModel::setIconStyle,
                     onAutoMonochromeUnthemedChange = viewModel::setAutoMonochromeUnthemed,
                     onCircularIconsChange = viewModel::setCircularIcons,
+                    onClockStyleChange = viewModel::setClockStyle,
+                    onClockScaleChange = viewModel::setClockScale,
+                    onClockCenteredChange = viewModel::setClockCentered,
+                    onHomeTopOffsetChange = viewModel::setHomeTopOffsetDp,
+                    onIconSizeChange = viewModel::setIconSizeDp,
+                    onAppSpacingChange = viewModel::setAppRowSpacingDp,
+                    onShowAppIconsChange = viewModel::setShowAppIcons,
+                    onShowWeatherChange = viewModel::setShowWeather,
+                    onShowCalendarChange = viewModel::setShowCalendar,
+                    onPinNotesOnHomeChange = viewModel::setPinNotesOnHome,
                     onClock24hChange = viewModel::setUse24HourClock,
                     onScrimChange = viewModel::setWallpaperScrimAlpha,
                     onLanguageChange = viewModel::setLanguage,
@@ -271,8 +423,8 @@ private fun MnmlLauncherRoot(
             // Favorites Picker & Reorder Screen
             AnimatedVisibility(
                 visible = state.isFavoritesPickerOpen,
-                enter = fadeIn(),
-                exit = fadeOut()
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(140))
             ) {
                 FavoritesPickerScreen(
                     allApps = state.allApps,
@@ -285,6 +437,19 @@ private fun MnmlLauncherRoot(
                     onToggleFavorite = viewModel::toggleFavorite,
                     onMoveFavorite = viewModel::moveFavorite,
                     onClose = viewModel::closeFavoritesPicker
+                )
+            }
+
+            // Android Widget Picker Screen
+            AnimatedVisibility(
+                visible = state.isWidgetPickerOpen,
+                enter = fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 14 },
+                exit = fadeOut(tween(140))
+            ) {
+                WidgetPickerScreen(
+                    groups = state.availableWidgetGroups,
+                    onPickWidget = onRequestAddWidget,
+                    onClose = viewModel::closeWidgetPicker
                 )
             }
 

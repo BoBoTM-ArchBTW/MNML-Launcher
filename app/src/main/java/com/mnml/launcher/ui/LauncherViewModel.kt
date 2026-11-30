@@ -7,18 +7,20 @@ import android.provider.Settings
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.mnml.launcher.BuildConfig
 import com.mnml.launcher.data.apps.AppInfo
 import com.mnml.launcher.data.apps.AppListLogic
 import com.mnml.launcher.data.apps.AppRepository
-import com.mnml.launcher.data.battery.LocalBatteryRepository
 import com.mnml.launcher.data.calendar.CalendarEvent
 import com.mnml.launcher.data.calendar.CalendarRepository
 import com.mnml.launcher.data.icons.IconStyle
+import com.mnml.launcher.data.notes.NotesRepository
 import com.mnml.launcher.data.prefs.AppLanguage
+import com.mnml.launcher.data.prefs.ClockStyle
 import com.mnml.launcher.data.prefs.LauncherPreferences
 import com.mnml.launcher.data.prefs.PreferencesRepository
 import com.mnml.launcher.data.prefs.TemperatureUnit
-import com.mnml.launcher.BuildConfig
+import com.mnml.launcher.data.prefs.WeatherMode
 import com.mnml.launcher.data.system.SystemActions
 import com.mnml.launcher.data.update.GitHubUpdateRepository
 import com.mnml.launcher.data.update.ReleaseInfo
@@ -26,7 +28,11 @@ import com.mnml.launcher.data.update.UpdateStatus
 import com.mnml.launcher.data.update.VersionComparator
 import com.mnml.launcher.data.weather.CitySearchResult
 import com.mnml.launcher.data.weather.WeatherFetchResult
+import com.mnml.launcher.data.weather.WeatherProvider
 import com.mnml.launcher.data.weather.WeatherRepository
+import com.mnml.launcher.data.widgets.LauncherWidgetManager
+import com.mnml.launcher.data.widgets.PlacedWidget
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,14 +49,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val appRepo = AppRepository(application, viewModelScope)
     private val weatherRepo = WeatherRepository(application, prefsRepo)
     private val calendarRepo = CalendarRepository(application)
-    private val batteryRepo = LocalBatteryRepository(application)
+    private val notesRepo = NotesRepository(application)
     private val updateRepo = GitHubUpdateRepository(application)
+    val widgetManager = LauncherWidgetManager(application)
 
     private val _uiState = MutableStateFlow(
-        LauncherUiState(
-            isDefaultHome = appRepo.isDefaultHomeApp(),
-            isBatteryCloudSynced = batteryRepo.isCloudSynced
-        )
+        LauncherUiState(isDefaultHome = appRepo.isDefaultHomeApp())
     )
     val uiState: StateFlow<LauncherUiState> = _uiState.asStateFlow()
 
@@ -62,7 +66,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         observeAppsAndPreferences()
         observeIconPacks()
         observeWeatherCache()
-        observeBatteries()
+        observeNotes()
         observeCalendarProvider()
         refreshDynamicStatus()
     }
@@ -96,9 +100,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     )
                 }
 
-                // Refresh calendar when selected calendar IDs change
                 refreshCalendar(prefs.selectedCalendarIds)
-                // Refresh weather with current preferences (respects 30-min cache TTL)
                 refreshWeather(prefs = prefs, force = false)
             }
         }
@@ -114,10 +116,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private fun observeBatteries() {
+    private fun observeNotes() {
         viewModelScope.launch {
-            batteryRepo.observeDevices().collect { devices ->
-                _uiState.update { it.copy(batteryDevices = devices) }
+            notesRepo.snapshotFlow.collect { snapshot ->
+                _uiState.update { it.copy(notesSnapshot = snapshot) }
             }
         }
     }
@@ -128,6 +130,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 refreshCalendar(_uiState.value.preferences.selectedCalendarIds)
             }
         }
+    }
+
+    fun onStart() {
+        widgetManager.startListening()
+    }
+
+    fun onStop() {
+        widgetManager.stopListening()
     }
 
     fun onResume() {
@@ -150,7 +160,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
         refreshCalendar(prefs.selectedCalendarIds)
         refreshWeather(prefs = prefs, force = false)
-        viewModelScope.launch { batteryRepo.refresh() }
     }
 
     fun onPermissionsUpdated() {
@@ -171,7 +180,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     ) {
         weatherJob?.cancel()
         weatherJob = viewModelScope.launch {
-            if (force) _uiState.update { it.copy(isWeatherRefreshing = true) }
+            if (force) _uiState.update { it.copy(isWeatherRefreshing = true, weatherErrorMessage = null) }
             when (val result = weatherRepo.refreshWeather(prefs, force = force)) {
                 is WeatherFetchResult.Success -> {
                     _uiState.update {
@@ -179,7 +188,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                             weather = result.snapshot,
                             weatherNeedsPermission = false,
                             weatherNeedsManualCity = false,
-                            isWeatherRefreshing = false
+                            isWeatherRefreshing = false,
+                            weatherErrorMessage = null
                         )
                     }
                 }
@@ -205,7 +215,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 }
 
                 is WeatherFetchResult.Error -> {
-                    _uiState.update { it.copy(isWeatherRefreshing = false) }
+                    _uiState.update {
+                        it.copy(
+                            isWeatherRefreshing = false,
+                            weatherErrorMessage = result.message
+                        )
+                    }
                 }
             }
         }
@@ -235,14 +250,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun refreshBatteries() {
-        viewModelScope.launch {
-            batteryRepo.refresh()
-            _uiState.update { it.copy(nowMillis = System.currentTimeMillis()) }
-        }
-    }
-
-    // --- Navigation & Home Modes ---
+    // --- Navigation & Overlays ---
 
     fun showFavorites() {
         _uiState.update {
@@ -305,6 +313,85 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             checkForUpdates()
         }
     }
+
+    fun closeSettings() {
+        _uiState.update {
+            it.copy(
+                isSettingsOpen = false,
+                citySearchQuery = "",
+                citySearchResults = emptyList()
+            )
+        }
+    }
+
+    fun openFavoritesPicker() {
+        _uiState.update { it.copy(isFavoritesPickerOpen = true) }
+    }
+
+    fun closeFavoritesPicker() {
+        _uiState.update { it.copy(isFavoritesPickerOpen = false) }
+    }
+
+    fun openWidgetPicker() {
+        _uiState.update { it.copy(isWidgetPickerOpen = true) }
+        viewModelScope.launch(Dispatchers.Default) {
+            val groups = widgetManager.loadInstalledWidgetGroups()
+            _uiState.update { it.copy(availableWidgetGroups = groups) }
+        }
+    }
+
+    fun closeWidgetPicker() {
+        _uiState.update { it.copy(isWidgetPickerOpen = false) }
+    }
+
+    fun openAppActions(app: AppInfo) {
+        _uiState.update { it.copy(selectedAppForActions = app) }
+    }
+
+    fun closeAppActions() {
+        _uiState.update { it.copy(selectedAppForActions = null) }
+    }
+
+    fun requestOpenNote(noteId: String?) {
+        _uiState.update { it.copy(requestedEditNoteId = noteId) }
+    }
+
+    fun consumeEditNoteRequest() {
+        _uiState.update { it.copy(requestedEditNoteId = null) }
+    }
+
+    fun handleBackOrHome(): Boolean {
+        val s = _uiState.value
+        return when {
+            s.selectedAppForActions != null -> {
+                closeAppActions()
+                true
+            }
+            s.isWidgetPickerOpen -> {
+                closeWidgetPicker()
+                true
+            }
+            s.isFavoritesPickerOpen -> {
+                closeFavoritesPicker()
+                true
+            }
+            s.isSettingsOpen -> {
+                closeSettings()
+                true
+            }
+            s.isSearchOpen -> {
+                closeSearch()
+                true
+            }
+            s.homeMode != HomeMode.FAVORITES -> {
+                showFavorites()
+                true
+            }
+            else -> false
+        }
+    }
+
+    // --- OTA Updates ---
 
     fun checkForUpdates() {
         val current = _uiState.value.updateStatus
@@ -400,60 +487,90 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         updateRepo.launchApkInstaller(ready.apkFilePath)
     }
 
-    fun closeSettings() {
-        _uiState.update {
-            it.copy(
-                isSettingsOpen = false,
-                citySearchQuery = "",
-                citySearchResults = emptyList()
-            )
+    // --- Widgets Management ---
+
+    fun addPlacedWidget(appWidgetId: Int, colSpan: Int, rowSpan: Int) {
+        viewModelScope.launch {
+            val current = _uiState.value.preferences.placedWidgets.toMutableList()
+            if (current.none { it.appWidgetId == appWidgetId }) {
+                current.add(PlacedWidget(appWidgetId = appWidgetId, colSpan = colSpan, rowSpan = rowSpan))
+                prefsRepo.savePlacedWidgets(current)
+            }
         }
     }
 
-    fun openFavoritesPicker() {
-        _uiState.update { it.copy(isFavoritesPickerOpen = true) }
-    }
-
-    fun closeFavoritesPicker() {
-        _uiState.update { it.copy(isFavoritesPickerOpen = false) }
-    }
-
-    fun openAppActions(app: AppInfo) {
-        _uiState.update { it.copy(selectedAppForActions = app) }
-    }
-
-    fun closeAppActions() {
-        _uiState.update { it.copy(selectedAppForActions = null) }
-    }
-
-    /**
-     * Handles system Back / Home return cleanly. Returns true if consumed.
-     */
-    fun handleBackOrHome(): Boolean {
-        val s = _uiState.value
-        return when {
-            s.selectedAppForActions != null -> {
-                closeAppActions()
-                true
+    fun resizePlacedWidget(appWidgetId: Int, newColSpan: Int, newRowSpan: Int) {
+        viewModelScope.launch {
+            val updated = _uiState.value.preferences.placedWidgets.map { widget ->
+                if (widget.appWidgetId == appWidgetId) {
+                    widget.copy(colSpan = newColSpan, rowSpan = newRowSpan)
+                } else {
+                    widget
+                }
             }
-            s.isFavoritesPickerOpen -> {
-                closeFavoritesPicker()
-                true
-            }
-            s.isSettingsOpen -> {
-                closeSettings()
-                true
-            }
-            s.isSearchOpen -> {
-                closeSearch()
-                true
-            }
-            s.homeMode != HomeMode.FAVORITES -> {
-                showFavorites()
-                true
-            }
-            else -> false
+            prefsRepo.savePlacedWidgets(updated)
         }
+    }
+
+    fun movePlacedWidget(appWidgetId: Int, delta: Int) {
+        viewModelScope.launch {
+            val list = _uiState.value.preferences.placedWidgets.toMutableList()
+            val idx = list.indexOfFirst { it.appWidgetId == appWidgetId }
+            if (idx == -1) return@launch
+            val target = (idx + delta).coerceIn(0, list.lastIndex)
+            if (target != idx) {
+                val item = list.removeAt(idx)
+                list.add(target, item)
+                prefsRepo.savePlacedWidgets(list)
+            }
+        }
+    }
+
+    fun removePlacedWidget(appWidgetId: Int) {
+        widgetManager.deleteAppWidgetId(appWidgetId)
+        viewModelScope.launch {
+            val updated = _uiState.value.preferences.placedWidgets.filterNot { it.appWidgetId == appWidgetId }
+            prefsRepo.savePlacedWidgets(updated)
+        }
+    }
+
+    // --- Local Notes & Checklist ---
+
+    fun addChecklistItem(text: String) {
+        viewModelScope.launch { notesRepo.addChecklistItem(text) }
+    }
+
+    fun toggleChecklistItem(id: String) {
+        viewModelScope.launch { notesRepo.toggleChecklistItem(id) }
+    }
+
+    fun deleteChecklistItem(id: String) {
+        viewModelScope.launch { notesRepo.deleteChecklistItem(id) }
+    }
+
+    fun clearCompletedChecklist() {
+        viewModelScope.launch { notesRepo.clearCompletedChecklist() }
+    }
+
+    fun saveNote(id: String?, title: String, content: String) {
+        viewModelScope.launch { notesRepo.saveNote(id = id, title = title, content = content) }
+    }
+
+    fun toggleNotePinned(id: String) {
+        viewModelScope.launch { notesRepo.toggleNotePinned(id) }
+    }
+
+    fun deleteNote(id: String) {
+        viewModelScope.launch { notesRepo.deleteNote(id) }
+    }
+
+    fun togglePinNotesOnHome() {
+        val current = _uiState.value.preferences.pinNotesOnHome
+        viewModelScope.launch { prefsRepo.setPinNotesOnHome(!current) }
+    }
+
+    fun setPinNotesOnHome(pinned: Boolean) {
+        viewModelScope.launch { prefsRepo.setPinNotesOnHome(pinned) }
     }
 
     // --- App & System Intents ---
@@ -533,9 +650,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun setWeatherModeAuto() {
         viewModelScope.launch {
             prefsRepo.setWeatherModeAuto()
-            val updated = _uiState.value.preferences.copy(
-                weatherMode = com.mnml.launcher.data.prefs.WeatherMode.AUTO_GPS
-            )
+            val updated = _uiState.value.preferences.copy(weatherMode = WeatherMode.AUTO_GPS)
+            refreshWeather(updated, force = true)
+        }
+    }
+
+    fun setWeatherProvider(provider: WeatherProvider) {
+        viewModelScope.launch {
+            prefsRepo.setWeatherProvider(provider)
+            val updated = _uiState.value.preferences.copy(weatherProvider = provider)
             refreshWeather(updated, force = true)
         }
     }
@@ -566,7 +689,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 )
             }
             val updated = _uiState.value.preferences.copy(
-                weatherMode = com.mnml.launcher.data.prefs.WeatherMode.MANUAL_CITY,
+                weatherMode = WeatherMode.MANUAL_CITY,
                 manualCityName = city.displayName,
                 manualLat = city.latitude,
                 manualLon = city.longitude
@@ -581,6 +704,42 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun setUse24HourClock(use24Hour: Boolean) {
         viewModelScope.launch { prefsRepo.setUse24HourClock(use24Hour) }
+    }
+
+    fun setClockStyle(style: ClockStyle) {
+        viewModelScope.launch { prefsRepo.setClockStyle(style) }
+    }
+
+    fun setClockScale(scale: Float) {
+        viewModelScope.launch { prefsRepo.setClockScale(scale) }
+    }
+
+    fun setClockCentered(centered: Boolean) {
+        viewModelScope.launch { prefsRepo.setClockCentered(centered) }
+    }
+
+    fun setHomeTopOffsetDp(dp: Float) {
+        viewModelScope.launch { prefsRepo.setHomeTopOffsetDp(dp) }
+    }
+
+    fun setIconSizeDp(dp: Float) {
+        viewModelScope.launch { prefsRepo.setIconSizeDp(dp) }
+    }
+
+    fun setAppRowSpacingDp(dp: Float) {
+        viewModelScope.launch { prefsRepo.setAppRowSpacingDp(dp) }
+    }
+
+    fun setShowAppIcons(show: Boolean) {
+        viewModelScope.launch { prefsRepo.setShowAppIcons(show) }
+    }
+
+    fun setShowWeather(show: Boolean) {
+        viewModelScope.launch { prefsRepo.setShowWeather(show) }
+    }
+
+    fun setShowCalendar(show: Boolean) {
+        viewModelScope.launch { prefsRepo.setShowCalendar(show) }
     }
 
     fun setWallpaperScrimAlpha(alpha: Float) {
@@ -610,6 +769,5 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     override fun onCleared() {
         super.onCleared()
         appRepo.close()
-        batteryRepo.close()
     }
 }
