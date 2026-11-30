@@ -110,6 +110,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                         alphabetSections = sections,
                         hiddenApps = hidden,
                         searchResults = updatedResults,
+                        preferencesLoaded = true,
                         preferences = prefs
                     )
                 }
@@ -394,6 +395,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { it.copy(requestedEditNoteId = null) }
     }
 
+    fun openOnboardingPreview() {
+        _uiState.update { it.copy(isOnboardingPreviewOpen = true, isSettingsOpen = false) }
+    }
+
+    fun completeOnboarding() {
+        _uiState.update { it.copy(isOnboardingPreviewOpen = false) }
+        viewModelScope.launch { prefsRepo.setOnboardingCompleted(true) }
+    }
+
     fun handleBackOrHome(): Boolean {
         val s = _uiState.value
         return when {
@@ -415,6 +425,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             }
             s.isFavoritesPickerOpen -> {
                 closeFavoritesPicker()
+                true
+            }
+            s.isOnboardingPreviewOpen -> {
+                completeOnboarding()
                 true
             }
             s.isSettingsOpen -> {

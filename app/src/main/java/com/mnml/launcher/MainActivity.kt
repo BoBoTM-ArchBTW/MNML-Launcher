@@ -51,6 +51,7 @@ import com.mnml.launcher.data.wallpaper.WallpaperCatalog
 import com.mnml.launcher.ui.LauncherViewModel
 import com.mnml.launcher.ui.home.NiagaraHomeScreen
 import com.mnml.launcher.ui.notes.NotesPanelScreen
+import com.mnml.launcher.ui.onboarding.OnboardingOverlay
 import com.mnml.launcher.ui.search.SearchOverlay
 import com.mnml.launcher.ui.settings.FavoritesPickerScreen
 import com.mnml.launcher.ui.settings.SearchTargetsPickerScreen
@@ -240,7 +241,8 @@ private fun MnmlLauncherRoot(
         }
     }
 
-    val hasFullscreenOverlay = state.isSearchOpen ||
+    val hasFullscreenOverlay = state.showOnboarding ||
+        state.isSearchOpen ||
         state.isSettingsOpen ||
         state.isFavoritesPickerOpen ||
         state.isSearchTargetsPickerOpen ||
@@ -489,7 +491,25 @@ private fun MnmlLauncherRoot(
                     onUpdateChannelChange = viewModel::setUpdateChannel,
                     onCheckForUpdates = { viewModel.checkForUpdates() },
                     onDownloadUpdate = viewModel::downloadAndInstallUpdate,
-                    onInstallUpdate = viewModel::installDownloadedUpdate
+                    onInstallUpdate = viewModel::installDownloadedUpdate,
+                    onReplayOnboarding = viewModel::openOnboardingPreview
+                )
+            }
+
+            // First-run Interactive Onboarding (shown once on first launch or when replayed from Settings)
+            AnimatedVisibility(
+                visible = state.showOnboarding,
+                enter = fadeIn(tween(220)),
+                exit = fadeOut(tween(180))
+            ) {
+                OnboardingOverlay(
+                    state = state,
+                    onLanguageChange = viewModel::setLanguage,
+                    onOpenDefaultHome = viewModel::openDefaultHomeSettings,
+                    onOpenFavoritesPicker = viewModel::openFavoritesPicker,
+                    onOpenNotificationListenerSettings = viewModel::openNotificationListenerSettings,
+                    onOpenAccessibilitySettings = viewModel::openAccessibilitySettings,
+                    onComplete = viewModel::completeOnboarding
                 )
             }
 

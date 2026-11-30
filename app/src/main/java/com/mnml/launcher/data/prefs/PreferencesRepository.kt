@@ -62,6 +62,7 @@ class PreferencesRepository(private val context: Context) {
         val IN_APP_SEARCH_ORDER = stringPreferencesKey("in_app_search_order")
         val HAS_CUSTOM_IN_APP_SEARCH = booleanPreferencesKey("has_custom_in_app_search")
         val SELECTED_WALLPAPER_ID = stringPreferencesKey("selected_wallpaper_id")
+        val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
 
         // Weather cache keys
         val CACHED_WEATHER_TEMP_C = doublePreferencesKey("cached_weather_temp_c")
@@ -95,7 +96,7 @@ class PreferencesRepository(private val context: Context) {
 
         val weatherProvider = prefs[Keys.WEATHER_PROVIDER]
             ?.let { runCatching { WeatherProvider.valueOf(it) }.getOrNull() }
-            ?: WeatherProvider.YR_NO
+            ?: WeatherProvider.OPEN_METEO
 
         val tempUnit = prefs[Keys.TEMPERATURE_UNIT]
             ?.let { runCatching { TemperatureUnit.valueOf(it) }.getOrNull() }
@@ -155,7 +156,8 @@ class PreferencesRepository(private val context: Context) {
             updateChannel = updateChannel,
             inAppSearchOrder = inAppSearchOrder,
             hasCustomInAppSearch = prefs[Keys.HAS_CUSTOM_IN_APP_SEARCH] ?: false,
-            selectedWallpaperId = prefs[Keys.SELECTED_WALLPAPER_ID]?.takeIf { it.isNotBlank() }
+            selectedWallpaperId = prefs[Keys.SELECTED_WALLPAPER_ID]?.takeIf { it.isNotBlank() },
+            onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false
         )
     }
 
@@ -392,6 +394,12 @@ class PreferencesRepository(private val context: Context) {
             } else {
                 prefs[Keys.SELECTED_WALLPAPER_ID] = wallpaperId
             }
+        }
+    }
+
+    suspend fun setOnboardingCompleted(completed: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.ONBOARDING_COMPLETED] = completed
         }
     }
 }

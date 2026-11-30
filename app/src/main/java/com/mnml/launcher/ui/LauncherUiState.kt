@@ -58,9 +58,14 @@ data class LauncherUiState(
     val updateStatus: UpdateStatus = UpdateStatus.Idle,
     val isDefaultHome: Boolean = true,
     val isAccessibilityLockEnabled: Boolean = false,
+    val preferencesLoaded: Boolean = false,
+    val isOnboardingPreviewOpen: Boolean = false,
     val nowMillis: Long = System.currentTimeMillis(),
     val preferences: LauncherPreferences = LauncherPreferences()
 ) {
     val activeLetters: List<Char>
         get() = alphabetSections.map { it.letter }
+
+    val showOnboarding: Boolean
+        get() = isOnboardingPreviewOpen || (preferencesLoaded && !preferences.onboardingCompleted)
 }

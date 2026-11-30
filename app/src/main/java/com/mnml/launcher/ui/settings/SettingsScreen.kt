@@ -158,6 +158,7 @@ fun SettingsScreen(
     onCheckForUpdates: () -> Unit,
     onDownloadUpdate: () -> Unit,
     onInstallUpdate: () -> Unit,
+    onReplayOnboarding: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
@@ -287,7 +288,8 @@ fun SettingsScreen(
                     onUpdateChannelChange = onUpdateChannelChange,
                     onCheckForUpdates = onCheckForUpdates,
                     onDownloadUpdate = onDownloadUpdate,
-                    onInstallUpdate = onInstallUpdate
+                    onInstallUpdate = onInstallUpdate,
+                    onReplayOnboarding = onReplayOnboarding
                 )
             }
         }
@@ -1184,7 +1186,8 @@ private fun SystemAndUpdatesPage(
     onUpdateChannelChange: (UpdateChannel) -> Unit,
     onCheckForUpdates: () -> Unit,
     onDownloadUpdate: () -> Unit,
-    onInstallUpdate: () -> Unit
+    onInstallUpdate: () -> Unit,
+    onReplayOnboarding: () -> Unit
 ) {
     val strings = LocalStrings.current
     val prefs = state.preferences
@@ -1459,6 +1462,18 @@ private fun SystemAndUpdatesPage(
                         )
                     }
                 }
+            }
+        }
+
+        // Discreet option to replay the first-run Onboarding guide anytime
+        item {
+            SettingsGroupCard {
+                SettingsNavRow(
+                    icon = Icons.Rounded.Home,
+                    title = if (strings.isCzech) "Přehrát úvodního průvodce" else "Replay intro guide",
+                    subtitle = if (strings.isCzech) "Gesta, abeceda a rychlé nastavení" else "Gestures, alphabet wave & quick setup",
+                    onClick = onReplayOnboarding
+                )
             }
             Spacer(modifier = Modifier.height(24.dp))
         }

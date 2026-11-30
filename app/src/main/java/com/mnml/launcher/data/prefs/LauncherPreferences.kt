@@ -65,7 +65,8 @@ data class LauncherPreferences(
     val updateChannel: UpdateChannel = UpdateChannel.STABLE,
     val inAppSearchOrder: List<String> = emptyList(),
     val hasCustomInAppSearch: Boolean = false,
-    val selectedWallpaperId: String? = null
+    val selectedWallpaperId: String? = null,
+    val onboardingCompleted: Boolean = false
 ) {
     val iconCacheKey: String
         get() = "${iconStyle.serialize()}|$autoMonochromeUnthemed|v2"
