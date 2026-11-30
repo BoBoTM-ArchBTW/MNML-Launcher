@@ -155,18 +155,23 @@ fun VinylMediaPlayerCard(
 
         Spacer(modifier = Modifier.width(15.dp))
 
-        // Right column: Track Title, Artist, and Transport Controls
+        // Right column: Track Title, Artist, and Transport Controls centered in remaining space
         Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.Center
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 4.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
                 text = media.title,
                 color = MnmlColors.PureWhite,
                 fontSize = 15.5.sp,
                 fontWeight = FontWeight.SemiBold,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
             )
             if (media.artist.isNotBlank()) {
                 Spacer(modifier = Modifier.height(1.dp))
@@ -174,16 +179,19 @@ fun VinylMediaPlayerCard(
                     text = media.artist,
                     color = MnmlColors.MutedWhite,
                     fontSize = 13.sp,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
 
             Spacer(modifier = Modifier.height(8.dp))
 
             Row(
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
             ) {
                 MediaControlButton(onClick = onPrevious) {
                     Icon(
