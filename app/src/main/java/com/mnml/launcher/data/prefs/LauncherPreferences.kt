@@ -38,7 +38,7 @@ data class LauncherPreferences(
     val hiddenApps: Set<String> = emptySet(),
     val selectedCalendarIds: Set<Long> = emptySet(),
     val weatherMode: WeatherMode = WeatherMode.AUTO_GPS,
-    val weatherProvider: WeatherProvider = WeatherProvider.YR_NO,
+    val weatherProvider: WeatherProvider = WeatherProvider.OPEN_METEO,
     val manualCityName: String = "",
     val manualLat: Double? = null,
     val manualLon: Double? = null,

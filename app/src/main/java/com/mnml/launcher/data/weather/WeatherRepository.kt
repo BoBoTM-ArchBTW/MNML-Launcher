@@ -65,7 +65,6 @@ class WeatherRepository(
         val cached = prefsRepo.getCachedWeather()
         if (!force &&
             cached != null &&
-            cached.provider == prefs.weatherProvider &&
             (now - cached.updatedAtMillis) < CACHE_TTL_MS
         ) {
             return@withContext WeatherFetchResult.Success(cached)
@@ -94,17 +93,9 @@ class WeatherRepository(
             }
         }
 
-        val primary = prefs.weatherProvider
-        val fallback = if (primary == WeatherProvider.YR_NO) {
-            WeatherProvider.OPEN_METEO
-        } else {
-            WeatherProvider.YR_NO
-        }
-
         val fetched = runCatching {
-            fetchFromProvider(primary, coords.first, coords.second, coords.third, now)
-        }.recoverCatching {
-            fetchFromProvider(fallback, coords.first, coords.second, coords.third, now)
+            OpenMeteoClient.fetchCurrentWeather(coords.first, coords.second, coords.third, now)
+                .copy(provider = WeatherProvider.OPEN_METEO)
         }
 
         return@withContext fetched.fold(
@@ -120,18 +111,6 @@ class WeatherRepository(
                 }
             }
         )
-    }
-
-    private fun fetchFromProvider(
-        provider: WeatherProvider,
-        lat: Double,
-        lon: Double,
-        locationLabel: String,
-        nowMillis: Long
-    ): WeatherSnapshot = when (provider) {
-        WeatherProvider.YR_NO -> YrNoClient.fetchCurrentWeather(lat, lon, locationLabel, nowMillis)
-        WeatherProvider.OPEN_METEO -> OpenMeteoClient.fetchCurrentWeather(lat, lon, locationLabel, nowMillis)
-            .copy(provider = WeatherProvider.OPEN_METEO)
     }
 
     suspend fun searchCities(query: String): List<CitySearchResult> = withContext(Dispatchers.IO) {

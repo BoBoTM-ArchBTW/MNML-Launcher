@@ -377,6 +377,10 @@ private fun MnmlLauncherRoot(
                         onRequestCalendarPermission = {
                             calendarPermissionLauncher.launch(Manifest.permission.READ_CALENDAR)
                         },
+                        onOpenMediaApp = viewModel::openActiveMediaApp,
+                        onMediaPrevious = viewModel::mediaPrevious,
+                        onMediaPlayPause = viewModel::mediaPlayPause,
+                        onMediaNext = viewModel::mediaNext,
                         onSetDefaultHome = viewModel::openDefaultHomeSettings,
                         onDismissHomeBanner = viewModel::dismissHomeBanner,
                         onScrubbingChanged = { scrubbing -> isScrubbingRail = scrubbing }
@@ -459,7 +463,6 @@ private fun MnmlLauncherRoot(
                     onSelectWallpaper = viewModel::setSelectedWallpaperId,
                     onUnhideApp = { app -> viewModel.setAppHidden(app, false) },
                     onSelectAutoWeather = viewModel::setWeatherModeAuto,
-                    onWeatherProviderChange = viewModel::setWeatherProvider,
                     onRequestLocationPermission = {
                         locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
                     },
@@ -476,6 +479,7 @@ private fun MnmlLauncherRoot(
                     onCircularIconsChange = viewModel::setCircularIcons,
                     onHideAlphabetChange = viewModel::setHideAlphabetOnHome,
                     onOpenAccessibilitySettings = viewModel::openAccessibilitySettings,
+                    onOpenNotificationListenerSettings = viewModel::openNotificationListenerSettings,
                     onLanguageChange = viewModel::setLanguage,
                     onUpdateChannelChange = viewModel::setUpdateChannel,
                     onCheckForUpdates = { viewModel.checkForUpdates() },
@@ -499,7 +503,7 @@ private fun MnmlLauncherRoot(
                     getCachedIcon = viewModel::getCachedIcon,
                     loadIcon = viewModel::loadIcon,
                     onToggleFavorite = viewModel::toggleFavorite,
-                    onReorderFavorite = viewModel::reorderFavorites,
+                    onCommitFavoritesOrder = viewModel::commitFavoritesOrder,
                     onClose = viewModel::closeFavoritesPicker
                 )
             }
@@ -519,7 +523,7 @@ private fun MnmlLauncherRoot(
                     getCachedIcon = viewModel::getCachedIcon,
                     loadIcon = viewModel::loadIcon,
                     onToggleTarget = viewModel::toggleInAppSearchTarget,
-                    onReorderTarget = viewModel::reorderInAppSearchTarget,
+                    onCommitOrder = viewModel::commitInAppSearchOrder,
                     onClose = viewModel::closeSearchTargetsPicker
                 )
             }

@@ -240,6 +240,12 @@ class PreferencesRepository(private val context: Context) {
         }
     }
 
+    suspend fun saveFavoritesOrder(orderedKeys: List<String>) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.FAVORITES_ORDERED] = orderedKeys.filter { it.isNotBlank() }.joinToString(LIST_SEPARATOR)
+        }
+    }
+
     suspend fun setHideAlphabetOnHome(hidden: Boolean) {
         context.dataStore.edit { prefs -> prefs[Keys.HIDE_ALPHABET_ON_HOME] = hidden }
     }

@@ -14,6 +14,7 @@ import com.mnml.launcher.data.apps.AppRepository
 import com.mnml.launcher.data.calendar.CalendarEvent
 import com.mnml.launcher.data.calendar.CalendarRepository
 import com.mnml.launcher.data.icons.IconStyle
+import com.mnml.launcher.data.media.MnmlMediaController
 import com.mnml.launcher.data.notes.NotesRepository
 import com.mnml.launcher.data.prefs.AppLanguage
 import com.mnml.launcher.data.prefs.ClockStyle
@@ -71,8 +72,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         observeIconPacks()
         observeWeatherCache()
         observeNotes()
+        observeMedia()
         observeCalendarProvider()
         refreshDynamicStatus()
+    }
+
+    private fun observeMedia() {
+        viewModelScope.launch {
+            MnmlMediaController.activeMedia.collect { media ->
+                _uiState.update { it.copy(activeMedia = media) }
+            }
+        }
     }
 
     private fun observeIconPacks() {
@@ -138,6 +148,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun onStart() {
         widgetManager.startListening()
+        MnmlMediaController.startObserving(getApplication())
     }
 
     fun onStop() {
@@ -155,11 +166,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun refreshDynamicStatus() {
         val prefs = _uiState.value.preferences
+        MnmlMediaController.refreshSessions(getApplication())
         _uiState.update {
             it.copy(
                 nowMillis = System.currentTimeMillis(),
                 isDefaultHome = appRepo.isDefaultHomeApp(),
                 isAccessibilityLockEnabled = MnmlAccessibilityService.isEnabled(),
+                isMediaListenerEnabled = MnmlMediaController.isListenerEnabled(getApplication()),
                 calendarNeedsPermission = !calendarRepo.hasCalendarPermission()
             )
         }
@@ -657,6 +670,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun commitInAppSearchOrder(orderedIds: List<String>) {
+        viewModelScope.launch { prefsRepo.saveInAppSearchOrder(orderedIds) }
+    }
+
     fun togglePinNotesOnHome() {
         val current = _uiState.value.preferences.pinNotesOnHome
         viewModelScope.launch { prefsRepo.setPinNotesOnHome(!current) }
@@ -664,6 +681,28 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun setPinNotesOnHome(pinned: Boolean) {
         viewModelScope.launch { prefsRepo.setPinNotesOnHome(pinned) }
+    }
+
+    // --- Media Player Controls ---
+
+    fun openActiveMediaApp() {
+        MnmlMediaController.openActiveMediaApp(getApplication())
+    }
+
+    fun mediaPrevious() {
+        MnmlMediaController.skipToPrevious()
+    }
+
+    fun mediaPlayPause() {
+        MnmlMediaController.togglePlayPause()
+    }
+
+    fun mediaNext() {
+        MnmlMediaController.skipToNext()
+    }
+
+    fun openNotificationListenerSettings() {
+        MnmlMediaController.openNotificationListenerSettings(getApplication())
     }
 
     // --- App & System Intents ---
@@ -745,6 +784,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun reorderFavorites(fromKey: String, toKey: String) {
         viewModelScope.launch { prefsRepo.reorderFavorites(fromKey, toKey) }
+    }
+
+    fun commitFavoritesOrder(orderedKeys: List<String>) {
+        viewModelScope.launch { prefsRepo.saveFavoritesOrder(orderedKeys) }
     }
 
     fun setHideAlphabetOnHome(hide: Boolean) {

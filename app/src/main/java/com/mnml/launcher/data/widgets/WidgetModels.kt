@@ -95,6 +95,47 @@ object WidgetGridMath {
 
         return WidgetGridLayout(placements = placements, totalRows = maxRowUsed)
     }
+
+    /**
+     * Computes vertical Y positions (in dp) for each widget placement so that any widget which
+     * cannot fit completely within the initial [viewportHeightDp] is pushed cleanly below the
+     * fold (`viewportHeightDp + gapDp`) rather than peeking half-cut at the bottom edge.
+     */
+    fun computeFoldAwareYPositions(
+        placements: List<GridWidgetPlacement>,
+        cellHeightDp: Float,
+        gapDp: Float,
+        viewportHeightDp: Float
+    ): Pair<List<Float>, Float> {
+        if (placements.isEmpty()) return Pair(emptyList(), 0f)
+        val rowPitch = cellHeightDp + gapDp
+
+        fun naturalTop(row: Int) = row * rowPitch
+        fun naturalBottom(row: Int, rowSpan: Int) =
+            naturalTop(row) + rowSpan * cellHeightDp + (rowSpan - 1).coerceAtLeast(0) * gapDp
+
+        val foldRow = placements
+            .filter { it.row > 0 && naturalBottom(it.row, it.rowSpan) > viewportHeightDp }
+            .minOfOrNull { it.row }
+
+        val shiftDp = if (foldRow != null) {
+            ((viewportHeightDp + gapDp) - naturalTop(foldRow)).coerceAtLeast(0f)
+        } else {
+            0f
+        }
+
+        val yList = ArrayList<Float>(placements.size)
+        var maxBottom = 0f
+        for (p in placements) {
+            val baseTop = naturalTop(p.row)
+            val finalTop = if (foldRow != null && p.row >= foldRow) baseTop + shiftDp else baseTop
+            yList.add(finalTop)
+            val bottom = finalTop + p.rowSpan * cellHeightDp + (p.rowSpan - 1).coerceAtLeast(0) * gapDp
+            if (bottom > maxBottom) maxBottom = bottom
+        }
+
+        return Pair(yList, maxBottom)
+    }
 }
 
 object WidgetCodec {

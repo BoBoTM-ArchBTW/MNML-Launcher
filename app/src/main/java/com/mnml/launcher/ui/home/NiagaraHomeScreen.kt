@@ -1,12 +1,15 @@
 package com.mnml.launcher.ui.home
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -45,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -70,6 +74,7 @@ import androidx.compose.ui.unit.sp
 import com.mnml.launcher.data.apps.AlphabetSection
 import com.mnml.launcher.data.apps.AppInfo
 import com.mnml.launcher.data.calendar.CalendarEvent
+import com.mnml.launcher.data.media.ActiveMediaState
 import com.mnml.launcher.ui.HomeMode
 import com.mnml.launcher.ui.LauncherUiState
 import com.mnml.launcher.ui.theme.LocalStrings
@@ -99,12 +104,18 @@ fun NiagaraHomeScreen(
     onWeatherClick: () -> Unit,
     onEventClick: (CalendarEvent) -> Unit,
     onRequestCalendarPermission: () -> Unit,
+    onOpenMediaApp: () -> Unit,
+    onMediaPrevious: () -> Unit,
+    onMediaPlayPause: () -> Unit,
+    onMediaNext: () -> Unit,
     onSetDefaultHome: () -> Unit,
     onDismissHomeBanner: () -> Unit,
     onScrubbingChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var isScrubbingLocal by remember { mutableStateOf(false) }
+    // 0 = none, 1 = left rail active, 2 = right rail active
+    var activeScrubSide by remember { mutableIntStateOf(0) }
+    val isScrubbingLocal = activeScrubSide != 0
     val contentAlpha by animateFloatAsState(
         targetValue = if (isScrubbingLocal) 0.58f else 1f,
         animationSpec = tween(durationMillis = 140),
@@ -156,6 +167,10 @@ fun NiagaraHomeScreen(
                         onWeatherClick = onWeatherClick,
                         onEventClick = onEventClick,
                         onRequestCalendarPermission = onRequestCalendarPermission,
+                        onOpenMediaApp = onOpenMediaApp,
+                        onMediaPrevious = onMediaPrevious,
+                        onMediaPlayPause = onMediaPlayPause,
+                        onMediaNext = onMediaNext,
                         onSetDefaultHome = onSetDefaultHome,
                         onDismissHomeBanner = onDismissHomeBanner
                     )
@@ -179,19 +194,24 @@ fun NiagaraHomeScreen(
         }
 
         if (state.activeLetters.isNotEmpty()) {
-            // Right-edge Alphabet Rail — positioned lower for comfortable one-handed reach
+            // Right-edge Alphabet Rail — hides temporarily while user holds the left rail
             AlphabetRail(
                 letters = state.activeLetters,
                 activeLetter = state.activeLetter,
                 isFavoritesMode = state.homeMode == HomeMode.FAVORITES,
                 isLeftSide = false,
                 hideWhenIdle = state.preferences.hideAlphabetOnHome,
+                forceHidden = activeScrubSide == 1,
                 onSelectFavorites = onSelectFavorites,
                 onSelectLetter = onSelectLetter,
                 onSelectSearch = onOpenSearch,
                 onScrubbingChanged = { scrubbing ->
-                    isScrubbingLocal = scrubbing
-                    onScrubbingChanged(scrubbing)
+                    activeScrubSide = when {
+                        scrubbing -> 2
+                        activeScrubSide == 2 -> 0
+                        else -> activeScrubSide
+                    }
+                    onScrubbingChanged(activeScrubSide != 0)
                 },
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
@@ -199,19 +219,24 @@ fun NiagaraHomeScreen(
                     .padding(end = 4.dp, bottom = 14.dp)
             )
 
-            // Left-edge Alphabet Rail — positioned lower and hidden until vertically scrubbed
+            // Left-edge Alphabet Rail — hides temporarily while user holds the right rail
             AlphabetRail(
                 letters = state.activeLetters,
                 activeLetter = state.activeLetter,
                 isFavoritesMode = state.homeMode == HomeMode.FAVORITES,
                 isLeftSide = true,
                 hideWhenIdle = true,
+                forceHidden = activeScrubSide == 2,
                 onSelectFavorites = onSelectFavorites,
                 onSelectLetter = onSelectLetter,
                 onSelectSearch = onOpenSearch,
                 onScrubbingChanged = { scrubbing ->
-                    isScrubbingLocal = scrubbing
-                    onScrubbingChanged(scrubbing)
+                    activeScrubSide = when {
+                        scrubbing -> 1
+                        activeScrubSide == 1 -> 0
+                        else -> activeScrubSide
+                    }
+                    onScrubbingChanged(activeScrubSide != 0)
                 },
                 modifier = Modifier
                     .align(Alignment.BottomStart)
@@ -240,6 +265,10 @@ private fun FavoritesHomeContent(
     onWeatherClick: () -> Unit,
     onEventClick: (CalendarEvent) -> Unit,
     onRequestCalendarPermission: () -> Unit,
+    onOpenMediaApp: () -> Unit,
+    onMediaPrevious: () -> Unit,
+    onMediaPlayPause: () -> Unit,
+    onMediaNext: () -> Unit,
     onSetDefaultHome: () -> Unit,
     onDismissHomeBanner: () -> Unit
 ) {
@@ -248,6 +277,10 @@ private fun FavoritesHomeContent(
     val listState = rememberLazyListState()
     val density = LocalDensity.current
     val triggerThresholdPx = with(density) { 52.dp.toPx() }
+    var lastMedia by remember { mutableStateOf<ActiveMediaState?>(null) }
+    if (state.activeMedia != null) {
+        lastMedia = state.activeMedia
+    }
 
     val homeSwipeConnection = remember(triggerThresholdPx, onOpenSearch, onExpandNotifications) {
         object : NestedScrollConnection {
@@ -333,7 +366,30 @@ private fun FavoritesHomeContent(
                 onSetDefaultHomeClick = onSetDefaultHome,
                 onDismissHomeBanner = onDismissHomeBanner
             )
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(18.dp))
+        }
+
+        // Spinning Vinyl Media Player — appears above Favorites whenever media is active
+        item(key = "vinyl_media_player") {
+            AnimatedVisibility(
+                visible = state.activeMedia != null,
+                enter = fadeIn(tween(220)) + expandVertically(tween(240)),
+                exit = fadeOut(tween(180)) + shrinkVertically(tween(200))
+            ) {
+                val mediaToShow = state.activeMedia ?: lastMedia
+                if (mediaToShow != null) {
+                    Column {
+                        VinylMediaPlayerCard(
+                            media = mediaToShow,
+                            onOpenMediaApp = onOpenMediaApp,
+                            onPrevious = onMediaPrevious,
+                            onPlayPause = onMediaPlayPause,
+                            onNext = onMediaNext
+                        )
+                        Spacer(modifier = Modifier.height(14.dp))
+                    }
+                }
+            }
         }
 
         // Individually pinned notes on Home screen

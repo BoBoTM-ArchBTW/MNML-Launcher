@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
@@ -91,9 +92,11 @@ object AlphabetWaveMath {
 }
 
 /**
- * Dual-edge Niagara-style alphabet scrubber supporting both right & left edges,
- * optional hide-when-idle mode, continuous Gaussian inward wave animation,
- * and smart horizontal-vs-vertical gesture detection so HorizontalPager swipes stay effortless.
+ * Dual-edge Niagara-style alphabet scrubber supporting:
+ * - Both right & left edges with opposite-rail auto-hide while scrubbing
+ * - Dynamic horizontal pull: wave starts at 104dp and moves further inward as your finger
+ *   moves away from the edge, stopping cleanly before the opposite edge
+ * - Optional hide-when-idle mode and HorizontalPager swipe yielding
  */
 @Composable
 fun AlphabetRail(
@@ -102,6 +105,7 @@ fun AlphabetRail(
     isFavoritesMode: Boolean,
     isLeftSide: Boolean = false,
     hideWhenIdle: Boolean = false,
+    forceHidden: Boolean = false,
     onSelectFavorites: () -> Unit,
     onSelectLetter: (Char) -> Unit,
     onSelectSearch: () -> Unit,
@@ -110,6 +114,7 @@ fun AlphabetRail(
 ) {
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp.dp
 
     val entries = remember(letters) {
         buildList {
@@ -123,6 +128,7 @@ fun AlphabetRail(
     var isDragging by remember { mutableStateOf(false) }
     var draggedIndex by remember { mutableIntStateOf(-1) }
     var lastDragYPx by remember { mutableFloatStateOf(0f) }
+    var extraInwardPullPx by remember { mutableFloatStateOf(0f) }
 
     val waveProgress by animateFloatAsState(
         targetValue = if (isDragging) 1f else 0f,
@@ -133,14 +139,16 @@ fun AlphabetRail(
         label = "niagara_wave_progress"
     )
 
-    val railVisible = isDragging || (!hideWhenIdle && (!isLeftSide || !isFavoritesMode))
+    val railVisible = !forceHidden && (isDragging || (!hideWhenIdle && (!isLeftSide || !isFavoritesMode)))
     val railVisibilityAlpha by animateFloatAsState(
         targetValue = if (railVisible) 1f else 0f,
-        animationSpec = tween(durationMillis = if (isDragging) 90 else 220),
+        animationSpec = tween(durationMillis = if (isDragging || forceHidden) 90 else 220),
         label = "rail_visibility_alpha"
     )
 
-    val maxShiftPx = with(density) { 104.dp.toPx() }
+    val baseShiftPx = with(density) { 104.dp.toPx() }
+    val maxAllowedShiftPx = with(density) { (screenWidthDp - 44.dp).toPx() }.coerceAtLeast(baseShiftPx)
+    val dynamicShiftPx = (baseShiftPx + extraInwardPullPx).coerceIn(baseShiftPx, maxAllowedShiftPx)
     val waveDirection = if (isLeftSide) 1f else -1f
     val fingerIndex = if (entries.isNotEmpty()) {
         ((lastDragYPx / railHeightPx.toFloat()).coerceIn(0f, 1f) * entries.size) - 0.5f
@@ -220,6 +228,7 @@ fun AlphabetRail(
                                 if (dy > touchSlop * 0.55f) {
                                     engaged = true
                                     isDragging = true
+                                    extraInwardPullPx = 0f
                                     onScrubbingChanged(true)
                                     lastDragYPx = change.position.y
                                     lastIdx = indexForY(change.position.y)
@@ -231,6 +240,14 @@ fun AlphabetRail(
                             } else {
                                 change.consume()
                                 lastDragYPx = change.position.y
+                                // Pull wave further inward as finger moves away from starting edge
+                                val inward = if (isLeftSide) {
+                                    change.position.x - startPos.x
+                                } else {
+                                    startPos.x - change.position.x
+                                }
+                                extraInwardPullPx = inward.coerceAtLeast(0f)
+
                                 val newIdx = indexForY(change.position.y)
                                 if (newIdx != lastIdx) {
                                     lastIdx = newIdx
@@ -243,6 +260,7 @@ fun AlphabetRail(
 
                         if (engaged) {
                             isDragging = false
+                            extraInwardPullPx = 0f
                             onScrubbingChanged(false)
                         }
                     }
@@ -265,7 +283,7 @@ fun AlphabetRail(
                     isExactActive = isExactDragged
                 )
 
-                val shiftX = waveDirection * maxShiftPx * wave.shiftFraction
+                val shiftX = waveDirection * dynamicShiftPx * wave.shiftFraction
 
                 Box(
                     contentAlignment = Alignment.Center,

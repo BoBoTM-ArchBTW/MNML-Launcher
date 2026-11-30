@@ -183,41 +183,51 @@ fun WidgetsPanelScreen(
             val gapDp = 10.dp
             val cellHeightDp = 88.dp
 
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(scrollState)
-                    .padding(bottom = 44.dp)
-            ) {
-                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                    val cellWidthDp = (maxWidth - gapDp * (WidgetGridMath.COLUMNS - 1)) / WidgetGridMath.COLUMNS
-                    val stepXPx = with(density) { (cellWidthDp + gapDp).toPx() }.coerceAtLeast(1f)
-                    val stepYPx = with(density) { (cellHeightDp + gapDp).toPx() }.coerceAtLeast(1f)
+            // Measure exact visible viewport height so any widget that cannot fit completely
+            // on the first screen is pushed cleanly below the fold until the user scrolls.
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val viewportHeightDp = maxHeight
+                val cellWidthDp = (maxWidth - gapDp * (WidgetGridMath.COLUMNS - 1)) / WidgetGridMath.COLUMNS
+                val stepXPx = with(density) { (cellWidthDp + gapDp).toPx() }.coerceAtLeast(1f)
+                val stepYPx = with(density) { (cellHeightDp + gapDp).toPx() }.coerceAtLeast(1f)
 
-                    val extraRows = if (isEditMode) 2 else 0
-                    val totalRows = gridLayout.totalRows + extraRows
-                    val totalHeightDp = cellHeightDp * totalRows + gapDp * (totalRows - 1).coerceAtLeast(0)
+                val (yPositionsDp, foldTotalHeightDp) = remember(gridLayout, viewportHeightDp) {
+                    WidgetGridMath.computeFoldAwareYPositions(
+                        placements = gridLayout.placements,
+                        cellHeightDp = cellHeightDp.value,
+                        gapDp = gapDp.value,
+                        viewportHeightDp = viewportHeightDp.value
+                    )
+                }
+                val extraEditHeight = if (isEditMode) (cellHeightDp + gapDp) * 2 else 0.dp
+                val totalHeightDp = foldTotalHeightDp.dp + extraEditHeight
 
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(scrollState)
+                        .padding(bottom = 44.dp)
+                ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(totalHeightDp)
                     ) {
-                    gridLayout.placements.forEachIndexed { idx, placement ->
-                        key(placement.widget.appWidgetId) {
-                            var isResizing by remember { mutableStateOf(false) }
-                            var previewCols by remember(placement.colSpan) { mutableIntStateOf(placement.colSpan) }
-                            var previewRows by remember(placement.rowSpan) { mutableIntStateOf(placement.rowSpan) }
-                            var dragAccumX by remember { mutableFloatStateOf(0f) }
-                            var dragAccumY by remember { mutableFloatStateOf(0f) }
+                        gridLayout.placements.forEachIndexed { idx, placement ->
+                            key(placement.widget.appWidgetId) {
+                                var isResizing by remember { mutableStateOf(false) }
+                                var previewCols by remember(placement.colSpan) { mutableIntStateOf(placement.colSpan) }
+                                var previewRows by remember(placement.rowSpan) { mutableIntStateOf(placement.rowSpan) }
+                                var dragAccumX by remember { mutableFloatStateOf(0f) }
+                                var dragAccumY by remember { mutableFloatStateOf(0f) }
 
-                            val activeCols = if (isResizing) previewCols else placement.colSpan
-                            val activeRows = if (isResizing) previewRows else placement.rowSpan
+                                val activeCols = if (isResizing) previewCols else placement.colSpan
+                                val activeRows = if (isResizing) previewRows else placement.rowSpan
 
-                            val wDp = cellWidthDp * activeCols + gapDp * (activeCols - 1)
-                            val hDp = cellHeightDp * activeRows + gapDp * (activeRows - 1)
-                            val xDp = (cellWidthDp + gapDp) * placement.col
-                            val yDp = (cellHeightDp + gapDp) * placement.row
+                                val wDp = cellWidthDp * activeCols + gapDp * (activeCols - 1)
+                                val hDp = cellHeightDp * activeRows + gapDp * (activeRows - 1)
+                                val xDp = (cellWidthDp + gapDp) * placement.col
+                                val yDp = (yPositionsDp.getOrNull(idx) ?: ((cellHeightDp.value + gapDp.value) * placement.row)).dp
 
                             Box(
                                 modifier = Modifier
@@ -493,7 +503,6 @@ fun WidgetsPanelScreen(
                         }
                     }
                 }
-                }
 
                 Spacer(modifier = Modifier.height(20.dp))
 
@@ -505,6 +514,7 @@ fun WidgetsPanelScreen(
                     onAddWidget = onOpenWidgetPicker,
                     onOpenSettings = onOpenSettings
                 )
+                }
             }
         }
     }

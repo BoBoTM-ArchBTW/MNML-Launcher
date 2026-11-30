@@ -96,4 +96,28 @@ class CalendarLogicTest {
         assertEquals("Birthday", picked!!.title)
         assertEquals("All day", CalendarLogic.formatEventTimePrefix(picked, now, use24Hour = true, zoneId = zone))
     }
+
+    @Test
+    fun pickNextEventFindsEventsBeyond48HoursAndIncludesDate() {
+        val today = LocalDate.of(2026, 11, 30)
+        val futureDay = today.plusDays(10) // Dec 10, 2026
+        val now = millisAt(today, 11, 0)
+
+        val instances = listOf(
+            CalendarLogic.RawInstance(
+                eventId = 42, calendarId = 1, title = "Dentist",
+                beginMillis = millisAt(futureDay, 9, 30), endMillis = millisAt(futureDay, 10, 30),
+                allDay = false, calendarColor = 0
+            )
+        )
+
+        val picked = CalendarLogic.pickNextEvent(instances, emptySet(), now, zone)
+        assertNotNull(picked)
+        assertEquals("Dentist", picked!!.title)
+
+        val enPrefix = CalendarLogic.formatEventTimePrefix(picked, now, use24Hour = true, isCzech = false, zoneId = zone)
+        val csPrefix = CalendarLogic.formatEventTimePrefix(picked, now, use24Hour = true, isCzech = true, zoneId = zone)
+        assertTrue("Expected date & time in EN prefix, got: $enPrefix", enPrefix.contains("10") && enPrefix.contains("09:30"))
+        assertTrue("Expected date & time in CS prefix, got: $csPrefix", csPrefix.contains("10") && csPrefix.contains("09:30"))
+    }
 }

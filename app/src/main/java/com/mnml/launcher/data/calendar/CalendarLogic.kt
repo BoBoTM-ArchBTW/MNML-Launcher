@@ -37,11 +37,11 @@ object CalendarLogic {
         selectedCalendarIds: Set<Long>,
         nowMillis: Long,
         zoneId: ZoneId = ZoneId.systemDefault(),
-        horizonHours: Long = 48L
+        horizonHours: Long = 24L * 30L
     ): CalendarEvent? {
         val horizonMillis = nowMillis + horizonHours * 60L * 60L * 1000L
         val today = Instant.ofEpochMilli(nowMillis).atZone(zoneId).toLocalDate()
-        val tomorrow = today.plusDays(1)
+        val horizonDate = Instant.ofEpochMilli(horizonMillis).atZone(zoneId).toLocalDate()
 
         val candidates = instances
             .asSequence()
@@ -60,8 +60,8 @@ object CalendarLogic {
                     val localEnd = endDateExclusive.atStartOfDay(zoneId).toInstant().toEpochMilli()
 
                     val isActiveToday = !today.isBefore(startDate) && today.isBefore(endDateExclusive)
-                    val isTomorrow = startDate == tomorrow
-                    if (!isActiveToday && !isTomorrow) return@mapNotNull null
+                    val isUpcoming = startDate.isAfter(today) && !startDate.isAfter(horizonDate)
+                    if (!isActiveToday && !isUpcoming) return@mapNotNull null
 
                     CalendarEvent(
                         eventId = raw.eventId,
@@ -96,20 +96,20 @@ object CalendarLogic {
         val timed = candidates.filterNot { it.allDay }
         val allDayEvents = candidates.filter { it.allDay }
 
-        // Prefer upcoming or ongoing timed event within next 18 hours over an all-day banner,
-        // otherwise if an all-day event is active today, show it before a distant tomorrow timed event.
         val soonTimed = timed
             .sortedWith(compareBy<CalendarEvent> { !it.isOngoing }.thenBy { it.startMillis })
             .firstOrNull()
 
         val todayAllDay = allDayEvents.firstOrNull { it.isOngoing }
+        val nextAllDay = allDayEvents.minByOrNull { it.startMillis }
         val eighteenHoursMs = 18L * 60L * 60L * 1000L
 
         return when {
             soonTimed != null && (soonTimed.isOngoing || soonTimed.startMillis - nowMillis <= eighteenHoursMs) -> soonTimed
             todayAllDay != null -> todayAllDay
+            soonTimed != null && nextAllDay != null -> if (soonTimed.startMillis <= nextAllDay.startMillis) soonTimed else nextAllDay
             soonTimed != null -> soonTimed
-            else -> allDayEvents.minByOrNull { it.startMillis }
+            else -> nextAllDay
         }
     }
 
@@ -123,14 +123,14 @@ object CalendarLogic {
         val today = Instant.ofEpochMilli(nowMillis).atZone(zoneId).toLocalDate()
         val eventStartZoned = Instant.ofEpochMilli(event.startMillis).atZone(zoneId)
         val eventDate = eventStartZoned.toLocalDate()
+        val locale = if (isCzech) Locale("cs") else Locale.ENGLISH
+        val datePattern = if (isCzech) "d. MMM" else "d MMM"
 
         if (event.allDay) {
             return when {
                 event.isOngoing || eventDate == today -> if (isCzech) "Celý den" else "All day"
                 eventDate == today.plusDays(1) -> if (isCzech) "Zítra" else "Tomorrow"
-                else -> eventDate.format(
-                    DateTimeFormatter.ofPattern("EEE", if (isCzech) Locale("cs") else Locale.ENGLISH)
-                )
+                else -> eventDate.format(DateTimeFormatter.ofPattern(datePattern, locale))
             }
         }
 
@@ -142,10 +142,8 @@ object CalendarLogic {
             eventDate == today -> timeText
             eventDate == today.plusDays(1) -> if (isCzech) "Zítra $timeText" else "Tomorrow $timeText"
             else -> {
-                val day = eventDate.format(
-                    DateTimeFormatter.ofPattern("EEE", if (isCzech) Locale("cs") else Locale.ENGLISH)
-                )
-                "$day $timeText"
+                val dateLabel = eventDate.format(DateTimeFormatter.ofPattern(datePattern, locale))
+                "$dateLabel $timeText"
             }
         }
     }

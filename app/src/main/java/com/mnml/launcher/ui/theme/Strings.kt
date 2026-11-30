@@ -124,6 +124,9 @@ data class LauncherStrings(
     val iconsAndStyleTitle: String,
     val weatherAndCalendarTitle: String,
     val languageAndUpdatesTitle: String,
+    val mediaPlayerLabel: String,
+    val mediaPlayerEnabled: String,
+    val mediaPlayerEnableHint: String,
     val isCzech: Boolean
 )
 
@@ -244,6 +247,9 @@ val EnglishStrings = LauncherStrings(
     iconsAndStyleTitle = "Icons & Theme",
     weatherAndCalendarTitle = "Weather & Calendar",
     languageAndUpdatesTitle = "Language & Updates",
+    mediaPlayerLabel = "Home screen media player",
+    mediaPlayerEnabled = "Active (Notification access granted)",
+    mediaPlayerEnableHint = "Tap to allow MNML in Notification access",
     isCzech = false
 )
 
@@ -364,6 +370,9 @@ val CzechStrings = LauncherStrings(
     iconsAndStyleTitle = "Ikony a vzhled",
     weatherAndCalendarTitle = "Počasí a kalendář",
     languageAndUpdatesTitle = "Jazyk a aktualizace",
+    mediaPlayerLabel = "Přehrávač médií na ploše",
+    mediaPlayerEnabled = "Aktivní (Přístup k oznámením povolen)",
+    mediaPlayerEnableHint = "Klepni pro povolení MNML v Přístupu k oznámením",
     isCzech = true
 )
 

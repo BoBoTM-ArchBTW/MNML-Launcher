@@ -63,6 +63,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -103,7 +104,6 @@ import com.mnml.launcher.data.update.UpdateStatus
 import com.mnml.launcher.data.wallpaper.BundledWallpaper
 import com.mnml.launcher.data.wallpaper.WallpaperCatalog
 import com.mnml.launcher.data.weather.CitySearchResult
-import com.mnml.launcher.data.weather.WeatherProvider
 import com.mnml.launcher.ui.LauncherUiState
 import com.mnml.launcher.ui.home.AppRowItem
 import com.mnml.launcher.ui.theme.LocalStrings
@@ -112,7 +112,6 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlin.math.roundToInt
 
 private enum class SettingsPage {
     MAIN,
@@ -139,7 +138,6 @@ fun SettingsScreen(
     onSelectWallpaper: (String?) -> Unit,
     onUnhideApp: (AppInfo) -> Unit,
     onSelectAutoWeather: () -> Unit,
-    onWeatherProviderChange: (WeatherProvider) -> Unit,
     onRequestLocationPermission: () -> Unit,
     onCityQueryChange: (String) -> Unit,
     onSelectCity: (CitySearchResult) -> Unit,
@@ -152,6 +150,7 @@ fun SettingsScreen(
     onCircularIconsChange: (Boolean) -> Unit,
     onHideAlphabetChange: (Boolean) -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
+    onOpenNotificationListenerSettings: () -> Unit,
     onLanguageChange: (AppLanguage) -> Unit,
     onUpdateChannelChange: (UpdateChannel) -> Unit,
     onCheckForUpdates: () -> Unit,
@@ -251,6 +250,7 @@ fun SettingsScreen(
                     onOpenSearchTargetsPicker = onOpenSearchTargetsPicker,
                     onHideAlphabetChange = onHideAlphabetChange,
                     onOpenAccessibilitySettings = onOpenAccessibilitySettings,
+                    onOpenNotificationListenerSettings = onOpenNotificationListenerSettings,
                     onUnhideApp = onUnhideApp
                 )
 
@@ -269,7 +269,6 @@ fun SettingsScreen(
                 SettingsPage.WEATHER_AND_CALENDAR -> WeatherAndCalendarPage(
                     state = state,
                     onSelectAutoWeather = onSelectAutoWeather,
-                    onWeatherProviderChange = onWeatherProviderChange,
                     onRequestLocationPermission = onRequestLocationPermission,
                     onCityQueryChange = onCityQueryChange,
                     onSelectCity = onSelectCity,
@@ -323,7 +322,7 @@ private fun MainSettingsPage(
     } ?: strings.systemWallpaperLabel
 
     val weatherSubtitle = buildString {
-        append(if (prefs.weatherProvider == WeatherProvider.YR_NO) "Yr.no" else "Open-Meteo")
+        append("Open-Meteo")
         state.weather?.let { w ->
             val loc = w.locationLabel.ifBlank { "GPS" }
             append(" · $loc · ${w.formattedTemperature(prefs.temperatureUnit)}")
@@ -444,6 +443,7 @@ private fun HomeAndGesturesPage(
     onOpenSearchTargetsPicker: () -> Unit,
     onHideAlphabetChange: (Boolean) -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
+    onOpenNotificationListenerSettings: () -> Unit,
     onUnhideApp: (AppInfo) -> Unit
 ) {
     val strings = LocalStrings.current
@@ -485,6 +485,29 @@ private fun HomeAndGesturesPage(
                             strings.doubleTapLockEnableHint
                         },
                         color = if (state.isAccessibilityLockEnabled) MnmlColors.BatteryGood else MnmlColors.MutedWhite,
+                        fontSize = 12.5.sp
+                    )
+                }
+                GroupDivider()
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onOpenNotificationListenerSettings)
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                ) {
+                    Text(
+                        text = strings.mediaPlayerLabel,
+                        color = MnmlColors.PureWhite,
+                        fontSize = 15.sp
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = if (state.isMediaListenerEnabled) {
+                            strings.mediaPlayerEnabled
+                        } else {
+                            strings.mediaPlayerEnableHint
+                        },
+                        color = if (state.isMediaListenerEnabled) MnmlColors.BatteryGood else MnmlColors.MutedWhite,
                         fontSize = 12.5.sp
                     )
                 }
@@ -790,7 +813,6 @@ private fun IconsAndThemePage(
 private fun WeatherAndCalendarPage(
     state: LauncherUiState,
     onSelectAutoWeather: () -> Unit,
-    onWeatherProviderChange: (WeatherProvider) -> Unit,
     onRequestLocationPermission: () -> Unit,
     onCityQueryChange: (String) -> Unit,
     onSelectCity: (CitySearchResult) -> Unit,
@@ -807,35 +829,16 @@ private fun WeatherAndCalendarPage(
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        // Provider (matching Page 3 of B&W Minimal Design Spec)
+        // Weather (Open-Meteo) — Location, City search, Refresh & Units
         item {
-            SettingsSectionLabel(strings.weatherProviderLabel)
+            SettingsSectionLabel("${strings.weatherSection} · Open-Meteo")
             Spacer(modifier = Modifier.height(8.dp))
             SettingsGroupCard(padding = 14.dp) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    SegmentedChip(
-                        label = "Yr.no",
-                        selected = prefs.weatherProvider == WeatherProvider.YR_NO,
-                        onClick = { onWeatherProviderChange(WeatherProvider.YR_NO) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    SegmentedChip(
-                        label = "Open-Meteo",
-                        selected = prefs.weatherProvider == WeatherProvider.OPEN_METEO,
-                        onClick = { onWeatherProviderChange(WeatherProvider.OPEN_METEO) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
                 state.weather?.let { w ->
                     val updatedTime = Instant.ofEpochMilli(w.updatedAtMillis)
                         .atZone(ZoneId.systemDefault())
                         .format(DateTimeFormatter.ofPattern("HH:mm"))
                     val loc = w.locationLabel.ifBlank { "GPS" }
-                    Spacer(modifier = Modifier.height(10.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -843,8 +846,9 @@ private fun WeatherAndCalendarPage(
                     ) {
                         Text(
                             text = "$loc · ${w.formattedTemperature(prefs.temperatureUnit)} ($updatedTime)",
-                            color = MnmlColors.MutedWhite,
-                            fontSize = 12.5.sp
+                            color = MnmlColors.SoftWhite,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
                         )
                         Box(
                             modifier = Modifier
@@ -862,24 +866,18 @@ private fun WeatherAndCalendarPage(
                             )
                         }
                     }
+                    Spacer(modifier = Modifier.height(10.dp))
                 }
 
                 state.weatherErrorMessage?.let { err ->
-                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = err,
                         color = MnmlColors.BatteryLow,
                         fontSize = 12.sp
                     )
+                    Spacer(modifier = Modifier.height(8.dp))
                 }
-            }
-        }
 
-        // Location & City search
-        item {
-            SettingsSectionLabel(strings.weatherSection)
-            Spacer(modifier = Modifier.height(8.dp))
-            SettingsGroupCard(padding = 14.dp) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1571,20 +1569,29 @@ fun FavoritesPickerScreen(
     getCachedIcon: (String) -> ImageBitmap?,
     loadIcon: suspend (AppInfo) -> ImageBitmap?,
     onToggleFavorite: (AppInfo) -> Unit,
-    onReorderFavorite: (fromKey: String, toKey: String) -> Unit,
+    onCommitFavoritesOrder: (List<String>) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
     val haptic = LocalHapticFeedback.current
-    val favoriteKeySet = favoriteApps.map { it.key }.toSet()
-    val nonFavorites = allApps.filter { it.key !in favoriteKeySet && it.key !in hiddenKeys }
+    val itemSpacingPx = with(androidx.compose.ui.platform.LocalDensity.current) { 2.dp.toPx() }
 
     var draggingKey by remember { mutableStateOf<String?>(null) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var favRowHeightPx by remember { mutableFloatStateOf(150f) }
-    val latestFavorites by rememberUpdatedState(favoriteApps)
-    val latestOnReorder by rememberUpdatedState(onReorderFavorite)
+    var localFavorites by remember { mutableStateOf(favoriteApps) }
+    LaunchedEffect(favoriteApps) {
+        if (draggingKey == null) {
+            localFavorites = favoriteApps
+        }
+    }
+
+    val favoriteKeySet = remember(localFavorites) { localFavorites.map { it.key }.toSet() }
+    val nonFavorites = remember(allApps, favoriteKeySet, hiddenKeys) {
+        allApps.filter { it.key !in favoriteKeySet && it.key !in hiddenKeys }
+    }
+    val latestOnCommit by rememberUpdatedState(onCommitFavoritesOrder)
 
     Column(
         modifier = modifier
@@ -1607,7 +1614,7 @@ fun FavoritesPickerScreen(
                     fontSize = 21.sp,
                     fontWeight = FontWeight.SemiBold
                 )
-                if (favoriteApps.size > 1) {
+                if (localFavorites.size > 1) {
                     Text(
                         text = strings.dragToReorderHint,
                         color = MnmlColors.MutedWhite,
@@ -1629,8 +1636,8 @@ fun FavoritesPickerScreen(
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            if (favoriteApps.isNotEmpty()) {
-                items(items = favoriteApps, key = { "fav_${it.key}" }) { app ->
+            if (localFavorites.isNotEmpty()) {
+                items(items = localFavorites, key = { "fav_${it.key}" }) { app ->
                     val isDragging = draggingKey == app.key
                     AppRowItem(
                         app = app,
@@ -1653,7 +1660,7 @@ fun FavoritesPickerScreen(
                                 color = if (isDragging) MnmlColors.ElevatedSurface else Color.Transparent,
                                 shape = RoundedCornerShape(14.dp)
                             )
-                            .animateItem(),
+                            .then(if (isDragging) Modifier else Modifier.animateItem()),
                         trailingContent = {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -1671,29 +1678,45 @@ fun FavoritesPickerScreen(
                                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                                 },
                                                 onDragEnd = {
+                                                    val finalOrder = localFavorites.map { it.key }
                                                     draggingKey = null
                                                     dragOffsetY = 0f
+                                                    latestOnCommit(finalOrder)
                                                 },
                                                 onDragCancel = {
+                                                    val finalOrder = localFavorites.map { it.key }
                                                     draggingKey = null
                                                     dragOffsetY = 0f
+                                                    latestOnCommit(finalOrder)
                                                 },
                                                 onDrag = { change, dragAmount ->
                                                     change.consume()
                                                     dragOffsetY += dragAmount.y
-                                                    val step = favRowHeightPx.coerceAtLeast(60f)
-                                                    val shift = (dragOffsetY / step).roundToInt()
-                                                    if (shift != 0) {
-                                                        val list = latestFavorites
-                                                        val curIdx = list.indexOfFirst { it.key == app.key }
-                                                        if (curIdx != -1) {
-                                                            val targetIdx = (curIdx + shift).coerceIn(0, list.lastIndex)
-                                                            if (targetIdx != curIdx) {
-                                                                latestOnReorder(app.key, list[targetIdx].key)
-                                                                dragOffsetY -= (targetIdx - curIdx) * step
-                                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                            }
-                                                        }
+                                                    val step = (favRowHeightPx + itemSpacingPx).coerceAtLeast(60f)
+                                                    val threshold = step * 0.52f
+                                                    var list = localFavorites
+                                                    var curIdx = list.indexOfFirst { it.key == app.key }
+                                                    if (curIdx == -1) return@detectDragGestures
+
+                                                    var moved = false
+                                                    val mutable = list.toMutableList()
+                                                    while (dragOffsetY > threshold && curIdx < mutable.lastIndex) {
+                                                        val item = mutable.removeAt(curIdx)
+                                                        curIdx += 1
+                                                        mutable.add(curIdx, item)
+                                                        dragOffsetY -= step
+                                                        moved = true
+                                                    }
+                                                    while (dragOffsetY < -threshold && curIdx > 0) {
+                                                        val item = mutable.removeAt(curIdx)
+                                                        curIdx -= 1
+                                                        mutable.add(curIdx, item)
+                                                        dragOffsetY += step
+                                                        moved = true
+                                                    }
+                                                    if (moved) {
+                                                        localFavorites = mutable
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                     }
                                                 }
                                             )
@@ -1771,12 +1794,13 @@ fun SearchTargetsPickerScreen(
     getCachedIcon: (String) -> ImageBitmap?,
     loadIcon: suspend (AppInfo) -> ImageBitmap?,
     onToggleTarget: (String) -> Unit,
-    onReorderTarget: (fromId: String, toId: String) -> Unit,
+    onCommitOrder: (List<String>) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
     val haptic = LocalHapticFeedback.current
+    val itemSpacingPx = with(androidx.compose.ui.platform.LocalDensity.current) { 2.dp.toPx() }
 
     val allInstalled = remember(allApps) {
         InAppSearchCatalog.resolveInstalledTargets(allApps)
@@ -1784,16 +1808,22 @@ fun SearchTargetsPickerScreen(
     val enabledTargets = remember(allApps, customOrder, hasCustomConfig) {
         InAppSearchCatalog.resolveConfiguredTargets(allApps, customOrder, hasCustomConfig)
     }
-    val enabledIds = remember(enabledTargets) { enabledTargets.map { it.id }.toSet() }
-    val disabledTargets = remember(allInstalled, enabledIds) {
-        allInstalled.filter { it.id !in enabledIds }
-    }
 
     var draggingId by remember { mutableStateOf<String?>(null) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var rowHeightPx by remember { mutableFloatStateOf(140f) }
-    val latestEnabled by rememberUpdatedState(enabledTargets)
-    val latestOnReorder by rememberUpdatedState(onReorderTarget)
+    var localEnabled by remember { mutableStateOf(enabledTargets) }
+    LaunchedEffect(enabledTargets) {
+        if (draggingId == null) {
+            localEnabled = enabledTargets
+        }
+    }
+
+    val enabledIds = remember(localEnabled) { localEnabled.map { it.id }.toSet() }
+    val disabledTargets = remember(allInstalled, enabledIds) {
+        allInstalled.filter { it.id !in enabledIds }
+    }
+    val latestOnCommit by rememberUpdatedState(onCommitOrder)
 
     Column(
         modifier = modifier
@@ -1816,7 +1846,7 @@ fun SearchTargetsPickerScreen(
                     fontSize = 21.sp,
                     fontWeight = FontWeight.SemiBold
                 )
-                if (enabledTargets.size > 1) {
+                if (localEnabled.size > 1) {
                     Text(
                         text = strings.dragToReorderHint,
                         color = MnmlColors.MutedWhite,
@@ -1838,8 +1868,8 @@ fun SearchTargetsPickerScreen(
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            if (enabledTargets.isNotEmpty()) {
-                items(items = enabledTargets, key = { "search_on_${it.id}" }) { target ->
+            if (localEnabled.isNotEmpty()) {
+                items(items = localEnabled, key = { "search_on_${it.id}" }) { target ->
                     val isDragging = draggingId == target.id
                     SearchTargetPickerRow(
                         target = target,
@@ -1858,29 +1888,45 @@ fun SearchTargetsPickerScreen(
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 },
                                 onDragEnd = {
+                                    val finalOrder = localEnabled.map { it.id }
                                     draggingId = null
                                     dragOffsetY = 0f
+                                    latestOnCommit(finalOrder)
                                 },
                                 onDragCancel = {
+                                    val finalOrder = localEnabled.map { it.id }
                                     draggingId = null
                                     dragOffsetY = 0f
+                                    latestOnCommit(finalOrder)
                                 },
                                 onDrag = { change, dragAmount ->
                                     change.consume()
                                     dragOffsetY += dragAmount.y
-                                    val step = rowHeightPx.coerceAtLeast(60f)
-                                    val shift = (dragOffsetY / step).roundToInt()
-                                    if (shift != 0) {
-                                        val list = latestEnabled
-                                        val curIdx = list.indexOfFirst { it.id == target.id }
-                                        if (curIdx != -1) {
-                                            val targetIdx = (curIdx + shift).coerceIn(0, list.lastIndex)
-                                            if (targetIdx != curIdx) {
-                                                latestOnReorder(target.id, list[targetIdx].id)
-                                                dragOffsetY -= (targetIdx - curIdx) * step
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            }
-                                        }
+                                    val step = (rowHeightPx + itemSpacingPx).coerceAtLeast(60f)
+                                    val threshold = step * 0.52f
+                                    val list = localEnabled
+                                    var curIdx = list.indexOfFirst { it.id == target.id }
+                                    if (curIdx == -1) return@detectDragGestures
+
+                                    var moved = false
+                                    val mutable = list.toMutableList()
+                                    while (dragOffsetY > threshold && curIdx < mutable.lastIndex) {
+                                        val item = mutable.removeAt(curIdx)
+                                        curIdx += 1
+                                        mutable.add(curIdx, item)
+                                        dragOffsetY -= step
+                                        moved = true
+                                    }
+                                    while (dragOffsetY < -threshold && curIdx > 0) {
+                                        val item = mutable.removeAt(curIdx)
+                                        curIdx -= 1
+                                        mutable.add(curIdx, item)
+                                        dragOffsetY += step
+                                        moved = true
+                                    }
+                                    if (moved) {
+                                        localEnabled = mutable
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     }
                                 }
                             )
@@ -1897,7 +1943,7 @@ fun SearchTargetsPickerScreen(
                                 color = if (isDragging) MnmlColors.ElevatedSurface else Color.Transparent,
                                 shape = RoundedCornerShape(14.dp)
                             )
-                            .animateItem()
+                            .then(if (isDragging) Modifier else Modifier.animateItem())
                     )
                 }
 

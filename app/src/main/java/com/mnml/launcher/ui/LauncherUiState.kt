@@ -7,6 +7,7 @@ import com.mnml.launcher.data.apps.AppInfo
 import com.mnml.launcher.data.calendar.CalendarEvent
 import com.mnml.launcher.data.calendar.CalendarSource
 import com.mnml.launcher.data.icons.InstalledIconPack
+import com.mnml.launcher.data.media.ActiveMediaState
 import com.mnml.launcher.data.notes.NotesSnapshot
 import com.mnml.launcher.data.prefs.LauncherPreferences
 import com.mnml.launcher.data.update.UpdateStatus
@@ -51,6 +52,8 @@ data class LauncherUiState(
     val availableCalendars: List<CalendarSource> = emptyList(),
     val notesSnapshot: NotesSnapshot = NotesSnapshot(),
     val requestedEditNoteId: String? = null,
+    val activeMedia: ActiveMediaState? = null,
+    val isMediaListenerEnabled: Boolean = false,
     val currentVersionName: String = BuildConfig.VERSION_NAME,
     val updateStatus: UpdateStatus = UpdateStatus.Idle,
     val isDefaultHome: Boolean = true,

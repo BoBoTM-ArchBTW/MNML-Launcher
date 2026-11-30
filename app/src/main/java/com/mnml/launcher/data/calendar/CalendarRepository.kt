@@ -90,9 +90,9 @@ class CalendarRepository(private val context: Context) {
         if (!hasCalendarPermission()) return@withContext null
 
         val now = System.currentTimeMillis()
-        // Query from -24h to +48h so UTC all-day boundaries are always captured accurately.
+        // Query from -24h to +30 days so upcoming events and UTC all-day boundaries always appear.
         val queryStart = now - 24L * 60L * 60L * 1000L
-        val queryEnd = now + 48L * 60L * 60L * 1000L
+        val queryEnd = now + 30L * 24L * 60L * 60L * 1000L
 
         val uriBuilder = CalendarContract.Instances.CONTENT_URI.buildUpon()
         ContentUris.appendId(uriBuilder, queryStart)
@@ -153,7 +153,8 @@ class CalendarRepository(private val context: Context) {
         CalendarLogic.pickNextEvent(
             instances = rawInstances,
             selectedCalendarIds = selectedCalendarIds,
-            nowMillis = now
+            nowMillis = now,
+            horizonHours = 24L * 30L
         )
     }
 
