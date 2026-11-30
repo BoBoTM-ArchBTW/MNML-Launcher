@@ -108,6 +108,11 @@ data class LauncherStrings(
     val doubleTapLockEnabled: String,
     val doubleTapLockEnableHint: String,
     val dragToReorderHint: String,
+    val searchAppsSection: String,
+    val manageSearchApps: String,
+    val updateChannelLabel: String,
+    val channelStable: String,
+    val channelBeta: String,
     val isCzech: Boolean
 )
 
@@ -212,6 +217,11 @@ val EnglishStrings = LauncherStrings(
     doubleTapLockEnabled = "Enabled (Accessibility active)",
     doubleTapLockEnableHint = "Tap to enable MNML in Accessibility settings",
     dragToReorderHint = "Hold & drag handle to reorder",
+    searchAppsSection = "Search apps",
+    manageSearchApps = "Choose & reorder in-app search targets",
+    updateChannelLabel = "Release channel",
+    channelStable = "Stable",
+    channelBeta = "Beta",
     isCzech = false
 )
 
@@ -308,7 +318,7 @@ val CzechStrings = LauncherStrings(
     delete = "Smazat",
     pinToHome = "Připnout na plochu",
     pinnedToHome = "Připnuto",
-    emptyNotesHint = "Klepni na + pro novou poznámku. Vše se ukládá lokálně v telefonu.",
+    emptyNotesHint = "Napiš poznámku… Vše se ukládá lokálně v telefonu.",
     searchWithTitle = "Hledat v aplikaci",
     searchWidgetsHint = "Hledat widget nebo aplikaci…",
     hideAlphabetLabel = "Skrýt abecedu (ukáže se po dotyku)",
@@ -316,6 +326,11 @@ val CzechStrings = LauncherStrings(
     doubleTapLockEnabled = "Aktivní (Usnadnění zapnuto)",
     doubleTapLockEnableHint = "Klepni pro povolení MNML v Usnadnění (Accessibility)",
     dragToReorderHint = "Podrž a přetáhni úchyt pro změnu pořadí",
+    searchAppsSection = "Hledání v aplikacích",
+    manageSearchApps = "Vybrat a seřadit aplikace pro hledání",
+    updateChannelLabel = "Kanál aktualizací",
+    channelStable = "Stable",
+    channelBeta = "Beta",
     isCzech = true
 )
 

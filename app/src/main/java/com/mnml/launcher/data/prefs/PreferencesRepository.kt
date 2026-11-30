@@ -58,6 +58,9 @@ class PreferencesRepository(private val context: Context) {
         val AUTO_MONOCHROME_UNTHEMED = booleanPreferencesKey("auto_monochrome_unthemed")
         val CIRCULAR_ICONS = booleanPreferencesKey("circular_icons")
         val PLACED_WIDGETS_JSON = stringPreferencesKey("placed_widgets_json")
+        val UPDATE_CHANNEL = stringPreferencesKey("update_channel")
+        val IN_APP_SEARCH_ORDER = stringPreferencesKey("in_app_search_order")
+        val HAS_CUSTOM_IN_APP_SEARCH = booleanPreferencesKey("has_custom_in_app_search")
 
         // Weather cache keys
         val CACHED_WEATHER_TEMP_C = doublePreferencesKey("cached_weather_temp_c")
@@ -105,6 +108,17 @@ class PreferencesRepository(private val context: Context) {
             ?.let { runCatching { AppLanguage.valueOf(it) }.getOrNull() }
             ?: AppLanguage.ENGLISH
 
+        val updateChannel = prefs[Keys.UPDATE_CHANNEL]
+            ?.let { runCatching { UpdateChannel.valueOf(it) }.getOrNull() }
+            ?: UpdateChannel.STABLE
+
+        val rawSearchOrder = prefs[Keys.IN_APP_SEARCH_ORDER].orEmpty()
+        val inAppSearchOrder = if (rawSearchOrder.isBlank()) {
+            emptyList()
+        } else {
+            rawSearchOrder.split(LIST_SEPARATOR).filter { it.isNotBlank() }
+        }
+
         val iconStyle = IconStyle.deserialize(prefs[Keys.ICON_STYLE])
         val widgets = WidgetCodec.decode(prefs[Keys.PLACED_WIDGETS_JSON])
 
@@ -136,7 +150,10 @@ class PreferencesRepository(private val context: Context) {
             iconStyle = iconStyle,
             autoMonochromeUnthemed = prefs[Keys.AUTO_MONOCHROME_UNTHEMED] ?: true,
             circularIcons = prefs[Keys.CIRCULAR_ICONS] ?: true,
-            placedWidgets = widgets
+            placedWidgets = widgets,
+            updateChannel = updateChannel,
+            inAppSearchOrder = inAppSearchOrder,
+            hasCustomInAppSearch = prefs[Keys.HAS_CUSTOM_IN_APP_SEARCH] ?: false
         )
     }
 
@@ -344,6 +361,19 @@ class PreferencesRepository(private val context: Context) {
     suspend fun savePlacedWidgets(widgets: List<PlacedWidget>) {
         context.dataStore.edit { prefs ->
             prefs[Keys.PLACED_WIDGETS_JSON] = WidgetCodec.encode(widgets)
+        }
+    }
+
+    suspend fun setUpdateChannel(channel: UpdateChannel) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.UPDATE_CHANNEL] = channel.name
+        }
+    }
+
+    suspend fun saveInAppSearchOrder(orderedIds: List<String>) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.HAS_CUSTOM_IN_APP_SEARCH] = true
+            prefs[Keys.IN_APP_SEARCH_ORDER] = orderedIds.joinToString(LIST_SEPARATOR)
         }
     }
 }

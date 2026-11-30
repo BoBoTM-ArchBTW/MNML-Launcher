@@ -10,7 +10,8 @@ data class ReleaseInfo(
     val apkDownloadUrl: String,
     val apkFileName: String,
     val apkSizeBytes: Long,
-    val htmlUrl: String
+    val htmlUrl: String,
+    val isPrerelease: Boolean = false
 )
 
 @Immutable

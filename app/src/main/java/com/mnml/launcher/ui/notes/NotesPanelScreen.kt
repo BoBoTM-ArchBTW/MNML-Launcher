@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -38,9 +39,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -66,8 +65,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -76,11 +75,12 @@ import com.mnml.launcher.data.notes.LocalNote
 import com.mnml.launcher.data.notes.NotesSnapshot
 import com.mnml.launcher.ui.theme.LocalStrings
 import com.mnml.launcher.ui.theme.MnmlColors
+import java.util.UUID
 import kotlin.math.roundToInt
 
 /**
- * Page 2 (swipe left from Home): Local offline Checklist (tap text to edit, drag handle to reorder)
- * & Freeform Notes panel (pin any individual note onto the Home screen).
+ * Page 2 (swipe left from Home): Local offline Checklist (unchanged, content-sized)
+ * & inline-editable Quick Notes cards with centered title and contextual + button.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -94,30 +94,55 @@ fun NotesPanelScreen(
     onReorderChecklist: (fromId: String, toId: String) -> Unit,
     onDeleteChecklistItem: (String) -> Unit,
     onClearCompletedChecklist: () -> Unit,
+    onCreateEmptyNote: () -> String,
     onSaveNote: (id: String?, title: String, content: String, pinnedToHome: Boolean) -> Unit,
     onTogglePinNote: (String) -> Unit,
     onDeleteNote: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
+    val listState = rememberLazyListState()
     var newTaskText by remember { mutableStateOf("") }
-    var editorOpen by remember { mutableStateOf(false) }
-    var editingId by remember { mutableStateOf<String?>(null) }
-    var draftTitle by remember { mutableStateOf("") }
-    var draftContent by remember { mutableStateOf("") }
-    var draftPinned by remember { mutableStateOf(false) }
+    var starterId by remember { mutableStateOf(UUID.randomUUID().toString()) }
+    var focusNoteId by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(editingNoteIdRequest, notesSnapshot.notes) {
+    // Always display at least one inline editable note rectangle so the user can type immediately
+    val displayNotes = remember(notesSnapshot.notes, starterId) {
+        if (notesSnapshot.notes.isEmpty()) {
+            listOf(
+                LocalNote(
+                    id = starterId,
+                    title = "",
+                    content = "",
+                    updatedAt = 0L,
+                    pinnedToHome = false
+                )
+            )
+        } else {
+            notesSnapshot.notes
+        }
+    }
+
+    val firstNoteHasContent = notesSnapshot.notes.firstOrNull()
+        ?.let { it.title.isNotBlank() || it.content.isNotBlank() }
+        ?: false
+
+    LaunchedEffect(editingNoteIdRequest, displayNotes) {
         val reqId = editingNoteIdRequest ?: return@LaunchedEffect
-        val target = notesSnapshot.notes.firstOrNull { it.id == reqId }
-        if (target != null) {
-            editingId = target.id
-            draftTitle = target.title
-            draftContent = target.content
-            draftPinned = target.pinnedToHome
-            editorOpen = true
+        val idx = displayNotes.indexOfFirst { it.id == reqId }
+        if (idx >= 0) {
+            focusNoteId = reqId
+            listState.animateScrollToItem(2 + idx)
         }
         onConsumeEditRequest()
+    }
+
+    LaunchedEffect(focusNoteId, displayNotes.size) {
+        val targetId = focusNoteId ?: return@LaunchedEffect
+        val idx = displayNotes.indexOfFirst { it.id == targetId }
+        if (idx >= 0) {
+            listState.animateScrollToItem(2 + idx)
+        }
     }
 
     Box(
@@ -132,46 +157,22 @@ fun NotesPanelScreen(
                 .fillMaxSize()
                 .padding(horizontal = 18.dp)
         ) {
-            Row(
+            // Centered "Notes" / "Poznámky" title
+            Text(
+                text = strings.notesTitle,
+                color = MnmlColors.PureWhite,
+                fontSize = 21.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 12.dp, bottom = 12.dp, start = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = strings.notesTitle,
-                    color = MnmlColors.PureWhite,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MnmlColors.FrostedCard)
-                        .clickable {
-                            editingId = null
-                            draftTitle = ""
-                            draftContent = ""
-                            draftPinned = false
-                            editorOpen = true
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = strings.newNote,
-                        tint = MnmlColors.PureWhite,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
+                    .padding(top = 14.dp, bottom = 14.dp)
+            )
 
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 36.dp),
+                contentPadding = PaddingValues(bottom = 40.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 item(key = "checklist_card") {
@@ -194,89 +195,73 @@ fun NotesPanelScreen(
                 }
 
                 item(key = "notes_section_header") {
-                    Text(
-                        text = strings.freeNotesTitle.uppercase(),
-                        color = MnmlColors.MutedWhite,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.8.sp,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-                    )
-                }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = strings.freeNotesTitle.uppercase(),
+                            color = MnmlColors.MutedWhite,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.8.sp
+                        )
 
-                if (notesSnapshot.notes.isEmpty()) {
-                    item(key = "notes_empty") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(MnmlColors.FrostedCard)
-                                .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(20.dp))
-                                .clickable {
-                                    editingId = null
-                                    draftTitle = ""
-                                    draftContent = ""
-                                    draftPinned = false
-                                    editorOpen = true
-                                }
-                                .padding(18.dp)
+                        AnimatedVisibility(
+                            visible = firstNoteHasContent,
+                            enter = fadeIn(),
+                            exit = fadeOut()
                         ) {
-                            Text(
-                                text = strings.emptyNotesHint,
-                                color = MnmlColors.MutedWhite,
-                                fontSize = 13.5.sp,
-                                lineHeight = 19.sp
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MnmlColors.FrostedCardStrong)
+                                    .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        val createdId = onCreateEmptyNote()
+                                        focusNoteId = createdId
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = strings.newNote,
+                                    tint = MnmlColors.PureWhite,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
-                } else {
-                    items(items = notesSnapshot.notes, key = { "note_${it.id}" }) { note ->
-                        NoteCard(
-                            note = note,
-                            onClick = {
-                                editingId = note.id
-                                draftTitle = note.title
-                                draftContent = note.content
-                                draftPinned = note.pinnedToHome
-                                editorOpen = true
-                            },
-                            onTogglePin = { onTogglePinNote(note.id) },
-                            onDelete = { onDeleteNote(note.id) },
-                            modifier = Modifier.animateItem()
-                        )
-                    }
+                }
+
+                items(items = displayNotes, key = { "note_${it.id}" }) { note ->
+                    val isPersisted = notesSnapshot.notes.any { it.id == note.id }
+                    InlineNoteCard(
+                        note = note,
+                        isPersisted = isPersisted,
+                        canDelete = isPersisted && (notesSnapshot.notes.size > 1 || note.title.isNotBlank() || note.content.isNotBlank()),
+                        requestFocus = focusNoteId == note.id,
+                        onFocusConsumed = {
+                            if (focusNoteId == note.id) focusNoteId = null
+                        },
+                        onSave = { title, content ->
+                            onSaveNote(note.id, title, content, note.pinnedToHome)
+                        },
+                        onTogglePin = { onTogglePinNote(note.id) },
+                        onDelete = {
+                            onDeleteNote(note.id)
+                            if (notesSnapshot.notes.size <= 1) {
+                                starterId = UUID.randomUUID().toString()
+                            }
+                        },
+                        modifier = Modifier.animateItem()
+                    )
                 }
             }
-        }
-
-        AnimatedVisibility(
-            visible = editorOpen,
-            enter = fadeIn(),
-            exit = fadeOut()
-        ) {
-            NoteEditorOverlay(
-                title = draftTitle,
-                content = draftContent,
-                pinnedToHome = draftPinned,
-                isExisting = editingId != null,
-                onTitleChange = { draftTitle = it },
-                onContentChange = { draftContent = it },
-                onTogglePinned = { draftPinned = !draftPinned },
-                onSave = {
-                    onSaveNote(editingId, draftTitle, draftContent, draftPinned)
-                    editorOpen = false
-                },
-                onDelete = {
-                    editingId?.let(onDeleteNote)
-                    editorOpen = false
-                },
-                onClose = {
-                    if (draftTitle.isNotBlank() || draftContent.isNotBlank()) {
-                        onSaveNote(editingId, draftTitle, draftContent, draftPinned)
-                    }
-                    editorOpen = false
-                }
-            )
         }
     }
 }
@@ -561,21 +546,37 @@ private fun ChecklistCard(
 }
 
 @Composable
-private fun NoteCard(
+private fun InlineNoteCard(
     note: LocalNote,
-    onClick: () -> Unit,
+    isPersisted: Boolean,
+    canDelete: Boolean,
+    requestFocus: Boolean,
+    onFocusConsumed: () -> Unit,
+    onSave: (title: String, content: String) -> Unit,
     onTogglePin: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
+    val bodyFocusRequester = remember { FocusRequester() }
+    var draftTitle by remember(note.id) { mutableStateOf(note.title) }
+    var draftContent by remember(note.id) { mutableStateOf(note.content) }
+
+    LaunchedEffect(requestFocus) {
+        if (requestFocus) {
+            runCatching { bodyFocusRequester.requestFocus() }
+            onFocusConsumed()
+        }
+    }
+
+    val hasAnyContent = draftTitle.isNotBlank() || draftContent.isNotBlank()
+
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
             .background(MnmlColors.FrostedCardStrong)
             .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(20.dp))
-            .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
         Row(
@@ -583,216 +584,116 @@ private fun NoteCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = note.title.ifBlank { note.content.lineSequence().firstOrNull().orEmpty() },
-                color = MnmlColors.PureWhite,
-                fontSize = 15.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (note.pinnedToHome) MnmlColors.PureWhite else Color(0x22FFFFFF))
-                        .clickable(onClick = onTogglePin)
-                        .padding(horizontal = 8.dp, vertical = 5.dp),
-                    contentAlignment = Alignment.Center
+            Box(modifier = Modifier.weight(1f)) {
+                if (draftTitle.isEmpty()) {
+                    Text(
+                        text = strings.noteTitleHint,
+                        color = MnmlColors.MutedWhite.copy(alpha = 0.72f),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+                BasicTextField(
+                    value = draftTitle,
+                    onValueChange = { updated ->
+                        draftTitle = updated
+                        onSave(updated, draftContent)
+                    },
+                    singleLine = true,
+                    cursorBrush = SolidColor(MnmlColors.PureWhite),
+                    textStyle = TextStyle(
+                        color = MnmlColors.PureWhite,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            if (isPersisted && hasAnyContent || canDelete) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Rounded.PushPin,
-                            contentDescription = strings.pinToHome,
-                            tint = if (note.pinnedToHome) Color(0xFF141418) else MnmlColors.SoftWhite,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        if (note.pinnedToHome) {
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = strings.pinnedToHome,
-                                color = Color(0xFF141418),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold
+                    if (isPersisted && hasAnyContent) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (note.pinnedToHome) MnmlColors.PureWhite else Color(0x22FFFFFF))
+                                .clickable(onClick = onTogglePin)
+                                .padding(horizontal = 7.dp, vertical = 5.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PushPin,
+                                    contentDescription = strings.pinToHome,
+                                    tint = if (note.pinnedToHome) Color(0xFF141418) else MnmlColors.SoftWhite,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                if (note.pinnedToHome) {
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = strings.pinnedToHome,
+                                        color = Color(0xFF141418),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (canDelete) {
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onDelete),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = strings.delete,
+                                tint = MnmlColors.MutedWhite,
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }
                 }
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(onClick = onDelete),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = strings.delete,
-                        tint = MnmlColors.MutedWhite,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
             }
         }
 
-        if (note.content.isNotBlank() && note.title.isNotBlank()) {
-            Spacer(modifier = Modifier.height(5.dp))
-            Text(
-                text = note.content,
-                color = MnmlColors.SoftWhite,
-                fontSize = 13.5.sp,
-                lineHeight = 19.sp,
-                maxLines = 4,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-private fun NoteEditorOverlay(
-    title: String,
-    content: String,
-    pinnedToHome: Boolean,
-    isExisting: Boolean,
-    onTitleChange: (String) -> Unit,
-    onContentChange: (String) -> Unit,
-    onTogglePinned: () -> Unit,
-    onSave: () -> Unit,
-    onDelete: () -> Unit,
-    onClose: () -> Unit
-) {
-    val strings = LocalStrings.current
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xFF0E0E13))
-            .padding(horizontal = 20.dp, vertical = 14.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onClose) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = strings.dismiss,
-                    tint = MnmlColors.SoftWhite
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (pinnedToHome) MnmlColors.PureWhite else Color(0xFF23212A))
-                        .clickable(onClick = onTogglePinned)
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PushPin,
-                        contentDescription = strings.pinToHome,
-                        tint = if (pinnedToHome) Color(0xFF141418) else MnmlColors.SoftWhite,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = if (pinnedToHome) strings.pinnedToHome else strings.pinToHome,
-                        color = if (pinnedToHome) Color(0xFF141418) else MnmlColors.SoftWhite,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-
-                if (isExisting) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0x33F87171))
-                            .clickable(onClick = onDelete),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = strings.delete,
-                            tint = MnmlColors.BatteryLow,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-
-                Text(
-                    text = strings.save,
-                    color = Color(0xFF141418),
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MnmlColors.PureWhite)
-                        .clickable(onClick = onSave)
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
         Box(modifier = Modifier.fillMaxWidth()) {
-            if (title.isEmpty()) {
+            if (draftContent.isEmpty()) {
                 Text(
-                    text = strings.noteTitleHint,
+                    text = strings.emptyNotesHint,
                     color = MnmlColors.MutedWhite,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp
                 )
             }
             BasicTextField(
-                value = title,
-                onValueChange = onTitleChange,
-                singleLine = true,
+                value = draftContent,
+                onValueChange = { updated ->
+                    draftContent = updated
+                    onSave(draftTitle, updated)
+                },
+                minLines = 2,
                 cursorBrush = SolidColor(MnmlColors.PureWhite),
                 textStyle = TextStyle(
                     color = MnmlColors.PureWhite,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp
                 ),
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-        HorizontalDivider(color = Color(0x1FFFFFFF))
-        Spacer(modifier = Modifier.height(14.dp))
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-        ) {
-            if (content.isEmpty()) {
-                Text(
-                    text = strings.noteBodyHint,
-                    color = MnmlColors.MutedWhite,
-                    fontSize = 15.5.sp,
-                    lineHeight = 22.sp
-                )
-            }
-            BasicTextField(
-                value = content,
-                onValueChange = onContentChange,
-                cursorBrush = SolidColor(MnmlColors.PureWhite),
-                textStyle = TextStyle(
-                    color = MnmlColors.PureWhite,
-                    fontSize = 15.5.sp,
-                    lineHeight = 22.sp
-                ),
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(bodyFocusRequester)
             )
         }
     }
 }
+

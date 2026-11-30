@@ -5,9 +5,11 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import com.mnml.launcher.data.prefs.UpdateChannel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.BufferedReader
@@ -19,27 +21,52 @@ import java.net.URL
 import kotlin.coroutines.coroutineContext
 
 /**
- * Queries GitHub Releases API for `BoBoTM-ArchBTW/MNML-Launcher`, downloads the latest
- * signed `.apk` with live progress reporting, and triggers Android's system package installer
- * via [FileProvider].
+ * Queries GitHub Releases API for `BoBoTM-ArchBTW/MNML-Launcher`, supports both Stable and Beta
+ * (prerelease) channels, downloads the latest signed `.apk` with live progress reporting, and
+ * triggers Android's system package installer via [FileProvider].
  */
 class GitHubUpdateRepository(private val context: Context) {
 
     companion object {
         const val REPO_OWNER = "BoBoTM-ArchBTW"
         const val REPO_NAME = "MNML-Launcher"
-        const val LATEST_RELEASE_URL =
-            "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases/latest"
+        const val RELEASES_LIST_URL =
+            "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases?per_page=15"
 
         private const val CONNECT_TIMEOUT_MS = 10_000
         private const val READ_TIMEOUT_MS = 20_000
         private const val BUFFER_SIZE = 16 * 1024
 
-        internal fun parseReleaseJson(jsonBody: String): ReleaseInfo? {
-            val root = JSONObject(jsonBody)
-            if (root.optBoolean("draft", false) || root.optBoolean("prerelease", false)) {
-                return null
+        internal fun parseReleaseJson(
+            jsonBody: String,
+            includePrereleases: Boolean = false
+        ): ReleaseInfo? = parseReleaseObject(JSONObject(jsonBody), includePrereleases)
+
+        internal fun parseReleasesListJson(
+            jsonArrayBody: String,
+            channel: UpdateChannel
+        ): ReleaseInfo? {
+            val includePre = channel == UpdateChannel.BETA
+            val arr = JSONArray(jsonArrayBody)
+            var best: ReleaseInfo? = null
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val parsed = parseReleaseObject(obj, includePrereleases = includePre) ?: continue
+                if (best == null || VersionComparator.compare(parsed.versionName, best.versionName) > 0) {
+                    best = parsed
+                }
             }
+            return best
+        }
+
+        private fun parseReleaseObject(
+            root: JSONObject,
+            includePrereleases: Boolean
+        ): ReleaseInfo? {
+            if (root.optBoolean("draft", false)) return null
+            val isPre = root.optBoolean("prerelease", false)
+            if (isPre && !includePrereleases) return null
+
             val tagName = root.optString("tag_name", "").trim()
             if (tagName.isBlank()) return null
 
@@ -69,34 +96,36 @@ class GitHubUpdateRepository(private val context: Context) {
                 apkDownloadUrl = apkUrl,
                 apkFileName = apkName,
                 apkSizeBytes = apkSize,
-                htmlUrl = root.optString("html_url", "")
+                htmlUrl = root.optString("html_url", ""),
+                isPrerelease = isPre
             )
         }
     }
 
-    suspend fun fetchLatestRelease(): ReleaseInfo? = withContext(Dispatchers.IO) {
-        val connection = (URL(LATEST_RELEASE_URL).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = CONNECT_TIMEOUT_MS
-            readTimeout = READ_TIMEOUT_MS
-            instanceFollowRedirects = true
-            setRequestProperty("Accept", "application/vnd.github+json")
-            setRequestProperty("User-Agent", "MNML-Launcher")
-        }
-        try {
-            val code = connection.responseCode
-            if (code == HttpURLConnection.HTTP_NOT_FOUND) {
-                return@withContext null
+    suspend fun fetchLatestRelease(channel: UpdateChannel = UpdateChannel.STABLE): ReleaseInfo? =
+        withContext(Dispatchers.IO) {
+            val connection = (URL(RELEASES_LIST_URL).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
+                instanceFollowRedirects = true
+                setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("User-Agent", "MNML-Launcher")
             }
-            if (code !in 200..299) {
-                throw IllegalStateException("GitHub API HTTP $code")
+            try {
+                val code = connection.responseCode
+                if (code == HttpURLConnection.HTTP_NOT_FOUND) {
+                    return@withContext null
+                }
+                if (code !in 200..299) {
+                    throw IllegalStateException("GitHub API HTTP $code")
+                }
+                val body = BufferedReader(InputStreamReader(connection.inputStream)).use { it.readText() }
+                parseReleasesListJson(body, channel)
+            } finally {
+                connection.disconnect()
             }
-            val body = BufferedReader(InputStreamReader(connection.inputStream)).use { it.readText() }
-            parseReleaseJson(body)
-        } finally {
-            connection.disconnect()
         }
-    }
 
     suspend fun downloadApk(
         release: ReleaseInfo,

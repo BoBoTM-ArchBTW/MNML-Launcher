@@ -27,6 +27,11 @@ enum class ClockStyle {
     MONO
 }
 
+enum class UpdateChannel {
+    STABLE,
+    BETA
+}
+
 @Immutable
 data class LauncherPreferences(
     val favoriteApps: List<String> = emptyList(),
@@ -56,8 +61,11 @@ data class LauncherPreferences(
     val iconStyle: IconStyle = IconStyle.Monochrome,
     val autoMonochromeUnthemed: Boolean = true,
     val circularIcons: Boolean = true,
-    val placedWidgets: List<PlacedWidget> = emptyList()
+    val placedWidgets: List<PlacedWidget> = emptyList(),
+    val updateChannel: UpdateChannel = UpdateChannel.STABLE,
+    val inAppSearchOrder: List<String> = emptyList(),
+    val hasCustomInAppSearch: Boolean = false
 ) {
     val iconCacheKey: String
-        get() = "${iconStyle.serialize()}|$autoMonochromeUnthemed"
+        get() = "${iconStyle.serialize()}|$autoMonochromeUnthemed|v2"
 }

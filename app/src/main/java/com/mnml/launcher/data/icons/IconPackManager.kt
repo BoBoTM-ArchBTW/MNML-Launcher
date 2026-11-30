@@ -181,48 +181,69 @@ class IconPackManager(private val context: Context) {
     }
 
     /**
-     * Renders a crisp Nothing-style monochrome icon:
-     * - On API 33+, uses the app's native [AdaptiveIconDrawable.getMonochrome] tinted pure white
-     *   over a dark #1A1A1F backdrop.
-     * - For apps without a native monochrome layer, automatically converts the foreground/icon
-     *   to high-contrast black-and-white monochrome on the same unified dark backdrop.
+     * Renders a crisp Nothing-style monochrome icon with automatic visual bounding-box normalization:
+     * - On API 33+, renders the app's native [AdaptiveIconDrawable.getMonochrome] at 2× resolution,
+     *   detects the tight visible glyph bounds (eliminating double-insets like Google Drive), and
+     *   scales the glyph uniformly to ~54% of the circular icon diameter.
+     * - For apps without a native monochrome layer, converts the foreground/icon to high-contrast
+     *   monochrome and applies the same optical bounding-box normalization so no icon looks tiny.
      */
     private fun renderNothingMonochrome(drawable: Drawable, sizePx: Int): Bitmap {
         val output = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(output)
         canvas.drawColor(MONOCHROME_BG_COLOR)
 
-        // 1. Native Android 13+ themed monochrome layer (pixel-perfect crisp vector glyph!)
+        val oversampleSize = (sizePx * 2).coerceIn(192, 320)
+
+        // 1. Native Android 13+ themed monochrome layer (pixel-perfect vector glyph!)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && drawable is AdaptiveIconDrawable) {
             val mono = drawable.monochrome?.constantState?.newDrawable()?.mutate() ?: drawable.monochrome
             if (mono != null) {
+                val rawBmp = Bitmap.createBitmap(oversampleSize, oversampleSize, Bitmap.Config.ARGB_8888)
+                val rawCanvas = Canvas(rawBmp)
                 mono.colorFilter = PorterDuffColorFilter(MONOCHROME_FG_COLOR, PorterDuff.Mode.SRC_IN)
-                // Adaptive icon layers include an outer 18/108 inset on each side; expand slightly for balanced sizing
-                val inset = (-sizePx * 0.14f).roundToInt()
-                mono.setBounds(inset, inset, sizePx - inset, sizePx - inset)
-                mono.draw(canvas)
-                return output
+                mono.setBounds(0, 0, oversampleSize, oversampleSize)
+                mono.draw(rawCanvas)
+
+                val bounds = findVisibleAlphaBounds(rawBmp)
+                if (bounds != null) {
+                    val dest = IconBoundsMath.computeNormalizedDestRect(
+                        srcWidth = bounds.width(),
+                        srcHeight = bounds.height(),
+                        targetCanvasSize = sizePx,
+                        targetRatio = 0.54f
+                    )
+                    val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+                    canvas.drawBitmap(rawBmp, bounds, dest, paint)
+                    rawBmp.recycle()
+                    return output
+                }
+                rawBmp.recycle()
             }
         }
 
         // 2. Automatic B&W conversion for apps without native monochrome support
-        val sourceBitmap = if (drawable is AdaptiveIconDrawable && drawable.foreground != null) {
-            val fg = drawable.foreground
-            val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-            val c = Canvas(bmp)
-            val inset = (-sizePx * 0.10f).roundToInt()
-            fg.setBounds(inset, inset, sizePx - inset, sizePx - inset)
-            fg.draw(c)
-            bmp
+        val rawBmp = Bitmap.createBitmap(oversampleSize, oversampleSize, Bitmap.Config.ARGB_8888)
+        val rawCanvas = Canvas(rawBmp)
+        val sourceDrawable = if (drawable is AdaptiveIconDrawable && drawable.foreground != null) {
+            drawable.foreground
         } else {
-            val innerSize = (sizePx * 0.72f).roundToInt().coerceAtLeast(1)
-            val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-            val c = Canvas(bmp)
-            val pad = (sizePx - innerSize) / 2
-            drawable.setBounds(pad, pad, pad + innerSize, pad + innerSize)
-            drawable.draw(c)
-            bmp
+            drawable
         }
+        sourceDrawable.setBounds(0, 0, oversampleSize, oversampleSize)
+        sourceDrawable.draw(rawCanvas)
+
+        val bounds = findVisibleAlphaBounds(rawBmp)
+        val srcRect = bounds ?: Rect(0, 0, oversampleSize, oversampleSize)
+        val fillFraction = maxOf(srcRect.width(), srcRect.height()).toFloat() / oversampleSize.toFloat()
+        // Full-bleed square/circle logos sit comfortably at 0.64; sparse glyphs normalize to 0.56
+        val targetRatio = if (fillFraction > 0.85f) 0.64f else 0.56f
+        val destRect = IconBoundsMath.computeNormalizedDestRect(
+            srcWidth = srcRect.width(),
+            srcHeight = srcRect.height(),
+            targetCanvasSize = sizePx,
+            targetRatio = targetRatio
+        )
 
         // Desaturate + subtle contrast & brightness lift so dark logos remain legible on #1A1A1F
         val grayscale = ColorMatrix().apply { setSaturation(0f) }
@@ -239,8 +260,36 @@ class IconPackManager(private val context: Context) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
             colorFilter = ColorMatrixColorFilter(grayscale)
         }
-        canvas.drawBitmap(sourceBitmap, 0f, 0f, paint)
+        canvas.drawBitmap(rawBmp, srcRect, destRect, paint)
+        rawBmp.recycle()
         return output
+    }
+
+    private fun findVisibleAlphaBounds(bitmap: Bitmap, alphaThreshold: Int = 24): Rect? {
+        val w = bitmap.width
+        val h = bitmap.height
+        val pixels = IntArray(w * h)
+        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+
+        var minX = w
+        var minY = h
+        var maxX = -1
+        var maxY = -1
+
+        for (y in 0 until h) {
+            val rowOffset = y * w
+            for (x in 0 until w) {
+                val alpha = (pixels[rowOffset + x] ushr 24) and 0xFF
+                if (alpha >= alphaThreshold) {
+                    if (x < minX) minX = x
+                    if (x > maxX) maxX = x
+                    if (y < minY) minY = y
+                    if (y > maxY) maxY = y
+                }
+            }
+        }
+        if (maxX < minX || maxY < minY) return null
+        return Rect(minX, minY, maxX + 1, maxY + 1)
     }
 
     private fun renderMaskedFallback(

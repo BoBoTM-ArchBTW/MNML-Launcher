@@ -50,6 +50,11 @@ jobs:
             TAG_NAME="v$(grep -E 'versionName\s*=' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')"
           fi
           echo "RELEASE_TAG=${TAG_NAME}" >> "$GITHUB_ENV"
+          if [[ "$TAG_NAME" == *-* ]]; then
+            echo "IS_PRERELEASE=true" >> "$GITHUB_ENV"
+          else
+            echo "IS_PRERELEASE=false" >> "$GITHUB_ENV"
+          fi
           cp app/build/outputs/apk/release/app-release.apk "MNML-${TAG_NAME}.apk"
           if [[ -f "release-notes/${TAG_NAME}.md" ]]; then
             echo "NOTES_FILE=release-notes/${TAG_NAME}.md" >> "$GITHUB_ENV"
@@ -61,6 +66,7 @@ jobs:
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           name: MNML ${{ env.RELEASE_TAG }}
+          prerelease: ${{ env.IS_PRERELEASE == 'true' }}
           body_path: ${{ env.NOTES_FILE }}
           files: MNML-${{ env.RELEASE_TAG }}.apk
 
@@ -70,5 +76,6 @@ jobs:
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           name: MNML ${{ env.RELEASE_TAG }}
+          prerelease: ${{ env.IS_PRERELEASE == 'true' }}
           generate_release_notes: true
           files: MNML-${{ env.RELEASE_TAG }}.apk

@@ -20,6 +20,7 @@ import com.mnml.launcher.data.prefs.ClockStyle
 import com.mnml.launcher.data.prefs.LauncherPreferences
 import com.mnml.launcher.data.prefs.PreferencesRepository
 import com.mnml.launcher.data.prefs.TemperatureUnit
+import com.mnml.launcher.data.prefs.UpdateChannel
 import com.mnml.launcher.data.prefs.WeatherMode
 import com.mnml.launcher.data.search.InAppSearchCatalog
 import com.mnml.launcher.data.search.SearchTarget
@@ -344,6 +345,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { it.copy(isFavoritesPickerOpen = false) }
     }
 
+    fun openSearchTargetsPicker() {
+        _uiState.update { it.copy(isSearchTargetsPickerOpen = true) }
+    }
+
+    fun closeSearchTargetsPicker() {
+        _uiState.update { it.copy(isSearchTargetsPickerOpen = false) }
+    }
+
     fun openWidgetPicker() {
         _uiState.update { it.copy(isWidgetPickerOpen = true) }
         viewModelScope.launch(Dispatchers.Default) {
@@ -387,6 +396,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 closeWidgetPicker()
                 true
             }
+            s.isSearchTargetsPickerOpen -> {
+                closeSearchTargetsPicker()
+                true
+            }
             s.isFavoritesPickerOpen -> {
                 closeFavoritesPicker()
                 true
@@ -409,14 +422,22 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     // --- OTA Updates ---
 
-    fun checkForUpdates() {
+    fun setUpdateChannel(channel: UpdateChannel) {
+        viewModelScope.launch {
+            prefsRepo.setUpdateChannel(channel)
+            checkForUpdates(channelOverride = channel)
+        }
+    }
+
+    fun checkForUpdates(channelOverride: UpdateChannel? = null) {
         val current = _uiState.value.updateStatus
         if (current is UpdateStatus.Downloading) return
+        val channel = channelOverride ?: _uiState.value.preferences.updateChannel
         updateJob?.cancel()
         updateJob = viewModelScope.launch {
             _uiState.update { it.copy(updateStatus = UpdateStatus.Checking) }
             runCatching {
-                updateRepo.fetchLatestRelease()
+                updateRepo.fetchLatestRelease(channel)
             }.onSuccess { latest ->
                 if (latest != null && VersionComparator.isNewer(latest.versionName, BuildConfig.VERSION_NAME)) {
                     _uiState.update { it.copy(updateStatus = UpdateStatus.Available(latest)) }
@@ -576,6 +597,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { notesRepo.clearCompletedChecklist() }
     }
 
+    fun createEmptyNote(): String {
+        val newId = java.util.UUID.randomUUID().toString()
+        viewModelScope.launch { notesRepo.createEmptyNote(newId) }
+        return newId
+    }
+
     fun saveNote(id: String?, title: String, content: String, pinnedToHome: Boolean = false) {
         viewModelScope.launch {
             notesRepo.saveNote(
@@ -593,6 +620,41 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun deleteNote(id: String) {
         viewModelScope.launch { notesRepo.deleteNote(id) }
+    }
+
+    fun toggleInAppSearchTarget(targetId: String) {
+        viewModelScope.launch {
+            val state = _uiState.value
+            val current = InAppSearchCatalog.resolveConfiguredTargets(
+                allApps = state.allApps,
+                customOrder = state.preferences.inAppSearchOrder,
+                hasCustomConfig = state.preferences.hasCustomInAppSearch
+            ).map { it.id }.toMutableList()
+            if (targetId in current) {
+                current.remove(targetId)
+            } else {
+                current.add(targetId)
+            }
+            prefsRepo.saveInAppSearchOrder(current)
+        }
+    }
+
+    fun reorderInAppSearchTarget(fromId: String, toId: String) {
+        if (fromId == toId) return
+        viewModelScope.launch {
+            val state = _uiState.value
+            val current = InAppSearchCatalog.resolveConfiguredTargets(
+                allApps = state.allApps,
+                customOrder = state.preferences.inAppSearchOrder,
+                hasCustomConfig = state.preferences.hasCustomInAppSearch
+            ).map { it.id }.toMutableList()
+            val fromIdx = current.indexOf(fromId)
+            val toIdx = current.indexOf(toId)
+            if (fromIdx == -1 || toIdx == -1 || fromIdx == toIdx) return@launch
+            val moved = current.removeAt(fromIdx)
+            current.add(toIdx, moved)
+            prefsRepo.saveInAppSearchOrder(current)
+        }
     }
 
     fun togglePinNotesOnHome() {

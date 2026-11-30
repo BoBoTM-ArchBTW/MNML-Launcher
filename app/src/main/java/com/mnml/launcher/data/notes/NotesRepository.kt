@@ -178,10 +178,25 @@ class NotesRepository(private val context: Context) {
         }
     }
 
+    suspend fun createEmptyNote(id: String = UUID.randomUUID().toString()): String {
+        val now = System.currentTimeMillis()
+        context.notesDataStore.edit { prefs ->
+            val current = NotesCodec.decodeNotes(prefs[Keys.NOTES_JSON]).toMutableList()
+            current.add(
+                LocalNote(
+                    id = id,
+                    title = "",
+                    content = "",
+                    updatedAt = now,
+                    pinnedToHome = false
+                )
+            )
+            prefs[Keys.NOTES_JSON] = NotesCodec.encodeNotes(current)
+        }
+        return id
+    }
+
     suspend fun saveNote(id: String?, title: String, content: String, pinnedToHome: Boolean = false) {
-        val cleanTitle = title.trim()
-        val cleanContent = content.trim()
-        if (cleanTitle.isEmpty() && cleanContent.isEmpty()) return
         val now = System.currentTimeMillis()
         context.notesDataStore.edit { prefs ->
             val current = NotesCodec.decodeNotes(prefs[Keys.NOTES_JSON]).toMutableList()
@@ -189,24 +204,24 @@ class NotesRepository(private val context: Context) {
             if (existingIdx >= 0) {
                 val existing = current[existingIdx]
                 current[existingIdx] = existing.copy(
-                    title = cleanTitle,
-                    content = cleanContent,
+                    title = title,
+                    content = content,
                     updatedAt = now,
                     pinnedToHome = pinnedToHome
                 )
             } else {
+                if (title.isBlank() && content.isBlank()) return@edit
                 current.add(
-                    0,
                     LocalNote(
                         id = id ?: UUID.randomUUID().toString(),
-                        title = cleanTitle,
-                        content = cleanContent,
+                        title = title,
+                        content = content,
                         updatedAt = now,
                         pinnedToHome = pinnedToHome
                     )
                 )
             }
-            prefs[Keys.NOTES_JSON] = NotesCodec.encodeNotes(current.sortedByDescending { it.updatedAt })
+            prefs[Keys.NOTES_JSON] = NotesCodec.encodeNotes(current)
         }
     }
 

@@ -140,7 +140,7 @@ fun AlphabetRail(
         label = "rail_visibility_alpha"
     )
 
-    val maxShiftPx = with(density) { 64.dp.toPx() }
+    val maxShiftPx = with(density) { 104.dp.toPx() }
     val waveDirection = if (isLeftSide) 1f else -1f
     val fingerIndex = if (entries.isNotEmpty()) {
         ((lastDragYPx / railHeightPx.toFloat()).coerceIn(0f, 1f) * entries.size) - 0.5f
@@ -281,9 +281,9 @@ fun AlphabetRail(
                     if (isExactDragged && waveProgress > 0.25f) {
                         Box(
                             modifier = Modifier
-                                .size(22.dp)
+                                .size(26.dp)
                                 .background(
-                                    color = Color(0xCC18171D).copy(alpha = 0.85f * waveProgress),
+                                    color = Color(0xDD18171D).copy(alpha = 0.90f * waveProgress),
                                     shape = CircleShape
                                 )
                         )
