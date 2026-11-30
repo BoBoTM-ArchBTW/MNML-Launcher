@@ -113,6 +113,17 @@ data class LauncherStrings(
     val updateChannelLabel: String,
     val channelStable: String,
     val channelBeta: String,
+    val settingsSectionHome: String,
+    val settingsSectionCustomisation: String,
+    val settingsSectionData: String,
+    val settingsSectionSystem: String,
+    val homeAndGesturesTitle: String,
+    val wallpapersTitle: String,
+    val systemWallpaperLabel: String,
+    val mnmlWallpapersLabel: String,
+    val iconsAndStyleTitle: String,
+    val weatherAndCalendarTitle: String,
+    val languageAndUpdatesTitle: String,
     val isCzech: Boolean
 )
 
@@ -222,6 +233,17 @@ val EnglishStrings = LauncherStrings(
     updateChannelLabel = "Release channel",
     channelStable = "Stable",
     channelBeta = "Beta",
+    settingsSectionHome = "Home & Apps",
+    settingsSectionCustomisation = "Customisation",
+    settingsSectionData = "Weather & Calendar",
+    settingsSectionSystem = "System",
+    homeAndGesturesTitle = "Home & Gestures",
+    wallpapersTitle = "Wallpapers",
+    systemWallpaperLabel = "System wallpaper",
+    mnmlWallpapersLabel = "MNML Collection",
+    iconsAndStyleTitle = "Icons & Theme",
+    weatherAndCalendarTitle = "Weather & Calendar",
+    languageAndUpdatesTitle = "Language & Updates",
     isCzech = false
 )
 
@@ -236,7 +258,7 @@ val CzechStrings = LauncherStrings(
     searchAppsHint = "Hledat aplikace…",
     noAppsFound = "Žádná shoda",
     hiddenBadge = "Skrytá",
-    settingsTitle = "Nastavení MNML",
+    settingsTitle = "Nastavení",
     defaultHomeSection = "Domovská obrazovka",
     defaultHomeActive = "MNML je výchozí launcher",
     defaultHomeInactive = "Klepni pro nastavení MNML jako výchozí plochy",
@@ -331,6 +353,17 @@ val CzechStrings = LauncherStrings(
     updateChannelLabel = "Kanál aktualizací",
     channelStable = "Stable",
     channelBeta = "Beta",
+    settingsSectionHome = "Plocha a aplikace",
+    settingsSectionCustomisation = "Přizpůsobení",
+    settingsSectionData = "Počasí a kalendář",
+    settingsSectionSystem = "Systém",
+    homeAndGesturesTitle = "Plocha a gesta",
+    wallpapersTitle = "Tapety",
+    systemWallpaperLabel = "Systémová tapeta",
+    mnmlWallpapersLabel = "Kolekce MNML",
+    iconsAndStyleTitle = "Ikony a vzhled",
+    weatherAndCalendarTitle = "Počasí a kalendář",
+    languageAndUpdatesTitle = "Jazyk a aktualizace",
     isCzech = true
 )
 

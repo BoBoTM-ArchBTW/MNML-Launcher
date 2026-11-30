@@ -71,6 +71,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -87,7 +88,7 @@ import kotlin.math.roundToInt
 
 /**
  * Page 0 (swipe right from Home): 4-column, infinitely vertically scrollable Android Widgets space
- * with intuitive drag-from-edges / corner widget resizing and clean top-bar spacing.
+ * with centered header matching Notes and discreet action buttons placed below all widgets.
  */
 @Composable
 fun WidgetsPanelScreen(
@@ -113,58 +114,28 @@ fun WidgetsPanelScreen(
             .navigationBarsPadding()
             .padding(horizontal = 16.dp)
     ) {
-        // Clean non-overlapping top header bar
-        Row(
+        // Centered "Widgets" title matching Notes page typography
+        Text(
+            text = strings.widgetsTitle,
+            color = MnmlColors.PureWhite,
+            fontSize = 21.sp,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 12.dp, bottom = 12.dp, start = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = strings.widgetsTitle,
-                color = MnmlColors.PureWhite,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (placedWidgets.isNotEmpty()) {
-                    TopActionSquare(
-                        bg = if (isEditMode) MnmlColors.PureWhite else MnmlColors.FrostedCard,
-                        onClick = { isEditMode = !isEditMode }
-                    ) {
-                        Icon(
-                            imageVector = if (isEditMode) Icons.Rounded.Check else Icons.Rounded.Edit,
-                            contentDescription = strings.editWidgets,
-                            tint = if (isEditMode) Color(0xFF141418) else MnmlColors.PureWhite,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-
-                TopActionSquare(onClick = onOpenWidgetPicker) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = strings.addWidget,
-                        tint = MnmlColors.PureWhite,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-
-                TopActionSquare(onClick = onOpenSettings) {
-                    Icon(
-                        imageVector = Icons.Rounded.Settings,
-                        contentDescription = strings.settingsTitle,
-                        tint = MnmlColors.SoftWhite,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-        }
+                .padding(top = 14.dp, bottom = 14.dp)
+        )
 
         if (placedWidgets.isEmpty()) {
-            Spacer(modifier = Modifier.height(24.dp))
+            // Controls right below the title when there are no widgets yet
+            WidgetsActionBar(
+                hasWidgets = false,
+                isEditMode = false,
+                onToggleEdit = {},
+                onAddWidget = onOpenWidgetPicker,
+                onOpenSettings = onOpenSettings
+            )
+            Spacer(modifier = Modifier.height(16.dp))
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -179,7 +150,7 @@ fun WidgetsPanelScreen(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0x26FFFFFF)),
+                        .background(Color(0x22FFFFFF)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -194,37 +165,17 @@ fun WidgetsPanelScreen(
                     text = strings.emptyWidgetsTitle,
                     color = MnmlColors.PureWhite,
                     fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = strings.emptyWidgetsSubtitle,
                     color = MnmlColors.MutedWhite,
                     fontSize = 13.sp,
-                    lineHeight = 18.sp
+                    lineHeight = 18.sp,
+                    textAlign = TextAlign.Center
                 )
-                Spacer(modifier = Modifier.height(16.dp))
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MnmlColors.PureWhite)
-                        .padding(horizontal = 16.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = null,
-                        tint = Color(0xFF141418),
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = strings.addWidget,
-                        color = Color(0xFF141418),
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
             }
         } else {
             val gridLayout = remember(placedWidgets) { WidgetGridMath.layout(placedWidgets) }
@@ -232,25 +183,26 @@ fun WidgetsPanelScreen(
             val gapDp = 10.dp
             val cellHeightDp = 88.dp
 
-            BoxWithConstraints(
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(scrollState)
-                    .padding(bottom = 84.dp)
+                    .padding(bottom = 44.dp)
             ) {
-                val cellWidthDp = (maxWidth - gapDp * (WidgetGridMath.COLUMNS - 1)) / WidgetGridMath.COLUMNS
-                val stepXPx = with(density) { (cellWidthDp + gapDp).toPx() }.coerceAtLeast(1f)
-                val stepYPx = with(density) { (cellHeightDp + gapDp).toPx() }.coerceAtLeast(1f)
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val cellWidthDp = (maxWidth - gapDp * (WidgetGridMath.COLUMNS - 1)) / WidgetGridMath.COLUMNS
+                    val stepXPx = with(density) { (cellWidthDp + gapDp).toPx() }.coerceAtLeast(1f)
+                    val stepYPx = with(density) { (cellHeightDp + gapDp).toPx() }.coerceAtLeast(1f)
 
-                val extraRows = if (isEditMode) 2 else 0
-                val totalRows = gridLayout.totalRows + extraRows
-                val totalHeightDp = cellHeightDp * totalRows + gapDp * (totalRows - 1).coerceAtLeast(0)
+                    val extraRows = if (isEditMode) 2 else 0
+                    val totalRows = gridLayout.totalRows + extraRows
+                    val totalHeightDp = cellHeightDp * totalRows + gapDp * (totalRows - 1).coerceAtLeast(0)
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(totalHeightDp)
-                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(totalHeightDp)
+                    ) {
                     gridLayout.placements.forEachIndexed { idx, placement ->
                         key(placement.widget.appWidgetId) {
                             var isResizing by remember { mutableStateOf(false) }
@@ -541,24 +493,110 @@ fun WidgetsPanelScreen(
                         }
                     }
                 }
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                // Action controls placed cleanly underneath all placed widgets
+                WidgetsActionBar(
+                    hasWidgets = true,
+                    isEditMode = isEditMode,
+                    onToggleEdit = { isEditMode = !isEditMode },
+                    onAddWidget = onOpenWidgetPicker,
+                    onOpenSettings = onOpenSettings
+                )
             }
         }
     }
 }
 
 @Composable
-private fun TopActionSquare(
+private fun WidgetsActionBar(
+    hasWidgets: Boolean,
+    isEditMode: Boolean,
+    onToggleEdit: () -> Unit,
+    onAddWidget: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    val strings = LocalStrings.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (hasWidgets) {
+            WidgetBottomPill(
+                bg = if (isEditMode) MnmlColors.PureWhite else MnmlColors.FrostedCardStrong,
+                onClick = onToggleEdit
+            ) {
+                Icon(
+                    imageVector = if (isEditMode) Icons.Rounded.Check else Icons.Rounded.Edit,
+                    contentDescription = strings.editWidgets,
+                    tint = if (isEditMode) MnmlColors.OnLight else MnmlColors.PureWhite,
+                    modifier = Modifier.size(17.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = if (isEditMode) strings.done else strings.editWidgets,
+                    color = if (isEditMode) MnmlColors.OnLight else MnmlColors.PureWhite,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+
+        WidgetBottomPill(onClick = onAddWidget) {
+            Icon(
+                imageVector = Icons.Rounded.Add,
+                contentDescription = strings.addWidget,
+                tint = MnmlColors.PureWhite,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(5.dp))
+            Text(
+                text = strings.addWidget,
+                color = MnmlColors.PureWhite,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(MnmlColors.FrostedCardStrong)
+                .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(14.dp))
+                .clickable(onClick = onOpenSettings),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Settings,
+                contentDescription = strings.settingsTitle,
+                tint = MnmlColors.SoftWhite,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun WidgetBottomPill(
     onClick: () -> Unit,
-    bg: Color = MnmlColors.FrostedCard,
+    bg: Color = MnmlColors.FrostedCardStrong,
     content: @Composable () -> Unit
 ) {
-    Box(
+    Row(
         modifier = Modifier
-            .size(40.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .height(40.dp)
+            .clip(RoundedCornerShape(14.dp))
             .background(bg)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
+            .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         content()
     }
@@ -567,7 +605,7 @@ private fun TopActionSquare(
 @Composable
 private fun MiniControlChip(
     onClick: () -> Unit,
-    bg: Color = Color(0xDD282630),
+    bg: Color = Color(0xDD1C1C20),
     content: @Composable () -> Unit
 ) {
     Box(
@@ -616,7 +654,7 @@ fun WidgetPickerScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF0E0E13))
+            .background(MnmlColors.OledBlack)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {

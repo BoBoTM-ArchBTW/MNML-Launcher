@@ -883,6 +883,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { prefsRepo.setCircularIcons(circular) }
     }
 
+    fun setSelectedWallpaperId(wallpaperId: String?) {
+        viewModelScope.launch { prefsRepo.setSelectedWallpaperId(wallpaperId) }
+    }
+
     override fun onCleared() {
         super.onCleared()
         appRepo.close()

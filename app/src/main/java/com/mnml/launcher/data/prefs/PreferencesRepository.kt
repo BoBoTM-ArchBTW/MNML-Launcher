@@ -61,6 +61,7 @@ class PreferencesRepository(private val context: Context) {
         val UPDATE_CHANNEL = stringPreferencesKey("update_channel")
         val IN_APP_SEARCH_ORDER = stringPreferencesKey("in_app_search_order")
         val HAS_CUSTOM_IN_APP_SEARCH = booleanPreferencesKey("has_custom_in_app_search")
+        val SELECTED_WALLPAPER_ID = stringPreferencesKey("selected_wallpaper_id")
 
         // Weather cache keys
         val CACHED_WEATHER_TEMP_C = doublePreferencesKey("cached_weather_temp_c")
@@ -153,7 +154,8 @@ class PreferencesRepository(private val context: Context) {
             placedWidgets = widgets,
             updateChannel = updateChannel,
             inAppSearchOrder = inAppSearchOrder,
-            hasCustomInAppSearch = prefs[Keys.HAS_CUSTOM_IN_APP_SEARCH] ?: false
+            hasCustomInAppSearch = prefs[Keys.HAS_CUSTOM_IN_APP_SEARCH] ?: false,
+            selectedWallpaperId = prefs[Keys.SELECTED_WALLPAPER_ID]?.takeIf { it.isNotBlank() }
         )
     }
 
@@ -374,6 +376,16 @@ class PreferencesRepository(private val context: Context) {
         context.dataStore.edit { prefs ->
             prefs[Keys.HAS_CUSTOM_IN_APP_SEARCH] = true
             prefs[Keys.IN_APP_SEARCH_ORDER] = orderedIds.joinToString(LIST_SEPARATOR)
+        }
+    }
+
+    suspend fun setSelectedWallpaperId(wallpaperId: String?) {
+        context.dataStore.edit { prefs ->
+            if (wallpaperId.isNullOrBlank()) {
+                prefs.remove(Keys.SELECTED_WALLPAPER_ID)
+            } else {
+                prefs[Keys.SELECTED_WALLPAPER_ID] = wallpaperId
+            }
         }
     }
 }

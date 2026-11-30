@@ -77,7 +77,7 @@ fun ClockEditorSheet(
                 .navigationBarsPadding()
                 .padding(horizontal = 14.dp, vertical = 12.dp)
                 .clip(RoundedCornerShape(26.dp))
-                .background(Color(0xEB15141A))
+                .background(MnmlColors.SheetSurface)
                 .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(26.dp))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -99,7 +99,7 @@ fun ClockEditorSheet(
                 )
                 Text(
                     text = strings.done,
-                    color = Color(0xFF141418),
+                    color = MnmlColors.OnLight,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
