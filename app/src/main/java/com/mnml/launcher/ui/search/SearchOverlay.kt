@@ -216,7 +216,7 @@ fun SearchOverlay(
                 translationY = animatedDragY * 0.55f
                 alpha = (1f - (animatedDragY / (dismissThresholdPx * 2.6f))).coerceIn(0.45f, 1f)
             }
-            .background(Color(0xFF0E0E13))
+            .background(MnmlColors.OledBlack)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -254,7 +254,7 @@ fun SearchOverlay(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xFF1A1920))
+                .background(MnmlColors.CardSurface)
                 .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(18.dp))
                 .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -388,7 +388,7 @@ fun SearchOverlay(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(22.dp))
-                            .background(Color(0xFF1A1920))
+                            .background(MnmlColors.CardSurface)
                             .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(22.dp))
                             .padding(vertical = 8.dp, horizontal = 10.dp)
                     ) {

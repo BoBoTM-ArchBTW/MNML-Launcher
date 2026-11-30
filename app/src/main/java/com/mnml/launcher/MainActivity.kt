@@ -24,6 +24,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,16 +34,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mnml.launcher.data.prefs.WeatherMode
+import com.mnml.launcher.data.wallpaper.WallpaperCatalog
 import com.mnml.launcher.ui.LauncherViewModel
 import com.mnml.launcher.ui.home.NiagaraHomeScreen
 import com.mnml.launcher.ui.notes.NotesPanelScreen
@@ -216,10 +221,23 @@ private fun MnmlLauncherRoot(
     val scope = rememberCoroutineScope()
 
     val pagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
+    val context = LocalContext.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     var isScrubbingRail by remember { mutableStateOf(false) }
     var isDraggingWidget by remember { mutableStateOf(false) }
+
+    val selectedWallpaperId = state.preferences.selectedWallpaperId
+    val customWallpaperBitmap by produceState(
+        initialValue = WallpaperCatalog.getCachedFull(selectedWallpaperId),
+        key1 = selectedWallpaperId
+    ) {
+        value = if (selectedWallpaperId != null) {
+            WallpaperCatalog.loadFullWallpaper(context, selectedWallpaperId)
+        } else {
+            null
+        }
+    }
 
     val hasFullscreenOverlay = state.isSearchOpen ||
         state.isSettingsOpen ||
@@ -279,11 +297,24 @@ private fun MnmlLauncherRoot(
     }
 
     MnmlTheme(language = state.preferences.language) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = state.preferences.wallpaperScrimAlpha))
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            // Optional bundled MNML wallpaper (null = transparent system wallpaper)
+            customWallpaperBitmap?.let { bmp ->
+                Image(
+                    bitmap = bmp,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            // Subtle protective scrim for crisp typography legibility
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = state.preferences.wallpaperScrimAlpha))
+            )
+
             HorizontalPager(
                 state = pagerState,
                 userScrollEnabled = !isScrubbingRail &&
@@ -413,7 +444,7 @@ private fun MnmlLauncherRoot(
                 )
             }
 
-            // Simplified Settings Screen
+            // Categorized B&W Minimal Settings Screen
             AnimatedVisibility(
                 visible = state.isSettingsOpen,
                 enter = fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 16 },
@@ -425,6 +456,7 @@ private fun MnmlLauncherRoot(
                     onOpenDefaultHome = viewModel::openDefaultHomeSettings,
                     onOpenFavoritesPicker = viewModel::openFavoritesPicker,
                     onOpenSearchTargetsPicker = viewModel::openSearchTargetsPicker,
+                    onSelectWallpaper = viewModel::setSelectedWallpaperId,
                     onUnhideApp = { app -> viewModel.setAppHidden(app, false) },
                     onSelectAutoWeather = viewModel::setWeatherModeAuto,
                     onWeatherProviderChange = viewModel::setWeatherProvider,
