@@ -101,6 +101,13 @@ data class LauncherStrings(
     val pinToHome: String,
     val pinnedToHome: String,
     val emptyNotesHint: String,
+    val searchWithTitle: String,
+    val searchWidgetsHint: String,
+    val hideAlphabetLabel: String,
+    val doubleTapLockLabel: String,
+    val doubleTapLockEnabled: String,
+    val doubleTapLockEnableHint: String,
+    val dragToReorderHint: String,
     val isCzech: Boolean
 )
 
@@ -111,7 +118,7 @@ val EnglishStrings = LauncherStrings(
     setWeather = "Set weather",
     connectCalendar = "Connect calendar",
     addFavorites = "Add favorite apps",
-    addFavoritesSubtitle = "Pick your daily apps or slide the alphabet on the right",
+    addFavoritesSubtitle = "Pick your daily apps or slide the alphabet on either side",
     searchAppsHint = "Search apps…",
     noAppsFound = "No matching apps",
     hiddenBadge = "Hidden",
@@ -198,6 +205,13 @@ val EnglishStrings = LauncherStrings(
     pinToHome = "Pin to home",
     pinnedToHome = "Pinned",
     emptyNotesHint = "Tap + to jot down a note. Everything stays local on your phone.",
+    searchWithTitle = "Search with",
+    searchWidgetsHint = "Search widgets or apps…",
+    hideAlphabetLabel = "Hide alphabet until touched",
+    doubleTapLockLabel = "Double-tap to lock screen",
+    doubleTapLockEnabled = "Enabled (Accessibility active)",
+    doubleTapLockEnableHint = "Tap to enable MNML in Accessibility settings",
+    dragToReorderHint = "Hold & drag handle to reorder",
     isCzech = false
 )
 
@@ -208,7 +222,7 @@ val CzechStrings = LauncherStrings(
     setWeather = "Nastavit počasí",
     connectCalendar = "Připojit kalendář",
     addFavorites = "Přidat oblíbené aplikace",
-    addFavoritesSubtitle = "Vyber si nejpoužívanější aplikace nebo použij abecedu vpravo",
+    addFavoritesSubtitle = "Vyber si nejpoužívanější aplikace nebo přejeď po abecedě na kterékoli straně",
     searchAppsHint = "Hledat aplikace…",
     noAppsFound = "Žádná shoda",
     hiddenBadge = "Skrytá",
@@ -295,6 +309,13 @@ val CzechStrings = LauncherStrings(
     pinToHome = "Připnout na plochu",
     pinnedToHome = "Připnuto",
     emptyNotesHint = "Klepni na + pro novou poznámku. Vše se ukládá lokálně v telefonu.",
+    searchWithTitle = "Hledat v aplikaci",
+    searchWidgetsHint = "Hledat widget nebo aplikaci…",
+    hideAlphabetLabel = "Skrýt abecedu (ukáže se po dotyku)",
+    doubleTapLockLabel = "Dvojklik pro vypnutí obrazovky",
+    doubleTapLockEnabled = "Aktivní (Usnadnění zapnuto)",
+    doubleTapLockEnableHint = "Klepni pro povolení MNML v Usnadnění (Accessibility)",
+    dragToReorderHint = "Podrž a přetáhni úchyt pro změnu pořadí",
     isCzech = true
 )
 

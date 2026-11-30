@@ -91,6 +91,7 @@ fun NiagaraHomeScreen(
     onOpenSearch: () -> Unit,
     onExpandNotifications: () -> Unit,
     onOpenSettings: () -> Unit,
+    onDoubleTapLock: () -> Unit,
     onOpenFavoritesPicker: () -> Unit,
     onClockClick: () -> Unit,
     onClockLongClick: () -> Unit,
@@ -109,17 +110,19 @@ fun NiagaraHomeScreen(
         animationSpec = tween(durationMillis = 140),
         label = "scrub_content_dim"
     )
+    val endPadding = if (state.preferences.hideAlphabetOnHome) 32.dp else 50.dp
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .statusBarsPadding()
             .navigationBarsPadding()
-            // Long-press empty space to open MNML Settings
+            // Double-tap empty space = lock screen; Long-press = MNML Settings
             .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = {},
+                onDoubleClick = onDoubleTapLock,
                 onLongClick = onOpenSettings
             )
     ) {
@@ -132,7 +135,7 @@ fun NiagaraHomeScreen(
             label = "home_mode_animated",
             modifier = Modifier
                 .fillMaxSize()
-                .padding(start = 28.dp, end = 52.dp)
+                .padding(start = 30.dp, end = endPadding)
                 .graphicsLayer { alpha = contentAlpha }
         ) { mode ->
             when (mode) {
@@ -176,10 +179,13 @@ fun NiagaraHomeScreen(
         }
 
         if (state.activeLetters.isNotEmpty()) {
+            // Right-edge Alphabet Rail
             AlphabetRail(
                 letters = state.activeLetters,
                 activeLetter = state.activeLetter,
                 isFavoritesMode = state.homeMode == HomeMode.FAVORITES,
+                isLeftSide = false,
+                hideWhenIdle = state.preferences.hideAlphabetOnHome,
                 onSelectFavorites = onSelectFavorites,
                 onSelectLetter = onSelectLetter,
                 onSelectSearch = onOpenSearch,
@@ -190,7 +196,27 @@ fun NiagaraHomeScreen(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .fillMaxHeight(0.68f)
-                    .padding(end = 6.dp, top = 48.dp)
+                    .padding(end = 4.dp, top = 48.dp)
+            )
+
+            // Left-edge Alphabet Rail (hidden until vertically scrubbed, curves rightward!)
+            AlphabetRail(
+                letters = state.activeLetters,
+                activeLetter = state.activeLetter,
+                isFavoritesMode = state.homeMode == HomeMode.FAVORITES,
+                isLeftSide = true,
+                hideWhenIdle = true,
+                onSelectFavorites = onSelectFavorites,
+                onSelectLetter = onSelectLetter,
+                onSelectSearch = onOpenSearch,
+                onScrubbingChanged = { scrubbing ->
+                    isScrubbingLocal = scrubbing
+                    onScrubbingChanged(scrubbing)
+                },
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .fillMaxHeight(0.68f)
+                    .padding(start = 4.dp, top = 48.dp)
             )
         }
     }

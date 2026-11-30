@@ -50,6 +50,7 @@ class PreferencesRepository(private val context: Context) {
         val SHOW_WEATHER = booleanPreferencesKey("show_weather")
         val SHOW_CALENDAR = booleanPreferencesKey("show_calendar")
         val PIN_NOTES_ON_HOME = booleanPreferencesKey("pin_notes_on_home")
+        val HIDE_ALPHABET_ON_HOME = booleanPreferencesKey("hide_alphabet_on_home")
         val WALLPAPER_SCRIM_ALPHA = floatPreferencesKey("wallpaper_scrim_alpha")
         val DISMISSED_HOME_BANNER = booleanPreferencesKey("dismissed_home_banner")
         val LANGUAGE = stringPreferencesKey("language")
@@ -128,6 +129,7 @@ class PreferencesRepository(private val context: Context) {
             showWeather = prefs[Keys.SHOW_WEATHER] ?: true,
             showCalendar = prefs[Keys.SHOW_CALENDAR] ?: true,
             pinNotesOnHome = prefs[Keys.PIN_NOTES_ON_HOME] ?: false,
+            hideAlphabetOnHome = prefs[Keys.HIDE_ALPHABET_ON_HOME] ?: false,
             wallpaperScrimAlpha = (prefs[Keys.WALLPAPER_SCRIM_ALPHA] ?: 0.14f).coerceIn(0f, 0.5f),
             dismissedHomeBanner = prefs[Keys.DISMISSED_HOME_BANNER] ?: false,
             language = language,
@@ -200,6 +202,27 @@ class PreferencesRepository(private val context: Context) {
                 prefs[Keys.FAVORITES_ORDERED] = current.joinToString(LIST_SEPARATOR)
             }
         }
+    }
+
+    suspend fun reorderFavorites(fromKey: String, toKey: String) {
+        if (fromKey == toKey) return
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.FAVORITES_ORDERED]
+                .orEmpty()
+                .split(LIST_SEPARATOR)
+                .filter { it.isNotBlank() }
+                .toMutableList()
+            val fromIdx = current.indexOf(fromKey)
+            val toIdx = current.indexOf(toKey)
+            if (fromIdx == -1 || toIdx == -1 || fromIdx == toIdx) return@edit
+            val item = current.removeAt(fromIdx)
+            current.add(toIdx, item)
+            prefs[Keys.FAVORITES_ORDERED] = current.joinToString(LIST_SEPARATOR)
+        }
+    }
+
+    suspend fun setHideAlphabetOnHome(hidden: Boolean) {
+        context.dataStore.edit { prefs -> prefs[Keys.HIDE_ALPHABET_ON_HOME] = hidden }
     }
 
     suspend fun setAppHidden(appKey: String, hidden: Boolean) {

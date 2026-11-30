@@ -21,6 +21,9 @@ import com.mnml.launcher.data.prefs.LauncherPreferences
 import com.mnml.launcher.data.prefs.PreferencesRepository
 import com.mnml.launcher.data.prefs.TemperatureUnit
 import com.mnml.launcher.data.prefs.WeatherMode
+import com.mnml.launcher.data.search.InAppSearchCatalog
+import com.mnml.launcher.data.search.SearchTarget
+import com.mnml.launcher.data.system.MnmlAccessibilityService
 import com.mnml.launcher.data.system.SystemActions
 import com.mnml.launcher.data.update.GitHubUpdateRepository
 import com.mnml.launcher.data.update.ReleaseInfo
@@ -155,6 +158,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             it.copy(
                 nowMillis = System.currentTimeMillis(),
                 isDefaultHome = appRepo.isDefaultHomeApp(),
+                isAccessibilityLockEnabled = MnmlAccessibilityService.isEnabled(),
                 calendarNeedsPermission = !calendarRepo.hasCalendarPermission()
             )
         }
@@ -556,6 +560,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { notesRepo.toggleChecklistItem(id) }
     }
 
+    fun updateChecklistItemText(id: String, newText: String) {
+        viewModelScope.launch { notesRepo.updateChecklistItemText(id, newText) }
+    }
+
+    fun reorderChecklist(fromId: String, toId: String) {
+        viewModelScope.launch { notesRepo.reorderChecklist(fromId, toId) }
+    }
+
     fun deleteChecklistItem(id: String) {
         viewModelScope.launch { notesRepo.deleteChecklistItem(id) }
     }
@@ -608,9 +620,25 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         SystemActions.expandNotificationShade(getApplication())
     }
 
+    fun doubleTapLockScreen() {
+        val locked = MnmlAccessibilityService.lockScreen()
+        if (!locked) {
+            MnmlAccessibilityService.openAccessibilitySettings(getApplication())
+        }
+    }
+
+    fun openAccessibilitySettings() {
+        MnmlAccessibilityService.openAccessibilitySettings(getApplication())
+    }
+
     fun launchApp(app: AppInfo) {
         appRepo.launchApp(app)
         showFavorites()
+    }
+
+    fun launchInAppSearch(target: SearchTarget, query: String) {
+        InAppSearchCatalog.launchSearch(getApplication(), target, query)
+        closeSearch()
     }
 
     fun openAppInfo(app: AppInfo) {
@@ -651,6 +679,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun moveFavorite(app: AppInfo, delta: Int) {
         viewModelScope.launch { prefsRepo.moveFavorite(app.key, delta) }
+    }
+
+    fun reorderFavorites(fromKey: String, toKey: String) {
+        viewModelScope.launch { prefsRepo.reorderFavorites(fromKey, toKey) }
+    }
+
+    fun setHideAlphabetOnHome(hide: Boolean) {
+        viewModelScope.launch { prefsRepo.setHideAlphabetOnHome(hide) }
     }
 
     fun setAppHidden(app: AppInfo, hidden: Boolean) {
