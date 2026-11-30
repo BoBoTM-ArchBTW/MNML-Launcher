@@ -311,6 +311,7 @@ private fun MnmlLauncherRoot(
                         onOpenSearch = viewModel::openSearch,
                         onExpandNotifications = viewModel::expandNotificationShade,
                         onOpenSettings = viewModel::openSettings,
+                        onDoubleTapLock = viewModel::doubleTapLockScreen,
                         onOpenFavoritesPicker = viewModel::openFavoritesPicker,
                         onClockClick = viewModel::openClockApp,
                         onClockLongClick = viewModel::openClockEditor,
@@ -342,6 +343,8 @@ private fun MnmlLauncherRoot(
                         onConsumeEditRequest = viewModel::consumeEditNoteRequest,
                         onAddChecklistItem = viewModel::addChecklistItem,
                         onToggleChecklistItem = viewModel::toggleChecklistItem,
+                        onUpdateChecklistItemText = viewModel::updateChecklistItemText,
+                        onReorderChecklist = viewModel::reorderChecklist,
                         onDeleteChecklistItem = viewModel::deleteChecklistItem,
                         onClearCompletedChecklist = viewModel::clearCompletedChecklist,
                         onSaveNote = viewModel::saveNote,
@@ -377,6 +380,7 @@ private fun MnmlLauncherRoot(
             ) {
                 SearchOverlay(
                     query = state.searchQuery,
+                    allApps = state.allApps,
                     results = state.searchResults,
                     hiddenKeys = state.preferences.hiddenApps,
                     iconCacheKey = state.preferences.iconCacheKey,
@@ -386,6 +390,7 @@ private fun MnmlLauncherRoot(
                     onQueryChange = viewModel::updateSearchQuery,
                     onAppClick = viewModel::launchApp,
                     onAppLongClick = viewModel::openAppActions,
+                    onInAppSearch = viewModel::launchInAppSearch,
                     onOpenSettings = viewModel::openSettings,
                     onClose = viewModel::closeSearch
                 )
@@ -419,7 +424,8 @@ private fun MnmlLauncherRoot(
                     onIconStyleChange = viewModel::setIconStyle,
                     onAutoMonochromeUnthemedChange = viewModel::setAutoMonochromeUnthemed,
                     onCircularIconsChange = viewModel::setCircularIcons,
-                    onScrimChange = viewModel::setWallpaperScrimAlpha,
+                    onHideAlphabetChange = viewModel::setHideAlphabetOnHome,
+                    onOpenAccessibilitySettings = viewModel::openAccessibilitySettings,
                     onLanguageChange = viewModel::setLanguage,
                     onCheckForUpdates = viewModel::checkForUpdates,
                     onDownloadUpdate = viewModel::downloadAndInstallUpdate,
@@ -427,7 +433,7 @@ private fun MnmlLauncherRoot(
                 )
             }
 
-            // Favorites Picker & Reorder Screen
+            // Favorites Picker & Drag-and-Drop Reorder Screen
             AnimatedVisibility(
                 visible = state.isFavoritesPickerOpen,
                 enter = fadeIn(tween(180)),
@@ -442,7 +448,7 @@ private fun MnmlLauncherRoot(
                     getCachedIcon = viewModel::getCachedIcon,
                     loadIcon = viewModel::loadIcon,
                     onToggleFavorite = viewModel::toggleFavorite,
-                    onMoveFavorite = viewModel::moveFavorite,
+                    onReorderFavorite = viewModel::reorderFavorites,
                     onClose = viewModel::closeFavoritesPicker
                 )
             }
@@ -455,6 +461,7 @@ private fun MnmlLauncherRoot(
             ) {
                 WidgetPickerScreen(
                     groups = state.availableWidgetGroups,
+                    widgetManager = viewModel.widgetManager,
                     onPickWidget = onRequestAddWidget,
                     onClose = viewModel::closeWidgetPicker
                 )

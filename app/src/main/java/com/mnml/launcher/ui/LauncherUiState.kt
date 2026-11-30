@@ -53,6 +53,7 @@ data class LauncherUiState(
     val currentVersionName: String = BuildConfig.VERSION_NAME,
     val updateStatus: UpdateStatus = UpdateStatus.Idle,
     val isDefaultHome: Boolean = true,
+    val isAccessibilityLockEnabled: Boolean = false,
     val nowMillis: Long = System.currentTimeMillis(),
     val preferences: LauncherPreferences = LauncherPreferences()
 ) {

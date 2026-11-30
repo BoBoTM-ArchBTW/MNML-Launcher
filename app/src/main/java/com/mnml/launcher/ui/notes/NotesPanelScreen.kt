@@ -7,6 +7,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,9 +31,11 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.HorizontalDivider
@@ -42,14 +45,24 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -57,15 +70,17 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.mnml.launcher.data.notes.ChecklistItem
 import com.mnml.launcher.data.notes.LocalNote
 import com.mnml.launcher.data.notes.NotesSnapshot
 import com.mnml.launcher.ui.theme.LocalStrings
 import com.mnml.launcher.ui.theme.MnmlColors
+import kotlin.math.roundToInt
 
 /**
- * Page 2 (swipe left from Home): Local offline Checklist & Freeform Notes panel.
- * Individual notes can be pinned directly onto the Home screen from the note card or editor.
+ * Page 2 (swipe left from Home): Local offline Checklist (tap text to edit, drag handle to reorder)
+ * & Freeform Notes panel (pin any individual note onto the Home screen).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -75,6 +90,8 @@ fun NotesPanelScreen(
     onConsumeEditRequest: () -> Unit,
     onAddChecklistItem: (String) -> Unit,
     onToggleChecklistItem: (String) -> Unit,
+    onUpdateChecklistItemText: (id: String, newText: String) -> Unit,
+    onReorderChecklist: (fromId: String, toId: String) -> Unit,
     onDeleteChecklistItem: (String) -> Unit,
     onClearCompletedChecklist: () -> Unit,
     onSaveNote: (id: String?, title: String, content: String, pinnedToHome: Boolean) -> Unit,
@@ -115,7 +132,6 @@ fun NotesPanelScreen(
                 .fillMaxSize()
                 .padding(horizontal = 18.dp)
         ) {
-            // Clean minimal top bar (only title + new note button)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -170,6 +186,8 @@ fun NotesPanelScreen(
                             }
                         },
                         onToggle = onToggleChecklistItem,
+                        onUpdateText = onUpdateChecklistItemText,
+                        onReorder = onReorderChecklist,
                         onDelete = onDeleteChecklistItem,
                         onClearCompleted = onClearCompletedChecklist
                     )
@@ -270,11 +288,23 @@ private fun ChecklistCard(
     onNewTaskTextChange: (String) -> Unit,
     onSubmitTask: () -> Unit,
     onToggle: (String) -> Unit,
+    onUpdateText: (String, String) -> Unit,
+    onReorder: (String, String) -> Unit,
     onDelete: (String) -> Unit,
     onClearCompleted: () -> Unit
 ) {
     val strings = LocalStrings.current
+    val haptic = LocalHapticFeedback.current
     val hasCompleted = items.any { it.checked }
+
+    var editingItemId by remember { mutableStateOf<String?>(null) }
+    var editingDraft by remember { mutableStateOf("") }
+
+    var draggingItemId by remember { mutableStateOf<String?>(null) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    var rowHeightPx by remember { mutableFloatStateOf(110f) }
+    val latestItems by rememberUpdatedState(items)
+    val latestOnReorder by rememberUpdatedState(onReorder)
 
     Column(
         modifier = Modifier
@@ -356,49 +386,173 @@ private fun ChecklistCard(
 
         if (items.isNotEmpty()) {
             Spacer(modifier = Modifier.height(10.dp))
-            val ordered = remember(items) {
-                items.sortedWith(compareBy<ChecklistItem> { it.checked }.thenByDescending { it.createdAt })
-            }
-            ordered.forEach { item ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable { onToggle(item.id) }
-                        .padding(vertical = 7.dp, horizontal = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = if (item.checked) {
-                            Icons.Rounded.CheckCircle
-                        } else {
-                            Icons.Rounded.RadioButtonUnchecked
-                        },
-                        contentDescription = null,
-                        tint = if (item.checked) MnmlColors.BatteryGood else MnmlColors.SoftWhite,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text(
-                        text = item.text,
-                        modifier = Modifier.weight(1f),
-                        color = if (item.checked) MnmlColors.MutedWhite else MnmlColors.PureWhite,
-                        fontSize = 14.5.sp,
-                        textDecoration = if (item.checked) TextDecoration.LineThrough else TextDecoration.None
-                    )
-                    Box(
+            items.forEach { item ->
+                key(item.id) {
+                    val isDragging = draggingItemId == item.id
+                    val isEditing = editingItemId == item.id
+
+                    Row(
                         modifier = Modifier
-                            .size(28.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable { onDelete(item.id) },
-                        contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .zIndex(if (isDragging) 10f else 0f)
+                            .onSizeChanged { if (it.height > 0) rowHeightPx = it.height.toFloat() }
+                            .graphicsLayer {
+                                translationY = if (isDragging) dragOffsetY else 0f
+                                scaleX = if (isDragging) 1.02f else 1f
+                                scaleY = if (isDragging) 1.02f else 1f
+                            }
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (isDragging) Color(0xFF2B2935) else Color.Transparent)
+                            .padding(vertical = 6.dp, horizontal = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = strings.delete,
-                            tint = MnmlColors.MutedWhite,
-                            modifier = Modifier.size(15.dp)
-                        )
+                        // Tap circle icon to toggle check
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onToggle(item.id) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (item.checked) {
+                                    Icons.Rounded.CheckCircle
+                                } else {
+                                    Icons.Rounded.RadioButtonUnchecked
+                                },
+                                contentDescription = null,
+                                tint = if (item.checked) MnmlColors.BatteryGood else MnmlColors.SoftWhite,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(8.dp))
+
+                        // Tap text to edit inline
+                        if (isEditing) {
+                            val focusRequester = remember { FocusRequester() }
+                            LaunchedEffect(item.id) { focusRequester.requestFocus() }
+
+                            BasicTextField(
+                                value = editingDraft,
+                                onValueChange = { editingDraft = it },
+                                singleLine = true,
+                                cursorBrush = SolidColor(MnmlColors.PureWhite),
+                                textStyle = TextStyle(color = MnmlColors.PureWhite, fontSize = 14.5.sp),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(
+                                    onDone = {
+                                        onUpdateText(item.id, editingDraft)
+                                        editingItemId = null
+                                    }
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0xFF262430))
+                                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                                    .focusRequester(focusRequester)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable {
+                                        onUpdateText(item.id, editingDraft)
+                                        editingItemId = null
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = strings.save,
+                                    tint = MnmlColors.BatteryGood,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = item.text,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable {
+                                        editingItemId = item.id
+                                        editingDraft = item.text
+                                    }
+                                    .padding(vertical = 4.dp, horizontal = 2.dp),
+                                color = if (item.checked) MnmlColors.MutedWhite else MnmlColors.PureWhite,
+                                fontSize = 14.5.sp,
+                                textDecoration = if (item.checked) TextDecoration.LineThrough else TextDecoration.None
+                            )
+                        }
+
+                        // Drag-and-drop handle right beside Delete
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .pointerInput(item.id) {
+                                    detectDragGestures(
+                                        onDragStart = {
+                                            draggingItemId = item.id
+                                            dragOffsetY = 0f
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        },
+                                        onDragEnd = {
+                                            draggingItemId = null
+                                            dragOffsetY = 0f
+                                        },
+                                        onDragCancel = {
+                                            draggingItemId = null
+                                            dragOffsetY = 0f
+                                        },
+                                        onDrag = { change, dragAmount ->
+                                            change.consume()
+                                            dragOffsetY += dragAmount.y
+                                            val step = rowHeightPx.coerceAtLeast(40f)
+                                            val shift = (dragOffsetY / step).roundToInt()
+                                            if (shift != 0) {
+                                                val list = latestItems
+                                                val curIdx = list.indexOfFirst { it.id == item.id }
+                                                if (curIdx != -1) {
+                                                    val targetIdx = (curIdx + shift).coerceIn(0, list.lastIndex)
+                                                    if (targetIdx != curIdx) {
+                                                        latestOnReorder(item.id, list[targetIdx].id)
+                                                        dragOffsetY -= (targetIdx - curIdx) * step
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    )
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DragHandle,
+                                contentDescription = strings.dragToReorderHint,
+                                tint = if (isDragging) MnmlColors.PureWhite else MnmlColors.MutedWhite.copy(alpha = 0.7f),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+
+                        // Delete button
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { onDelete(item.id) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = strings.delete,
+                                tint = MnmlColors.MutedWhite,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -531,7 +685,6 @@ private fun NoteEditorOverlay(
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                // Pin THIS individual note directly to Home screen
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))

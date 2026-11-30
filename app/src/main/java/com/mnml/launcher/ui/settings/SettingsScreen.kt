@@ -4,6 +4,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,15 +21,13 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
@@ -39,23 +38,32 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.mnml.launcher.data.apps.AppInfo
 import com.mnml.launcher.data.icons.IconStyle
 import com.mnml.launcher.data.prefs.AppLanguage
@@ -73,10 +81,13 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
- * Simplified, ultra-clean MNML Settings.
- * Clock customization now lives directly on the Home screen via long-pressing the Clock (live preview).
+ * Clean, distraction-free MNML Settings:
+ * - Default Home section is hidden automatically once MNML is active
+ * - Wallpaper dim removed; includes Hide Alphabet, Double-Tap Lock, and Language
+ * - FavoritesPickerScreen supports hold & drag reordering
  */
 @Composable
 fun SettingsScreen(
@@ -97,7 +108,8 @@ fun SettingsScreen(
     onIconStyleChange: (IconStyle) -> Unit,
     onAutoMonochromeUnthemedChange: (Boolean) -> Unit,
     onCircularIconsChange: (Boolean) -> Unit,
-    onScrimChange: (Float) -> Unit,
+    onHideAlphabetChange: (Boolean) -> Unit,
+    onOpenAccessibilitySettings: () -> Unit,
     onLanguageChange: (AppLanguage) -> Unit,
     onCheckForUpdates: () -> Unit,
     onDownloadUpdate: () -> Unit,
@@ -141,23 +153,25 @@ fun SettingsScreen(
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // 1. Default Home App
-            item {
-                SettingsCard(title = strings.defaultHomeSection) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable(onClick = onOpenDefaultHome)
-                            .padding(vertical = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (state.isDefaultHome) strings.defaultHomeActive else strings.defaultHomeInactive,
-                            color = if (state.isDefaultHome) MnmlColors.BatteryGood else MnmlColors.PureWhite,
-                            fontSize = 14.5.sp
-                        )
+            // 1. Default Home App — shown ONLY if MNML is not yet the default launcher
+            if (!state.isDefaultHome) {
+                item {
+                    SettingsCard(title = strings.defaultHomeSection) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(onClick = onOpenDefaultHome)
+                                .padding(vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = strings.defaultHomeInactive,
+                                color = MnmlColors.PureWhite,
+                                fontSize = 14.5.sp
+                            )
+                        }
                     }
                 }
             }
@@ -188,7 +202,7 @@ fun SettingsScreen(
                 }
             }
 
-            // 3. Icons & Icon Packs (Nothing Monochrome is default)
+            // 3. Icons & Icon Packs
             item {
                 SettingsCard(title = strings.iconsSection) {
                     IconOptionRow(
@@ -498,7 +512,7 @@ fun SettingsScreen(
                 }
             }
 
-            // 6. Hidden Apps (shown only if there are hidden apps to keep settings clean)
+            // 6. Hidden Apps (shown only when needed)
             if (state.hiddenApps.isNotEmpty()) {
                 item {
                     SettingsCard(title = strings.hiddenAppsSection) {
@@ -532,25 +546,46 @@ fun SettingsScreen(
                 }
             }
 
-            // 7. Minimal Appearance (just wallpaper dim + language)
+            // 7. Minimal Appearance & Gestures (no wallpaper dim!)
             item {
                 SettingsCard(title = strings.appearanceSection) {
-                    Text(
-                        text = "${strings.wallpaperDim} (${(prefs.wallpaperScrimAlpha * 100).toInt()}%)",
-                        color = MnmlColors.SoftWhite,
-                        fontSize = 13.5.sp
-                    )
-                    Slider(
-                        value = prefs.wallpaperScrimAlpha,
-                        onValueChange = onScrimChange,
-                        valueRange = 0f..0.45f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = MnmlColors.PureWhite,
-                            activeTrackColor = MnmlColors.PureWhite
-                        )
+                    ToggleRow(
+                        label = strings.hideAlphabetLabel,
+                        checked = prefs.hideAlphabetOnHome,
+                        onCheckedChange = onHideAlphabetChange
                     )
 
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
+                    HorizontalDivider(color = Color(0x1FFFFFFF))
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(onClick = onOpenAccessibilitySettings)
+                            .padding(vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = strings.doubleTapLockLabel,
+                            color = MnmlColors.PureWhite,
+                            fontSize = 14.sp
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = if (state.isAccessibilityLockEnabled) {
+                                strings.doubleTapLockEnabled
+                            } else {
+                                strings.doubleTapLockEnableHint
+                            },
+                            color = if (state.isAccessibilityLockEnabled) MnmlColors.BatteryGood else MnmlColors.MutedWhite,
+                            fontSize = 12.sp
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    HorizontalDivider(color = Color(0x1FFFFFFF))
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -578,7 +613,7 @@ fun SettingsScreen(
                 }
             }
 
-            // 8. Updates (GitHub Releases OTA with localized bilingual patch notes)
+            // 8. Updates (GitHub Releases OTA with localized patch notes)
             item {
                 SettingsCard(title = strings.updatesSection) {
                     Row(
@@ -797,6 +832,9 @@ private fun ToggleRow(
     }
 }
 
+/**
+ * Favorites Picker with smooth drag-and-drop reordering instead of up/down arrows.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FavoritesPickerScreen(
@@ -808,13 +846,20 @@ fun FavoritesPickerScreen(
     getCachedIcon: (String) -> ImageBitmap?,
     loadIcon: suspend (AppInfo) -> ImageBitmap?,
     onToggleFavorite: (AppInfo) -> Unit,
-    onMoveFavorite: (AppInfo, Int) -> Unit,
+    onReorderFavorite: (fromKey: String, toKey: String) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
+    val haptic = LocalHapticFeedback.current
     val favoriteKeySet = favoriteApps.map { it.key }.toSet()
     val nonFavorites = allApps.filter { it.key !in favoriteKeySet && it.key !in hiddenKeys }
+
+    var draggingKey by remember { mutableStateOf<String?>(null) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    var favRowHeightPx by remember { mutableFloatStateOf(150f) }
+    val latestFavorites by rememberUpdatedState(favoriteApps)
+    val latestOnReorder by rememberUpdatedState(onReorderFavorite)
 
     Column(
         modifier = modifier
@@ -830,12 +875,21 @@ fun FavoritesPickerScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = strings.favoritesSection,
-                color = MnmlColors.PureWhite,
-                fontSize = 21.sp,
-                fontWeight = FontWeight.SemiBold
-            )
+            Column {
+                Text(
+                    text = strings.favoritesSection,
+                    color = MnmlColors.PureWhite,
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                if (favoriteApps.size > 1) {
+                    Text(
+                        text = strings.dragToReorderHint,
+                        color = MnmlColors.MutedWhite,
+                        fontSize = 12.sp
+                    )
+                }
+            }
             IconButton(onClick = onClose) {
                 Icon(
                     imageVector = Icons.Rounded.Check,
@@ -851,7 +905,8 @@ fun FavoritesPickerScreen(
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             if (favoriteApps.isNotEmpty()) {
-                itemsIndexed(items = favoriteApps, key = { _, app -> "fav_${app.key}" }) { idx, app ->
+                items(items = favoriteApps, key = { "fav_${it.key}" }) { app ->
+                    val isDragging = draggingKey == app.key
                     AppRowItem(
                         app = app,
                         iconCacheKey = iconCacheKey,
@@ -861,38 +916,80 @@ fun FavoritesPickerScreen(
                         onClick = { onToggleFavorite(app) },
                         onLongClick = {},
                         iconSize = 36.dp,
-                        modifier = Modifier.animateItem(),
+                        modifier = Modifier
+                            .zIndex(if (isDragging) 10f else 0f)
+                            .onSizeChanged { if (it.height > 0) favRowHeightPx = it.height.toFloat() }
+                            .graphicsLayer {
+                                translationY = if (isDragging) dragOffsetY else 0f
+                                scaleX = if (isDragging) 1.02f else 1f
+                                scaleY = if (isDragging) 1.02f else 1f
+                            }
+                            .background(
+                                color = if (isDragging) Color(0xFF262430) else Color.Transparent,
+                                shape = RoundedCornerShape(14.dp)
+                            )
+                            .animateItem(),
                         trailingContent = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (idx > 0) {
-                                    IconButton(
-                                        onClick = { onMoveFavorite(app, -1) },
-                                        modifier = Modifier.size(34.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.ArrowUpward,
-                                            contentDescription = strings.moveUp,
-                                            tint = MnmlColors.SoftWhite,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                // Hold & drag handle to reorder
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .pointerInput(app.key) {
+                                            detectDragGestures(
+                                                onDragStart = {
+                                                    draggingKey = app.key
+                                                    dragOffsetY = 0f
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                },
+                                                onDragEnd = {
+                                                    draggingKey = null
+                                                    dragOffsetY = 0f
+                                                },
+                                                onDragCancel = {
+                                                    draggingKey = null
+                                                    dragOffsetY = 0f
+                                                },
+                                                onDrag = { change, dragAmount ->
+                                                    change.consume()
+                                                    dragOffsetY += dragAmount.y
+                                                    val step = favRowHeightPx.coerceAtLeast(60f)
+                                                    val shift = (dragOffsetY / step).roundToInt()
+                                                    if (shift != 0) {
+                                                        val list = latestFavorites
+                                                        val curIdx = list.indexOfFirst { it.key == app.key }
+                                                        if (curIdx != -1) {
+                                                            val targetIdx = (curIdx + shift).coerceIn(0, list.lastIndex)
+                                                            if (targetIdx != curIdx) {
+                                                                latestOnReorder(app.key, list[targetIdx].key)
+                                                                dragOffsetY -= (targetIdx - curIdx) * step
+                                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            )
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DragHandle,
+                                        contentDescription = strings.dragToReorderHint,
+                                        tint = if (isDragging) MnmlColors.PureWhite else MnmlColors.MutedWhite,
+                                        modifier = Modifier.size(20.dp)
+                                    )
                                 }
-                                if (idx < favoriteApps.lastIndex) {
-                                    IconButton(
-                                        onClick = { onMoveFavorite(app, 1) },
-                                        modifier = Modifier.size(34.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.ArrowDownward,
-                                            contentDescription = strings.moveDown,
-                                            tint = MnmlColors.SoftWhite,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                                IconButton(
-                                    onClick = { onToggleFavorite(app) },
-                                    modifier = Modifier.size(34.dp)
+
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { onToggleFavorite(app) },
+                                    contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Star,

@@ -6,6 +6,7 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -32,6 +34,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -41,6 +44,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Icon
@@ -52,22 +56,28 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
+import com.mnml.launcher.data.apps.AppListLogic
 import com.mnml.launcher.data.widgets.AvailableWidgetGroup
+import com.mnml.launcher.data.widgets.AvailableWidgetItem
 import com.mnml.launcher.data.widgets.LauncherWidgetManager
 import com.mnml.launcher.data.widgets.PlacedWidget
 import com.mnml.launcher.data.widgets.WidgetGridMath
@@ -575,11 +585,33 @@ private fun MiniControlChip(
 @Composable
 fun WidgetPickerScreen(
     groups: List<AvailableWidgetGroup>,
+    widgetManager: LauncherWidgetManager,
     onPickWidget: (AppWidgetProviderInfo, Int, Int) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
+    var query by remember { mutableStateOf("") }
+
+    val filteredGroups = remember(groups, query) {
+        val normQuery = AppListLogic.normalize(query)
+        if (normQuery.isEmpty()) {
+            groups
+        } else {
+            groups.mapNotNull { group ->
+                val appMatches = AppListLogic.normalize(group.appLabel).contains(normQuery)
+                if (appMatches) {
+                    group
+                } else {
+                    val matchingWidgets = group.widgets.filter { item ->
+                        AppListLogic.normalize(item.label).contains(normQuery) ||
+                            (item.description != null && AppListLogic.normalize(item.description).contains(normQuery))
+                    }
+                    if (matchingWidgets.isEmpty()) null else group.copy(widgets = matchingWidgets)
+                }
+            }
+        }
+    }
 
     Column(
         modifier = modifier
@@ -610,60 +642,215 @@ fun WidgetPickerScreen(
             }
         }
 
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+        // Search widgets by app name or widget name
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 12.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF1A191F))
+                .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(14.dp))
+                .padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            items(items = groups, key = { it.packageName }) { group ->
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(Color(0xFF1A191F))
-                        .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(18.dp))
-                        .padding(14.dp)
-                ) {
+            Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = null,
+                tint = MnmlColors.MutedWhite,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Box(modifier = Modifier.weight(1f)) {
+                if (query.isEmpty()) {
                     Text(
-                        text = group.appLabel,
-                        color = MnmlColors.PureWhite,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold
+                        text = strings.searchWidgetsHint,
+                        color = MnmlColors.MutedWhite,
+                        fontSize = 14.5.sp
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    group.widgets.forEach { item ->
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    cursorBrush = SolidColor(MnmlColors.PureWhite),
+                    textStyle = TextStyle(color = MnmlColors.PureWhite, fontSize = 14.5.sp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            if (query.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .clickable { query = "" },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = null,
+                        tint = MnmlColors.MutedWhite,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+        }
+
+        if (filteredGroups.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 48.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = strings.noAppsFound,
+                    color = MnmlColors.MutedWhite,
+                    fontSize = 14.sp
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                items(items = filteredGroups, key = { it.packageName }) { group ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(Color(0xFF1A191F))
+                            .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(20.dp))
+                            .padding(14.dp)
+                    ) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFF23212A))
-                                .clickable {
-                                    onPickWidget(item.providerInfo, item.defaultColSpan, item.defaultRowSpan)
-                                }
-                                .padding(horizontal = 12.dp, vertical = 11.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = item.label,
-                                color = MnmlColors.SoftWhite,
-                                fontSize = 14.sp,
-                                modifier = Modifier.weight(1f)
+                                text = group.appLabel,
+                                color = MnmlColors.PureWhite,
+                                fontSize = 15.5.sp,
+                                fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "${item.defaultColSpan}×${item.defaultRowSpan}",
+                                text = "${group.widgets.size}",
                                 color = MnmlColors.MutedWhite,
-                                fontSize = 12.sp,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(Color(0x22FFFFFF))
-                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                                fontSize = 12.sp
                             )
                         }
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            group.widgets.forEach { item ->
+                                WidgetPickerPreviewCard(
+                                    item = item,
+                                    widgetManager = widgetManager,
+                                    onClick = {
+                                        onPickWidget(
+                                            item.providerInfo,
+                                            item.defaultColSpan,
+                                            item.defaultRowSpan
+                                        )
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
     }
 }
+
+@Composable
+private fun WidgetPickerPreviewCard(
+    item: AvailableWidgetItem,
+    widgetManager: LauncherWidgetManager,
+    onClick: () -> Unit
+) {
+    val preview by produceState(
+        initialValue = widgetManager.getCachedPreview(item.providerKey),
+        key1 = item.providerKey
+    ) {
+        if (value == null) {
+            value = widgetManager.loadWidgetPreview(item)
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFF23212A))
+            .border(0.5.dp, Color(0x18FFFFFF), RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.label,
+                    color = MnmlColors.PureWhite,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                if (!item.description.isNullOrBlank()) {
+                    Text(
+                        text = item.description,
+                        color = MnmlColors.MutedWhite,
+                        fontSize = 12.sp,
+                        maxLines = 2
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "${item.defaultColSpan}×${item.defaultRowSpan}",
+                color = MnmlColors.SoftWhite,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(0x22FFFFFF))
+                    .padding(horizontal = 7.dp, vertical = 3.dp)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 68.dp, max = 148.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color(0xFF141319))
+                .padding(10.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            if (preview != null) {
+                Image(
+                    bitmap = preview!!,
+                    contentDescription = item.label,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp, max = 128.dp)
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.Widgets,
+                    contentDescription = null,
+                    tint = MnmlColors.MutedWhite.copy(alpha = 0.55f),
+                    modifier = Modifier.size(30.dp)
+                )
+            }
+        }
+    }
+}
+

@@ -49,6 +49,7 @@ data class LauncherPreferences(
     val showWeather: Boolean = true,
     val showCalendar: Boolean = true,
     val pinNotesOnHome: Boolean = false,
+    val hideAlphabetOnHome: Boolean = false,
     val wallpaperScrimAlpha: Float = 0.14f,
     val dismissedHomeBanner: Boolean = false,
     val language: AppLanguage = AppLanguage.ENGLISH,

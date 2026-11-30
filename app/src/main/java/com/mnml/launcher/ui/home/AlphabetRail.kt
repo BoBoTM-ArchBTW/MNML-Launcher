@@ -3,6 +3,7 @@ package com.mnml.launcher.ui.home
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -90,14 +91,17 @@ object AlphabetWaveMath {
 }
 
 /**
- * Right-edge Niagara-style alphabet scrubber with continuous Gaussian wave animation,
- * spring enter/exit transitions, magnified focal letter, and tactile haptic ticks.
+ * Dual-edge Niagara-style alphabet scrubber supporting both right & left edges,
+ * optional hide-when-idle mode, continuous Gaussian inward wave animation,
+ * and smart horizontal-vs-vertical gesture detection so HorizontalPager swipes stay effortless.
  */
 @Composable
 fun AlphabetRail(
     letters: List<Char>,
     activeLetter: Char?,
     isFavoritesMode: Boolean,
+    isLeftSide: Boolean = false,
+    hideWhenIdle: Boolean = false,
     onSelectFavorites: () -> Unit,
     onSelectLetter: (Char) -> Unit,
     onSelectSearch: () -> Unit,
@@ -129,7 +133,15 @@ fun AlphabetRail(
         label = "niagara_wave_progress"
     )
 
+    val railVisible = isDragging || (!hideWhenIdle && (!isLeftSide || !isFavoritesMode))
+    val railVisibilityAlpha by animateFloatAsState(
+        targetValue = if (railVisible) 1f else 0f,
+        animationSpec = tween(durationMillis = if (isDragging) 90 else 220),
+        label = "rail_visibility_alpha"
+    )
+
     val maxShiftPx = with(density) { 64.dp.toPx() }
+    val waveDirection = if (isLeftSide) 1f else -1f
     val fingerIndex = if (entries.isNotEmpty()) {
         ((lastDragYPx / railHeightPx.toFloat()).coerceIn(0f, 1f) * entries.size) - 0.5f
     } else {
@@ -138,20 +150,22 @@ fun AlphabetRail(
 
     Box(
         modifier = modifier.graphicsLayer { clip = false },
-        contentAlignment = Alignment.CenterEnd
+        contentAlignment = if (isLeftSide) Alignment.CenterStart else Alignment.CenterEnd
     ) {
         Column(
             modifier = Modifier
-                .width(40.dp)
+                .width(34.dp)
                 .fillMaxHeight()
-                .graphicsLayer { clip = false }
+                .graphicsLayer {
+                    clip = false
+                    alpha = railVisibilityAlpha
+                }
                 .onSizeChanged { size -> railHeightPx = size.height.coerceAtLeast(1) }
-                .pointerInput(entries) {
+                .pointerInput(entries, isLeftSide, hideWhenIdle) {
+                    val touchSlop = viewConfiguration.touchSlop
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
-                        down.consume()
-                        isDragging = true
-                        onScrubbingChanged(true)
+                        val startPos = down.position
 
                         fun indexForY(y: Float): Int {
                             if (entries.isEmpty()) return -1
@@ -168,36 +182,69 @@ fun AlphabetRail(
                             }
                         }
 
-                        lastDragYPx = down.position.y
-                        var lastIdx = indexForY(down.position.y)
-                        draggedIndex = lastIdx
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        dispatchEntry(lastIdx)
+                        var engaged = false
+                        var abortedToPager = false
+                        var lastIdx = indexForY(startPos.y)
 
                         while (true) {
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             if (!change.pressed) {
-                                change.consume()
+                                // Quick tap on the rail (when not hidden & not a horizontal swipe)
+                                if (!engaged && !abortedToPager && !hideWhenIdle && !isLeftSide) {
+                                    change.consume()
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    if (entries.getOrNull(lastIdx) is RailEntry.Search) {
+                                        onSelectSearch()
+                                    } else {
+                                        dispatchEntry(lastIdx)
+                                    }
+                                } else if (engaged) {
+                                    change.consume()
+                                    if (entries.getOrNull(lastIdx) is RailEntry.Search) {
+                                        onSelectSearch()
+                                    }
+                                }
                                 break
                             }
-                            change.consume()
-                            lastDragYPx = change.position.y
-                            val newIdx = indexForY(change.position.y)
-                            if (newIdx != lastIdx) {
-                                lastIdx = newIdx
-                                draggedIndex = newIdx
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                dispatchEntry(newIdx)
+
+                            val dx = abs(change.position.x - startPos.x)
+                            val dy = abs(change.position.y - startPos.y)
+
+                            if (!engaged) {
+                                if (dx > touchSlop && dx > dy * 1.25f) {
+                                    // Horizontal swipe -> yield to HorizontalPager (Widgets / Notes)
+                                    abortedToPager = true
+                                    break
+                                }
+                                if (dy > touchSlop * 0.55f) {
+                                    engaged = true
+                                    isDragging = true
+                                    onScrubbingChanged(true)
+                                    lastDragYPx = change.position.y
+                                    lastIdx = indexForY(change.position.y)
+                                    draggedIndex = lastIdx
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    dispatchEntry(lastIdx)
+                                    change.consume()
+                                }
+                            } else {
+                                change.consume()
+                                lastDragYPx = change.position.y
+                                val newIdx = indexForY(change.position.y)
+                                if (newIdx != lastIdx) {
+                                    lastIdx = newIdx
+                                    draggedIndex = newIdx
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    dispatchEntry(newIdx)
+                                }
                             }
                         }
 
-                        if (entries.getOrNull(lastIdx) is RailEntry.Search) {
-                            onSelectSearch()
+                        if (engaged) {
+                            isDragging = false
+                            onScrubbingChanged(false)
                         }
-
-                        isDragging = false
-                        onScrubbingChanged(false)
                     }
                 }
                 .padding(vertical = 4.dp),
@@ -218,7 +265,7 @@ fun AlphabetRail(
                     isExactActive = isExactDragged
                 )
 
-                val shiftX = -maxShiftPx * wave.shiftFraction
+                val shiftX = waveDirection * maxShiftPx * wave.shiftFraction
 
                 Box(
                     contentAlignment = Alignment.Center,
@@ -231,7 +278,6 @@ fun AlphabetRail(
                             scaleY = wave.scale
                         }
                 ) {
-                    // Subtle frosted circular halo behind the active focal letter during wave scrub
                     if (isExactDragged && waveProgress > 0.25f) {
                         Box(
                             modifier = Modifier

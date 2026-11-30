@@ -138,6 +138,30 @@ class NotesRepository(private val context: Context) {
         }
     }
 
+    suspend fun updateChecklistItemText(id: String, newText: String) {
+        val trimmed = newText.trim()
+        if (trimmed.isEmpty()) return
+        context.notesDataStore.edit { prefs ->
+            val current = NotesCodec.decodeChecklist(prefs[Keys.CHECKLIST_JSON]).map { item ->
+                if (item.id == id) item.copy(text = trimmed) else item
+            }
+            prefs[Keys.CHECKLIST_JSON] = NotesCodec.encodeChecklist(current)
+        }
+    }
+
+    suspend fun reorderChecklist(fromId: String, toId: String) {
+        if (fromId == toId) return
+        context.notesDataStore.edit { prefs ->
+            val current = NotesCodec.decodeChecklist(prefs[Keys.CHECKLIST_JSON]).toMutableList()
+            val fromIdx = current.indexOfFirst { it.id == fromId }
+            val toIdx = current.indexOfFirst { it.id == toId }
+            if (fromIdx == -1 || toIdx == -1 || fromIdx == toIdx) return@edit
+            val moved = current.removeAt(fromIdx)
+            current.add(toIdx, moved)
+            prefs[Keys.CHECKLIST_JSON] = NotesCodec.encodeChecklist(current)
+        }
+    }
+
     suspend fun deleteChecklistItem(id: String) {
         context.notesDataStore.edit { prefs ->
             val current = NotesCodec.decodeChecklist(prefs[Keys.CHECKLIST_JSON])
