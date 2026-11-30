@@ -1,13 +1,15 @@
 package com.mnml.launcher.ui.widgets
 
+import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetProviderInfo
+import android.view.View
 import android.view.ViewGroup
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,6 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -45,6 +49,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -52,10 +58,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
 import com.mnml.launcher.data.widgets.AvailableWidgetGroup
 import com.mnml.launcher.data.widgets.LauncherWidgetManager
 import com.mnml.launcher.data.widgets.PlacedWidget
@@ -65,7 +76,8 @@ import com.mnml.launcher.ui.theme.MnmlColors
 import kotlin.math.roundToInt
 
 /**
- * Page 0 (swipe right from Home): 4-column, infinitely vertically scrollable Android Widgets space.
+ * Page 0 (swipe right from Home): 4-column, infinitely vertically scrollable Android Widgets space
+ * with intuitive drag-from-edges / corner widget resizing and clean top-bar spacing.
  */
 @Composable
 fun WidgetsPanelScreen(
@@ -76,9 +88,12 @@ fun WidgetsPanelScreen(
     onMoveWidget: (appWidgetId: Int, delta: Int) -> Unit,
     onRemoveWidget: (appWidgetId: Int) -> Unit,
     onOpenSettings: () -> Unit,
+    onDraggingWidgetChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
     var isEditMode by remember { mutableStateOf(false) }
 
     Column(
@@ -88,11 +103,11 @@ fun WidgetsPanelScreen(
             .navigationBarsPadding()
             .padding(horizontal = 16.dp)
     ) {
-        // Minimal top header bar
+        // Clean non-overlapping top header bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 12.dp, bottom = 10.dp, start = 4.dp),
+                .padding(top = 12.dp, bottom = 12.dp, start = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -103,14 +118,11 @@ fun WidgetsPanelScreen(
                 fontWeight = FontWeight.SemiBold
             )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (placedWidgets.isNotEmpty()) {
-                    IconButton(
-                        onClick = { isEditMode = !isEditMode },
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (isEditMode) MnmlColors.PureWhite else MnmlColors.FrostedCard)
+                    TopActionSquare(
+                        bg = if (isEditMode) MnmlColors.PureWhite else MnmlColors.FrostedCard,
+                        onClick = { isEditMode = !isEditMode }
                     ) {
                         Icon(
                             imageVector = if (isEditMode) Icons.Rounded.Check else Icons.Rounded.Edit,
@@ -121,13 +133,7 @@ fun WidgetsPanelScreen(
                     }
                 }
 
-                IconButton(
-                    onClick = onOpenWidgetPicker,
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MnmlColors.FrostedCard)
-                ) {
+                TopActionSquare(onClick = onOpenWidgetPicker) {
                     Icon(
                         imageVector = Icons.Rounded.Add,
                         contentDescription = strings.addWidget,
@@ -136,13 +142,7 @@ fun WidgetsPanelScreen(
                     )
                 }
 
-                IconButton(
-                    onClick = onOpenSettings,
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MnmlColors.FrostedCard)
-                ) {
+                TopActionSquare(onClick = onOpenSettings) {
                     Icon(
                         imageVector = Icons.Rounded.Settings,
                         contentDescription = strings.settingsTitle,
@@ -226,11 +226,15 @@ fun WidgetsPanelScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(scrollState)
-                    .padding(bottom = 48.dp)
+                    .padding(bottom = 84.dp)
             ) {
                 val cellWidthDp = (maxWidth - gapDp * (WidgetGridMath.COLUMNS - 1)) / WidgetGridMath.COLUMNS
-                val totalHeightDp = cellHeightDp * gridLayout.totalRows +
-                    gapDp * (gridLayout.totalRows - 1).coerceAtLeast(0)
+                val stepXPx = with(density) { (cellWidthDp + gapDp).toPx() }.coerceAtLeast(1f)
+                val stepYPx = with(density) { (cellHeightDp + gapDp).toPx() }.coerceAtLeast(1f)
+
+                val extraRows = if (isEditMode) 2 else 0
+                val totalRows = gridLayout.totalRows + extraRows
+                val totalHeightDp = cellHeightDp * totalRows + gapDp * (totalRows - 1).coerceAtLeast(0)
 
                 Box(
                     modifier = Modifier
@@ -239,13 +243,23 @@ fun WidgetsPanelScreen(
                 ) {
                     gridLayout.placements.forEachIndexed { idx, placement ->
                         key(placement.widget.appWidgetId) {
-                            val wDp = cellWidthDp * placement.colSpan + gapDp * (placement.colSpan - 1)
-                            val hDp = cellHeightDp * placement.rowSpan + gapDp * (placement.rowSpan - 1)
+                            var isResizing by remember { mutableStateOf(false) }
+                            var previewCols by remember(placement.colSpan) { mutableIntStateOf(placement.colSpan) }
+                            var previewRows by remember(placement.rowSpan) { mutableIntStateOf(placement.rowSpan) }
+                            var dragAccumX by remember { mutableFloatStateOf(0f) }
+                            var dragAccumY by remember { mutableFloatStateOf(0f) }
+
+                            val activeCols = if (isResizing) previewCols else placement.colSpan
+                            val activeRows = if (isResizing) previewRows else placement.rowSpan
+
+                            val wDp = cellWidthDp * activeCols + gapDp * (activeCols - 1)
+                            val hDp = cellHeightDp * activeRows + gapDp * (activeRows - 1)
                             val xDp = (cellWidthDp + gapDp) * placement.col
                             val yDp = (cellHeightDp + gapDp) * placement.row
 
                             Box(
                                 modifier = Modifier
+                                    .zIndex(if (isResizing) 20f else 1f)
                                     .offset(x = xDp, y = yDp)
                                     .width(wDp)
                                     .height(hDp)
@@ -253,9 +267,9 @@ fun WidgetsPanelScreen(
                                     .then(
                                         if (isEditMode) {
                                             Modifier.border(
-                                                1.25.dp,
-                                                Color(0x99FFFFFF),
-                                                RoundedCornerShape(22.dp)
+                                                width = if (isResizing) 2.dp else 1.25.dp,
+                                                color = if (isResizing) MnmlColors.PureWhite else Color(0x99FFFFFF),
+                                                shape = RoundedCornerShape(22.dp)
                                             )
                                         } else {
                                             Modifier
@@ -263,7 +277,7 @@ fun WidgetsPanelScreen(
                                     )
                             ) {
                                 AndroidView(
-                                    factory = {
+                                    factory = { ctx ->
                                         widgetManager.createHostView(
                                             appWidgetId = placement.widget.appWidgetId,
                                             widthDp = wDp.value.roundToInt(),
@@ -273,10 +287,10 @@ fun WidgetsPanelScreen(
                                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                                 ViewGroup.LayoutParams.MATCH_PARENT
                                             )
-                                        } ?: android.view.View(it)
+                                        } ?: View(ctx)
                                     },
                                     update = { view ->
-                                        if (view is android.appwidget.AppWidgetHostView) {
+                                        if (view is AppWidgetHostView) {
                                             widgetManager.updateWidgetSize(
                                                 view,
                                                 wDp.value.roundToInt(),
@@ -287,7 +301,7 @@ fun WidgetsPanelScreen(
                                     modifier = Modifier.fillMaxSize()
                                 )
 
-                                // Edit overlay controls: resize 1..4 cols x 1..6 rows, reorder, delete
+                                // Edit mode overlay with native-feeling drag-from-edges handles
                                 androidx.compose.animation.AnimatedVisibility(
                                     visible = isEditMode,
                                     enter = fadeIn(),
@@ -297,13 +311,14 @@ fun WidgetsPanelScreen(
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .background(Color(0xB8101014))
-                                            .padding(8.dp)
+                                            .background(Color(0x88101014))
                                     ) {
-                                        // Top row: move & delete
+                                        // Top-right move & delete controls
                                         Row(
-                                            modifier = Modifier.align(Alignment.TopEnd),
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(8.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
                                             if (idx > 0) {
                                                 MiniControlChip(onClick = { onMoveWidget(placement.widget.appWidgetId, -1) }) {
@@ -311,7 +326,7 @@ fun WidgetsPanelScreen(
                                                         imageVector = Icons.Rounded.ArrowUpward,
                                                         contentDescription = strings.moveUp,
                                                         tint = MnmlColors.PureWhite,
-                                                        modifier = Modifier.size(14.dp)
+                                                        modifier = Modifier.size(15.dp)
                                                     )
                                                 }
                                             }
@@ -321,54 +336,194 @@ fun WidgetsPanelScreen(
                                                         imageVector = Icons.Rounded.ArrowDownward,
                                                         contentDescription = strings.moveDown,
                                                         tint = MnmlColors.PureWhite,
-                                                        modifier = Modifier.size(14.dp)
+                                                        modifier = Modifier.size(15.dp)
                                                     )
                                                 }
                                             }
                                             MiniControlChip(
-                                                bg = Color(0xCC5A1E24),
+                                                bg = Color(0xDD6E222A),
                                                 onClick = { onRemoveWidget(placement.widget.appWidgetId) }
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Rounded.DeleteOutline,
                                                     contentDescription = strings.removeWidget,
                                                     tint = MnmlColors.PureWhite,
-                                                    modifier = Modifier.size(14.dp)
+                                                    modifier = Modifier.size(15.dp)
                                                 )
                                             }
                                         }
 
-                                        // Bottom row: Width (1..4) & Height (1..6) cycle chips
-                                        Row(
-                                            modifier = Modifier.align(Alignment.BottomStart),
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        // Live dimension badge while dragging
+                                        if (isResizing) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.Center)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(Color(0xE6141418))
+                                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                                            ) {
+                                                Text(
+                                                    text = "${activeCols} × ${activeRows}",
+                                                    color = MnmlColors.PureWhite,
+                                                    fontSize = 15.sp,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                            }
+                                        }
+
+                                        // RIGHT EDGE drag handle -> resize width (1..4 cols)
+                                        Box(
+                                            contentAlignment = Alignment.CenterEnd,
+                                            modifier = Modifier
+                                                .align(Alignment.CenterEnd)
+                                                .fillMaxHeight(0.65f)
+                                                .width(28.dp)
+                                                .pointerInput(placement.widget.appWidgetId, placement.colSpan, placement.rowSpan) {
+                                                    detectDragGestures(
+                                                        onDragStart = {
+                                                            isResizing = true
+                                                            previewCols = placement.colSpan
+                                                            previewRows = placement.rowSpan
+                                                            dragAccumX = 0f
+                                                            onDraggingWidgetChanged(true)
+                                                        },
+                                                        onDragEnd = {
+                                                            isResizing = false
+                                                            onDraggingWidgetChanged(false)
+                                                            if (previewCols != placement.colSpan) {
+                                                                onResizeWidget(placement.widget.appWidgetId, previewCols, placement.rowSpan)
+                                                            }
+                                                        },
+                                                        onDragCancel = {
+                                                            isResizing = false
+                                                            onDraggingWidgetChanged(false)
+                                                        },
+                                                        onDrag = { change, dragAmount ->
+                                                            change.consume()
+                                                            dragAccumX += dragAmount.x
+                                                            val deltaCols = (dragAccumX / stepXPx).roundToInt()
+                                                            val maxAllowed = (WidgetGridMath.COLUMNS - placement.col).coerceAtLeast(1)
+                                                            val next = (placement.colSpan + deltaCols).coerceIn(1, maxAllowed)
+                                                            if (next != previewCols) {
+                                                                previewCols = next
+                                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            }
+                                                        }
+                                                    )
+                                                }
+                                                .padding(end = 5.dp)
                                         ) {
-                                            MiniControlChip(
-                                                onClick = {
-                                                    val nextCols = if (placement.colSpan >= WidgetGridMath.COLUMNS) 1 else placement.colSpan + 1
-                                                    onResizeWidget(placement.widget.appWidgetId, nextCols, placement.rowSpan)
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(4.dp)
+                                                    .height(34.dp)
+                                                    .clip(CircleShape)
+                                                    .background(MnmlColors.PureWhite)
+                                            )
+                                        }
+
+                                        // BOTTOM EDGE drag handle -> resize height (1..6 rows)
+                                        Box(
+                                            contentAlignment = Alignment.BottomCenter,
+                                            modifier = Modifier
+                                                .align(Alignment.BottomCenter)
+                                                .fillMaxWidth(0.65f)
+                                                .height(28.dp)
+                                                .pointerInput(placement.widget.appWidgetId, placement.colSpan, placement.rowSpan) {
+                                                    detectDragGestures(
+                                                        onDragStart = {
+                                                            isResizing = true
+                                                            previewCols = placement.colSpan
+                                                            previewRows = placement.rowSpan
+                                                            dragAccumY = 0f
+                                                            onDraggingWidgetChanged(true)
+                                                        },
+                                                        onDragEnd = {
+                                                            isResizing = false
+                                                            onDraggingWidgetChanged(false)
+                                                            if (previewRows != placement.rowSpan) {
+                                                                onResizeWidget(placement.widget.appWidgetId, placement.colSpan, previewRows)
+                                                            }
+                                                        },
+                                                        onDragCancel = {
+                                                            isResizing = false
+                                                            onDraggingWidgetChanged(false)
+                                                        },
+                                                        onDrag = { change, dragAmount ->
+                                                            change.consume()
+                                                            dragAccumY += dragAmount.y
+                                                            val deltaRows = (dragAccumY / stepYPx).roundToInt()
+                                                            val next = (placement.rowSpan + deltaRows).coerceIn(1, 6)
+                                                            if (next != previewRows) {
+                                                                previewRows = next
+                                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            }
+                                                        }
+                                                    )
                                                 }
-                                            ) {
-                                                Text(
-                                                    text = "${strings.widgetWidthLabel}:${placement.colSpan}/4",
-                                                    color = MnmlColors.PureWhite,
-                                                    fontSize = 11.5.sp,
-                                                    fontWeight = FontWeight.SemiBold
-                                                )
-                                            }
-                                            MiniControlChip(
-                                                onClick = {
-                                                    val nextRows = if (placement.rowSpan >= 6) 1 else placement.rowSpan + 1
-                                                    onResizeWidget(placement.widget.appWidgetId, placement.colSpan, nextRows)
+                                                .padding(bottom = 5.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(34.dp)
+                                                    .height(4.dp)
+                                                    .clip(CircleShape)
+                                                    .background(MnmlColors.PureWhite)
+                                            )
+                                        }
+
+                                        // BOTTOM-RIGHT CORNER handle -> resize width & height simultaneously!
+                                        Box(
+                                            contentAlignment = Alignment.BottomEnd,
+                                            modifier = Modifier
+                                                .align(Alignment.BottomEnd)
+                                                .size(32.dp)
+                                                .pointerInput(placement.widget.appWidgetId, placement.colSpan, placement.rowSpan) {
+                                                    detectDragGestures(
+                                                        onDragStart = {
+                                                            isResizing = true
+                                                            previewCols = placement.colSpan
+                                                            previewRows = placement.rowSpan
+                                                            dragAccumX = 0f
+                                                            dragAccumY = 0f
+                                                            onDraggingWidgetChanged(true)
+                                                        },
+                                                        onDragEnd = {
+                                                            isResizing = false
+                                                            onDraggingWidgetChanged(false)
+                                                            if (previewCols != placement.colSpan || previewRows != placement.rowSpan) {
+                                                                onResizeWidget(placement.widget.appWidgetId, previewCols, previewRows)
+                                                            }
+                                                        },
+                                                        onDragCancel = {
+                                                            isResizing = false
+                                                            onDraggingWidgetChanged(false)
+                                                        },
+                                                        onDrag = { change, dragAmount ->
+                                                            change.consume()
+                                                            dragAccumX += dragAmount.x
+                                                            dragAccumY += dragAmount.y
+                                                            val maxAllowed = (WidgetGridMath.COLUMNS - placement.col).coerceAtLeast(1)
+                                                            val nextCols = (placement.colSpan + (dragAccumX / stepXPx).roundToInt())
+                                                                .coerceIn(1, maxAllowed)
+                                                            val nextRows = (placement.rowSpan + (dragAccumY / stepYPx).roundToInt())
+                                                                .coerceIn(1, 6)
+                                                            if (nextCols != previewCols || nextRows != previewRows) {
+                                                                previewCols = nextCols
+                                                                previewRows = nextRows
+                                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            }
+                                                        }
+                                                    )
                                                 }
-                                            ) {
-                                                Text(
-                                                    text = "${strings.widgetHeightLabel}:${placement.rowSpan}",
-                                                    color = MnmlColors.PureWhite,
-                                                    fontSize = 11.5.sp,
-                                                    fontWeight = FontWeight.SemiBold
-                                                )
-                                            }
+                                                .padding(7.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(11.dp)
+                                                    .clip(CircleShape)
+                                                    .background(MnmlColors.PureWhite)
+                                            )
                                         }
                                     }
                                 }
@@ -382,17 +537,35 @@ fun WidgetsPanelScreen(
 }
 
 @Composable
-private fun MiniControlChip(
+private fun TopActionSquare(
     onClick: () -> Unit,
-    bg: Color = Color(0xCC282630),
+    bg: Color = MnmlColors.FrostedCard,
     content: @Composable () -> Unit
 ) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
+            .size(40.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(bg)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun MiniControlChip(
+    onClick: () -> Unit,
+    bg: Color = Color(0xDD282630),
+    content: @Composable () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(9.dp))
             .background(bg)
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 5.dp),
+            .padding(horizontal = 8.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {
         content()
@@ -411,7 +584,7 @@ fun WidgetPickerScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFA0E0E13))
+            .background(Color(0xFF0E0E13))
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {

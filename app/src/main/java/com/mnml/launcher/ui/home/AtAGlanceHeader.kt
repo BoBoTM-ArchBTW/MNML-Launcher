@@ -1,8 +1,10 @@
 package com.mnml.launcher.ui.home
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,6 +59,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AtAGlanceHeader(
     nowMillis: Long,
@@ -74,6 +77,7 @@ fun AtAGlanceHeader(
     calendarNeedsPermission: Boolean,
     showDefaultHomeBanner: Boolean,
     onClockClick: () -> Unit,
+    onClockLongClick: () -> Unit,
     onDateClick: () -> Unit,
     onWeatherClick: () -> Unit,
     onEventClick: (CalendarEvent) -> Unit,
@@ -107,11 +111,14 @@ fun AtAGlanceHeader(
         modifier = modifier.fillMaxWidth(),
         horizontalAlignment = colAlignment
     ) {
-        // Styled Clock
+        // Styled Clock (tap = Clock app, long-press = Live Clock Editor)
         Box(
             modifier = Modifier
                 .clip(RoundedCornerShape(12.dp))
-                .clickable(onClick = onClockClick)
+                .combinedClickable(
+                    onClick = onClockClick,
+                    onLongClick = onClockLongClick
+                )
                 .padding(vertical = 2.dp)
         ) {
             when (clockStyle) {

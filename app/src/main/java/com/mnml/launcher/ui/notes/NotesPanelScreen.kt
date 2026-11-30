@@ -64,22 +64,20 @@ import com.mnml.launcher.ui.theme.LocalStrings
 import com.mnml.launcher.ui.theme.MnmlColors
 
 /**
- * Page 2 (swipe left from Home): Local offline Checklist & Freeform Notes panel,
- * with the ability to pin Notes (or individual notes) as an icon on the Home screen.
+ * Page 2 (swipe left from Home): Local offline Checklist & Freeform Notes panel.
+ * Individual notes can be pinned directly onto the Home screen from the note card or editor.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun NotesPanelScreen(
     notesSnapshot: NotesSnapshot,
-    isNotesPinnedToHome: Boolean,
     editingNoteIdRequest: String?,
     onConsumeEditRequest: () -> Unit,
-    onTogglePinNotesHome: () -> Unit,
     onAddChecklistItem: (String) -> Unit,
     onToggleChecklistItem: (String) -> Unit,
     onDeleteChecklistItem: (String) -> Unit,
     onClearCompletedChecklist: () -> Unit,
-    onSaveNote: (id: String?, title: String, content: String) -> Unit,
+    onSaveNote: (id: String?, title: String, content: String, pinnedToHome: Boolean) -> Unit,
     onTogglePinNote: (String) -> Unit,
     onDeleteNote: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -90,8 +88,8 @@ fun NotesPanelScreen(
     var editingId by remember { mutableStateOf<String?>(null) }
     var draftTitle by remember { mutableStateOf("") }
     var draftContent by remember { mutableStateOf("") }
+    var draftPinned by remember { mutableStateOf(false) }
 
-    // If user tapped a specific pinned note on the Home screen, open it immediately for editing
     LaunchedEffect(editingNoteIdRequest, notesSnapshot.notes) {
         val reqId = editingNoteIdRequest ?: return@LaunchedEffect
         val target = notesSnapshot.notes.firstOrNull { it.id == reqId }
@@ -99,6 +97,7 @@ fun NotesPanelScreen(
             editingId = target.id
             draftTitle = target.title
             draftContent = target.content
+            draftPinned = target.pinnedToHome
             editorOpen = true
         }
         onConsumeEditRequest()
@@ -116,7 +115,7 @@ fun NotesPanelScreen(
                 .fillMaxSize()
                 .padding(horizontal = 18.dp)
         ) {
-            // Top bar
+            // Clean minimal top bar (only title + new note button)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -131,50 +130,26 @@ fun NotesPanelScreen(
                     fontWeight = FontWeight.SemiBold
                 )
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // Pin Notes icon to Home screen toggle
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (isNotesPinnedToHome) MnmlColors.PureWhite else MnmlColors.FrostedCard)
-                            .clickable(onClick = onTogglePinNotesHome)
-                            .padding(horizontal = 11.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PushPin,
-                            contentDescription = strings.pinToHome,
-                            tint = if (isNotesPinnedToHome) Color(0xFF141418) else MnmlColors.SoftWhite,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text(
-                            text = if (isNotesPinnedToHome) strings.pinnedToHome else strings.pinToHome,
-                            color = if (isNotesPinnedToHome) Color(0xFF141418) else MnmlColors.SoftWhite,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-
-                    IconButton(
-                        onClick = {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MnmlColors.FrostedCard)
+                        .clickable {
                             editingId = null
                             draftTitle = ""
                             draftContent = ""
+                            draftPinned = false
                             editorOpen = true
                         },
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MnmlColors.FrostedCard)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = strings.newNote,
-                            tint = MnmlColors.PureWhite,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = strings.newNote,
+                        tint = MnmlColors.PureWhite,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
 
@@ -183,7 +158,6 @@ fun NotesPanelScreen(
                 contentPadding = PaddingValues(bottom = 36.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // 1. Checklist card
                 item(key = "checklist_card") {
                     ChecklistCard(
                         items = notesSnapshot.checklist,
@@ -201,23 +175,15 @@ fun NotesPanelScreen(
                     )
                 }
 
-                // 2. Quick Notes header
                 item(key = "notes_section_header") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp, vertical = 2.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = strings.freeNotesTitle.uppercase(),
-                            color = MnmlColors.MutedWhite,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.8.sp
-                        )
-                    }
+                    Text(
+                        text = strings.freeNotesTitle.uppercase(),
+                        color = MnmlColors.MutedWhite,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.8.sp,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                    )
                 }
 
                 if (notesSnapshot.notes.isEmpty()) {
@@ -232,6 +198,7 @@ fun NotesPanelScreen(
                                     editingId = null
                                     draftTitle = ""
                                     draftContent = ""
+                                    draftPinned = false
                                     editorOpen = true
                                 }
                                 .padding(18.dp)
@@ -252,6 +219,7 @@ fun NotesPanelScreen(
                                 editingId = note.id
                                 draftTitle = note.title
                                 draftContent = note.content
+                                draftPinned = note.pinnedToHome
                                 editorOpen = true
                             },
                             onTogglePin = { onTogglePinNote(note.id) },
@@ -263,7 +231,6 @@ fun NotesPanelScreen(
             }
         }
 
-        // Distraction-free Note Editor overlay
         AnimatedVisibility(
             visible = editorOpen,
             enter = fadeIn(),
@@ -272,11 +239,13 @@ fun NotesPanelScreen(
             NoteEditorOverlay(
                 title = draftTitle,
                 content = draftContent,
+                pinnedToHome = draftPinned,
                 isExisting = editingId != null,
                 onTitleChange = { draftTitle = it },
                 onContentChange = { draftContent = it },
+                onTogglePinned = { draftPinned = !draftPinned },
                 onSave = {
-                    onSaveNote(editingId, draftTitle, draftContent)
+                    onSaveNote(editingId, draftTitle, draftContent, draftPinned)
                     editorOpen = false
                 },
                 onDelete = {
@@ -285,7 +254,7 @@ fun NotesPanelScreen(
                 },
                 onClose = {
                     if (draftTitle.isNotBlank() || draftContent.isNotBlank()) {
-                        onSaveNote(editingId, draftTitle, draftContent)
+                        onSaveNote(editingId, draftTitle, draftContent, draftPinned)
                     }
                     editorOpen = false
                 }
@@ -342,7 +311,6 @@ private fun ChecklistCard(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Quick inline add field
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -370,9 +338,12 @@ private fun ChecklistCard(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
-            IconButton(
-                onClick = onSubmitTask,
-                modifier = Modifier.size(34.dp)
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onSubmitTask),
+                contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Add,
@@ -415,9 +386,12 @@ private fun ChecklistCard(
                         fontSize = 14.5.sp,
                         textDecoration = if (item.checked) TextDecoration.LineThrough else TextDecoration.None
                     )
-                    IconButton(
-                        onClick = { onDelete(item.id) },
-                        modifier = Modifier.size(28.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { onDelete(item.id) },
+                        contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
@@ -464,21 +438,40 @@ private fun NoteCard(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = onTogglePin,
-                    modifier = Modifier.size(30.dp)
+            Spacer(modifier = Modifier.width(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (note.pinnedToHome) MnmlColors.PureWhite else Color(0x22FFFFFF))
+                        .clickable(onClick = onTogglePin)
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PushPin,
-                        contentDescription = strings.pinToHome,
-                        tint = if (note.pinnedToHome) MnmlColors.PureWhite else MnmlColors.MutedWhite.copy(alpha = 0.55f),
-                        modifier = Modifier.size(16.dp)
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.PushPin,
+                            contentDescription = strings.pinToHome,
+                            tint = if (note.pinnedToHome) Color(0xFF141418) else MnmlColors.SoftWhite,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        if (note.pinnedToHome) {
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = strings.pinnedToHome,
+                                color = Color(0xFF141418),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
                 }
-                IconButton(
-                    onClick = onDelete,
-                    modifier = Modifier.size(30.dp)
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onDelete),
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.DeleteOutline,
@@ -491,7 +484,7 @@ private fun NoteCard(
         }
 
         if (note.content.isNotBlank() && note.title.isNotBlank()) {
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(5.dp))
             Text(
                 text = note.content,
                 color = MnmlColors.SoftWhite,
@@ -508,9 +501,11 @@ private fun NoteCard(
 private fun NoteEditorOverlay(
     title: String,
     content: String,
+    pinnedToHome: Boolean,
     isExisting: Boolean,
     onTitleChange: (String) -> Unit,
     onContentChange: (String) -> Unit,
+    onTogglePinned: () -> Unit,
     onSave: () -> Unit,
     onDelete: () -> Unit,
     onClose: () -> Unit
@@ -520,7 +515,7 @@ private fun NoteEditorOverlay(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFA0E0E13))
+            .background(Color(0xFF0E0E13))
             .padding(horizontal = 20.dp, vertical = 14.dp)
     ) {
         Row(
@@ -536,15 +531,48 @@ private fun NoteEditorOverlay(
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Pin THIS individual note directly to Home screen
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (pinnedToHome) MnmlColors.PureWhite else Color(0xFF23212A))
+                        .clickable(onClick = onTogglePinned)
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PushPin,
+                        contentDescription = strings.pinToHome,
+                        tint = if (pinnedToHome) Color(0xFF141418) else MnmlColors.SoftWhite,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = if (pinnedToHome) strings.pinnedToHome else strings.pinToHome,
+                        color = if (pinnedToHome) Color(0xFF141418) else MnmlColors.SoftWhite,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+
                 if (isExisting) {
-                    IconButton(onClick = onDelete) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0x33F87171))
+                            .clickable(onClick = onDelete),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.DeleteOutline,
                             contentDescription = strings.delete,
-                            tint = MnmlColors.BatteryLow
+                            tint = MnmlColors.BatteryLow,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
+
                 Text(
                     text = strings.save,
                     color = Color(0xFF141418),

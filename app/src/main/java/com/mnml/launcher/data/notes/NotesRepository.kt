@@ -167,7 +167,8 @@ class NotesRepository(private val context: Context) {
                 current[existingIdx] = existing.copy(
                     title = cleanTitle,
                     content = cleanContent,
-                    updatedAt = now
+                    updatedAt = now,
+                    pinnedToHome = pinnedToHome
                 )
             } else {
                 current.add(

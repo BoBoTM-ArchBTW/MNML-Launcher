@@ -93,6 +93,7 @@ fun NiagaraHomeScreen(
     onOpenSettings: () -> Unit,
     onOpenFavoritesPicker: () -> Unit,
     onClockClick: () -> Unit,
+    onClockLongClick: () -> Unit,
     onDateClick: () -> Unit,
     onWeatherClick: () -> Unit,
     onEventClick: (CalendarEvent) -> Unit,
@@ -147,6 +148,7 @@ fun NiagaraHomeScreen(
                         onOpenSearch = onOpenSearch,
                         onExpandNotifications = onExpandNotifications,
                         onClockClick = onClockClick,
+                        onClockLongClick = onClockLongClick,
                         onDateClick = onDateClick,
                         onWeatherClick = onWeatherClick,
                         onEventClick = onEventClick,
@@ -207,6 +209,7 @@ private fun FavoritesHomeContent(
     onOpenSearch: () -> Unit,
     onExpandNotifications: () -> Unit,
     onClockClick: () -> Unit,
+    onClockLongClick: () -> Unit,
     onDateClick: () -> Unit,
     onWeatherClick: () -> Unit,
     onEventClick: (CalendarEvent) -> Unit,
@@ -270,9 +273,6 @@ private fun FavoritesHomeContent(
     val pinnedNotes = remember(state.notesSnapshot.notes) {
         state.notesSnapshot.notes.filter { it.pinnedToHome }
     }
-    val openTasksCount = remember(state.notesSnapshot.checklist) {
-        state.notesSnapshot.checklist.count { !it.checked }
-    }
 
     LazyColumn(
         state = listState,
@@ -299,6 +299,7 @@ private fun FavoritesHomeContent(
                 calendarNeedsPermission = state.calendarNeedsPermission,
                 showDefaultHomeBanner = !state.isDefaultHome && !prefs.dismissedHomeBanner,
                 onClockClick = onClockClick,
+                onClockLongClick = onClockLongClick,
                 onDateClick = onDateClick,
                 onWeatherClick = onWeatherClick,
                 onEventClick = onEventClick,
@@ -309,26 +310,7 @@ private fun FavoritesHomeContent(
             Spacer(modifier = Modifier.height(22.dp))
         }
 
-        // Pinned Notes shortcut icon on Home screen
-        if (prefs.pinNotesOnHome) {
-            item(key = "pinned_notes_hub") {
-                val badge = if (openTasksCount > 0) "$openTasksCount" else null
-                PinnedHomeShortcutRow(
-                    icon = Icons.Rounded.EditNote,
-                    label = strings.notesTitle,
-                    badge = badge,
-                    iconSize = prefs.iconSizeDp.dp,
-                    circularIcons = prefs.circularIcons,
-                    showIcon = prefs.showAppIcons,
-                    onClick = { onOpenNotesPage(null) },
-                    modifier = Modifier.animateItem(
-                        placementSpec = spring(stiffness = Spring.StiffnessMediumLow)
-                    )
-                )
-            }
-        }
-
-        // Individually pinned notes
+        // Individually pinned notes on Home screen
         items(items = pinnedNotes, key = { "pinned_note_${it.id}" }) { note ->
             val label = note.title.ifBlank { note.content.lineSequence().firstOrNull().orEmpty() }
             PinnedHomeShortcutRow(
@@ -345,7 +327,7 @@ private fun FavoritesHomeContent(
             )
         }
 
-        if (state.favoriteApps.isEmpty() && !prefs.pinNotesOnHome && pinnedNotes.isEmpty()) {
+        if (state.favoriteApps.isEmpty() && pinnedNotes.isEmpty()) {
             item(key = "empty_favorites_cta") {
                 Column(
                     modifier = Modifier

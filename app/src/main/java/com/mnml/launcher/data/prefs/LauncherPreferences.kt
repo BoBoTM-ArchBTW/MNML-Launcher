@@ -52,7 +52,7 @@ data class LauncherPreferences(
     val wallpaperScrimAlpha: Float = 0.14f,
     val dismissedHomeBanner: Boolean = false,
     val language: AppLanguage = AppLanguage.ENGLISH,
-    val iconStyle: IconStyle = IconStyle.System,
+    val iconStyle: IconStyle = IconStyle.Monochrome,
     val autoMonochromeUnthemed: Boolean = true,
     val circularIcons: Boolean = true,
     val placedWidgets: List<PlacedWidget> = emptyList()

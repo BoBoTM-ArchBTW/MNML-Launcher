@@ -19,13 +19,14 @@ sealed interface IconStyle {
 
     companion object {
         fun deserialize(raw: String?): IconStyle = when {
-            raw.isNullOrBlank() || raw == "SYSTEM" -> System
+            raw.isNullOrBlank() -> Monochrome
+            raw == "SYSTEM" -> System
             raw == "MONOCHROME" -> Monochrome
             raw.startsWith("PACK:") -> {
                 val pkg = raw.removePrefix("PACK:").trim()
-                if (pkg.isNotEmpty()) IconPack(pkg) else System
+                if (pkg.isNotEmpty()) IconPack(pkg) else Monochrome
             }
-            else -> System
+            else -> Monochrome
         }
     }
 }
