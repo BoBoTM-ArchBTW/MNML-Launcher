@@ -1,0 +1,271 @@
+package com.mnml.launcher.ui.home
+
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import com.mnml.launcher.ui.theme.MnmlColors
+import com.mnml.launcher.ui.theme.WallpaperTextShadow
+import kotlin.math.abs
+import kotlin.math.exp
+
+private sealed interface RailEntry {
+    val symbol: String
+
+    data object Favorites : RailEntry {
+        override val symbol: String = "☆"
+    }
+
+    data class Letter(val char: Char) : RailEntry {
+        override val symbol: String = char.toString()
+    }
+
+    data object Search : RailEntry {
+        override val symbol: String = "○"
+    }
+}
+
+data class WaveTransform(
+    val shiftFraction: Float,
+    val scale: Float,
+    val alpha: Float
+)
+
+/**
+ * Pure Gaussian wave math for the Niagara-style alphabet scrubber animation.
+ */
+object AlphabetWaveMath {
+    private const val SIGMA = 2.0f
+
+    fun compute(
+        itemIndex: Int,
+        fingerIndex: Float,
+        waveProgress: Float,
+        isExactActive: Boolean
+    ): WaveTransform {
+        if (waveProgress <= 0.001f) {
+            return WaveTransform(shiftFraction = 0f, scale = 1f, alpha = 0.78f)
+        }
+        val dist = abs(itemIndex - fingerIndex)
+        val bell = exp(-(dist * dist) / (2f * SIGMA * SIGMA)) * waveProgress
+        val activeBoost = if (isExactActive) 0.30f * waveProgress else 0f
+        return WaveTransform(
+            shiftFraction = bell,
+            scale = 1f + (1.10f * bell) + activeBoost,
+            alpha = (0.52f + 0.48f * bell + if (isExactActive) 0.2f * waveProgress else 0f).coerceIn(0.45f, 1f)
+        )
+    }
+}
+
+/**
+ * Right-edge Niagara-style alphabet scrubber with continuous Gaussian wave animation,
+ * spring enter/exit transitions, magnified focal letter, and tactile haptic ticks.
+ */
+@Composable
+fun AlphabetRail(
+    letters: List<Char>,
+    activeLetter: Char?,
+    isFavoritesMode: Boolean,
+    onSelectFavorites: () -> Unit,
+    onSelectLetter: (Char) -> Unit,
+    onSelectSearch: () -> Unit,
+    onScrubbingChanged: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+
+    val entries = remember(letters) {
+        buildList {
+            add(RailEntry.Favorites)
+            letters.forEach { add(RailEntry.Letter(it)) }
+            add(RailEntry.Search)
+        }
+    }
+
+    var railHeightPx by remember { mutableIntStateOf(1) }
+    var isDragging by remember { mutableStateOf(false) }
+    var draggedIndex by remember { mutableIntStateOf(-1) }
+    var lastDragYPx by remember { mutableFloatStateOf(0f) }
+
+    val waveProgress by animateFloatAsState(
+        targetValue = if (isDragging) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = 0.78f,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "niagara_wave_progress"
+    )
+
+    val maxShiftPx = with(density) { 64.dp.toPx() }
+    val fingerIndex = if (entries.isNotEmpty()) {
+        ((lastDragYPx / railHeightPx.toFloat()).coerceIn(0f, 1f) * entries.size) - 0.5f
+    } else {
+        -10f
+    }
+
+    Box(
+        modifier = modifier.graphicsLayer { clip = false },
+        contentAlignment = Alignment.CenterEnd
+    ) {
+        Column(
+            modifier = Modifier
+                .width(40.dp)
+                .fillMaxHeight()
+                .graphicsLayer { clip = false }
+                .onSizeChanged { size -> railHeightPx = size.height.coerceAtLeast(1) }
+                .pointerInput(entries) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        isDragging = true
+                        onScrubbingChanged(true)
+
+                        fun indexForY(y: Float): Int {
+                            if (entries.isEmpty()) return -1
+                            val fraction = (y / railHeightPx.toFloat()).coerceIn(0f, 0.9999f)
+                            return (fraction * entries.size).toInt().coerceIn(0, entries.lastIndex)
+                        }
+
+                        fun dispatchEntry(idx: Int) {
+                            when (val entry = entries.getOrNull(idx)) {
+                                RailEntry.Favorites -> onSelectFavorites()
+                                is RailEntry.Letter -> onSelectLetter(entry.char)
+                                RailEntry.Search -> Unit
+                                null -> Unit
+                            }
+                        }
+
+                        lastDragYPx = down.position.y
+                        var lastIdx = indexForY(down.position.y)
+                        draggedIndex = lastIdx
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        dispatchEntry(lastIdx)
+
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                change.consume()
+                                break
+                            }
+                            change.consume()
+                            lastDragYPx = change.position.y
+                            val newIdx = indexForY(change.position.y)
+                            if (newIdx != lastIdx) {
+                                lastIdx = newIdx
+                                draggedIndex = newIdx
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                dispatchEntry(newIdx)
+                            }
+                        }
+
+                        if (entries.getOrNull(lastIdx) is RailEntry.Search) {
+                            onSelectSearch()
+                        }
+
+                        isDragging = false
+                        onScrubbingChanged(false)
+                    }
+                }
+                .padding(vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceEvenly
+        ) {
+            entries.forEachIndexed { index, entry ->
+                val isSelectedIdle = when (entry) {
+                    RailEntry.Favorites -> isFavoritesMode && !isDragging
+                    is RailEntry.Letter -> !isFavoritesMode && activeLetter == entry.char
+                    RailEntry.Search -> false
+                }
+                val isExactDragged = isDragging && index == draggedIndex
+                val wave = AlphabetWaveMath.compute(
+                    itemIndex = index,
+                    fingerIndex = fingerIndex,
+                    waveProgress = waveProgress,
+                    isExactActive = isExactDragged
+                )
+
+                val shiftX = -maxShiftPx * wave.shiftFraction
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .zIndex(if (isExactDragged) 10f else wave.shiftFraction)
+                        .graphicsLayer {
+                            clip = false
+                            translationX = shiftX
+                            scaleX = wave.scale
+                            scaleY = wave.scale
+                        }
+                ) {
+                    // Subtle frosted circular halo behind the active focal letter during wave scrub
+                    if (isExactDragged && waveProgress > 0.25f) {
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .background(
+                                    color = Color(0xCC18171D).copy(alpha = 0.85f * waveProgress),
+                                    shape = CircleShape
+                                )
+                        )
+                    }
+
+                    Text(
+                        text = entry.symbol,
+                        style = TextStyle(
+                            color = if (isSelectedIdle || isExactDragged || wave.shiftFraction > 0.55f) {
+                                MnmlColors.PureWhite.copy(alpha = wave.alpha)
+                            } else {
+                                MnmlColors.SoftWhite.copy(alpha = wave.alpha)
+                            },
+                            fontSize = when (entry) {
+                                RailEntry.Favorites -> 13.sp
+                                RailEntry.Search -> 11.sp
+                                is RailEntry.Letter -> 11.5.sp
+                            },
+                            fontWeight = if (isSelectedIdle || isExactDragged || wave.shiftFraction > 0.65f) {
+                                FontWeight.Bold
+                            } else {
+                                FontWeight.Medium
+                            },
+                            shadow = WallpaperTextShadow
+                        )
+                    )
+                }
+            }
+        }
+    }
+}
