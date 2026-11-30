@@ -3,6 +3,7 @@ package com.mnml.launcher.ui.home
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -14,6 +15,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalOverscrollConfiguration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,21 +23,25 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,8 +52,10 @@ import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,6 +71,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -81,6 +90,23 @@ import com.mnml.launcher.ui.theme.LocalStrings
 import com.mnml.launcher.ui.theme.MnmlColors
 import com.mnml.launcher.ui.theme.WallpaperTextShadow
 import kotlin.math.abs
+
+/**
+ * Pure math for smart Home auto-fit: shrinks top spacing above the clock toward [minTopOffsetDp]
+ * before allowing the Favorites list to overflow into scrolling.
+ */
+object HomeLayoutMath {
+    fun computeAdaptiveTopOffsetDp(
+        preferredTopOffsetDp: Float,
+        viewportHeightDp: Float,
+        contentHeightDp: Float,
+        minTopOffsetDp: Float = 8f
+    ): Float {
+        if (viewportHeightDp <= 0f) return preferredTopOffsetDp.coerceAtLeast(minTopOffsetDp)
+        val spare = (viewportHeightDp - contentHeightDp).coerceAtLeast(minTopOffsetDp)
+        return minOf(preferredTopOffsetDp.coerceAtLeast(minTopOffsetDp), spare)
+    }
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -108,6 +134,8 @@ fun NiagaraHomeScreen(
     onMediaPrevious: () -> Unit,
     onMediaPlayPause: () -> Unit,
     onMediaNext: () -> Unit,
+    onDismissMedia: () -> Unit,
+    onSwipingMediaChanged: (Boolean) -> Unit,
     onSetDefaultHome: () -> Unit,
     onDismissHomeBanner: () -> Unit,
     onScrubbingChanged: (Boolean) -> Unit,
@@ -122,12 +150,13 @@ fun NiagaraHomeScreen(
         label = "scrub_content_dim"
     )
     val endPadding = if (state.preferences.hideAlphabetOnHome) 32.dp else 50.dp
+    // Read nav-bar inset without clipping the outer Box so scrollable app icons glide cleanly behind it
+    val navBarBottomDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .statusBarsPadding()
-            .navigationBarsPadding()
             // Double-tap empty space = lock screen; Long-press = MNML Settings
             .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -153,6 +182,7 @@ fun NiagaraHomeScreen(
                 HomeMode.FAVORITES -> {
                     FavoritesHomeContent(
                         state = state,
+                        navBarBottomDp = navBarBottomDp,
                         getCachedIcon = getCachedIcon,
                         loadIcon = loadIcon,
                         onAppClick = onAppClick,
@@ -171,6 +201,8 @@ fun NiagaraHomeScreen(
                         onMediaPrevious = onMediaPrevious,
                         onMediaPlayPause = onMediaPlayPause,
                         onMediaNext = onMediaNext,
+                        onDismissMedia = onDismissMedia,
+                        onSwipingMediaChanged = onSwipingMediaChanged,
                         onSetDefaultHome = onSetDefaultHome,
                         onDismissHomeBanner = onDismissHomeBanner
                     )
@@ -180,6 +212,7 @@ fun NiagaraHomeScreen(
                     AlphabetAppsContent(
                         sections = state.alphabetSections,
                         activeLetter = state.activeLetter,
+                        navBarBottomDp = navBarBottomDp,
                         iconCacheKey = state.preferences.iconCacheKey,
                         circularIcons = state.preferences.circularIcons,
                         iconSize = state.preferences.iconSizeDp.dp,
@@ -216,7 +249,7 @@ fun NiagaraHomeScreen(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .fillMaxHeight(0.64f)
-                    .padding(end = 4.dp, bottom = 14.dp)
+                    .padding(end = 4.dp, bottom = 14.dp + navBarBottomDp)
             )
 
             // Left-edge Alphabet Rail — hides temporarily while user holds the right rail
@@ -241,7 +274,7 @@ fun NiagaraHomeScreen(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxHeight(0.64f)
-                    .padding(start = 4.dp, bottom = 14.dp)
+                    .padding(start = 4.dp, bottom = 14.dp + navBarBottomDp)
             )
         }
     }
@@ -251,6 +284,7 @@ fun NiagaraHomeScreen(
 @Composable
 private fun FavoritesHomeContent(
     state: LauncherUiState,
+    navBarBottomDp: Dp,
     getCachedIcon: (String) -> ImageBitmap?,
     loadIcon: suspend (AppInfo) -> ImageBitmap?,
     onAppClick: (AppInfo) -> Unit,
@@ -269,6 +303,8 @@ private fun FavoritesHomeContent(
     onMediaPrevious: () -> Unit,
     onMediaPlayPause: () -> Unit,
     onMediaNext: () -> Unit,
+    onDismissMedia: () -> Unit,
+    onSwipingMediaChanged: (Boolean) -> Unit,
     onSetDefaultHome: () -> Unit,
     onDismissHomeBanner: () -> Unit
 ) {
@@ -276,32 +312,30 @@ private fun FavoritesHomeContent(
     val prefs = state.preferences
     val listState = rememberLazyListState()
     val density = LocalDensity.current
-    val triggerThresholdPx = with(density) { 52.dp.toPx() }
+    val triggerThresholdPx = with(density) { 42.dp.toPx() }
+
     var lastMedia by remember { mutableStateOf<ActiveMediaState?>(null) }
     if (state.activeMedia != null) {
         lastMedia = state.activeMedia
     }
 
-    val homeSwipeConnection = remember(triggerThresholdPx, onOpenSearch, onExpandNotifications) {
+    // Live measured heights (in dp) so Home smartly slides the clock up to fit all favorites before scrolling
+    var measuredHeaderDp by remember { mutableFloatStateOf(154f) }
+    var measuredMediaDp by remember { mutableFloatStateOf(112f) }
+    var measuredRowDp by remember(prefs.iconSizeDp) { mutableFloatStateOf(prefs.iconSizeDp + 18f) }
+
+    val homeSwipeConnection = remember(listState, triggerThresholdPx, onOpenSearch, onExpandNotifications) {
         object : NestedScrollConnection {
             private var overscrollY = 0f
             private var gestureTriggered = false
 
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: NestedScrollSource
-            ): Offset {
-                if (source != NestedScrollSource.UserInput) return Offset.Zero
-                if (abs(available.y) <= abs(available.x) || available.y == 0f) return Offset.Zero
-
-                if ((overscrollY > 0f && available.y < 0f) || (overscrollY < 0f && available.y > 0f)) {
+            private fun accumulateBoundarySwipe(deltaY: Float) {
+                if (deltaY == 0f) return
+                if ((overscrollY > 0f && deltaY < 0f) || (overscrollY < 0f && deltaY > 0f)) {
                     overscrollY = 0f
                     gestureTriggered = false
                 }
-
-                overscrollY += available.y
-
+                overscrollY += deltaY
                 if (!gestureTriggered) {
                     if (overscrollY > triggerThresholdPx) {
                         gestureTriggered = true
@@ -311,14 +345,40 @@ private fun FavoritesHomeContent(
                         onOpenSearch()
                     }
                 }
+            }
+
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput) return Offset.Zero
+                if (abs(available.y) <= abs(available.x) || available.y == 0f) return Offset.Zero
+
+                // If already resting at the very top (swipe down) or very bottom (swipe up), track immediately
+                if (available.y > 0f && !listState.canScrollBackward) {
+                    accumulateBoundarySwipe(available.y)
+                } else if (available.y < 0f && !listState.canScrollForward) {
+                    accumulateBoundarySwipe(available.y)
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (source != NestedScrollSource.UserInput) return Offset.Zero
+                if (abs(available.y) <= abs(available.x) || available.y == 0f) return Offset.Zero
+                // Avoid double-counting when onPreScroll already captured the exact same boundary delta
+                if (consumed.y != 0f) {
+                    accumulateBoundarySwipe(available.y)
+                }
                 return Offset.Zero
             }
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
                 if (!gestureTriggered && abs(available.y) > abs(available.x)) {
-                    if (available.y > 900f) {
+                    if (available.y > 620f && !listState.canScrollBackward) {
                         onExpandNotifications()
-                    } else if (available.y < -900f) {
+                    } else if (available.y < -620f && !listState.canScrollForward) {
                         onOpenSearch()
                     }
                 }
@@ -333,146 +393,208 @@ private fun FavoritesHomeContent(
         state.notesSnapshot.notes.filter { it.pinnedToHome }
     }
 
-    LazyColumn(
-        state = listState,
-        modifier = Modifier
-            .fillMaxSize()
-            .nestedScroll(homeSwipeConnection),
-        contentPadding = PaddingValues(top = prefs.homeTopOffsetDp.dp, bottom = 36.dp),
-        verticalArrangement = Arrangement.spacedBy(prefs.appRowSpacingDp.dp)
-    ) {
-        item(key = "at_a_glance_header") {
-            AtAGlanceHeader(
-                nowMillis = state.nowMillis,
-                use24HourClock = prefs.use24HourClock,
-                clockStyle = prefs.clockStyle,
-                clockScale = prefs.clockScale,
-                clockCentered = prefs.clockCentered,
-                showWeather = prefs.showWeather,
-                showCalendar = prefs.showCalendar,
-                temperatureUnit = prefs.temperatureUnit,
-                weather = state.weather,
-                weatherNeedsPermission = state.weatherNeedsPermission,
-                weatherNeedsManualCity = state.weatherNeedsManualCity,
-                nextEvent = state.nextEvent,
-                calendarNeedsPermission = state.calendarNeedsPermission,
-                showDefaultHomeBanner = !state.isDefaultHome && !prefs.dismissedHomeBanner,
-                onClockClick = onClockClick,
-                onClockLongClick = onClockLongClick,
-                onDateClick = onDateClick,
-                onWeatherClick = onWeatherClick,
-                onEventClick = onEventClick,
-                onRequestCalendarPermission = onRequestCalendarPermission,
-                onSetDefaultHomeClick = onSetDefaultHome,
-                onDismissHomeBanner = onDismissHomeBanner
-            )
-            Spacer(modifier = Modifier.height(18.dp))
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val viewportHeightDp = maxHeight.value
+        val rowCount = pinnedNotes.size + if (state.favoriteApps.isEmpty() && pinnedNotes.isEmpty()) {
+            2
+        } else {
+            state.favoriteApps.size
         }
+        val rowsHeightDp = if (rowCount > 0) {
+            rowCount * measuredRowDp + (rowCount - 1) * prefs.appRowSpacingDp
+        } else {
+            0f
+        }
+        val mediaContributionDp = if (state.activeMedia != null) measuredMediaDp + prefs.appRowSpacingDp else 0f
+        val contentHeightDp = measuredHeaderDp + mediaContributionDp + rowsHeightDp + navBarBottomDp.value + 20f
 
-        // Spinning Vinyl Media Player — appears above Favorites whenever media is active
-        item(key = "vinyl_media_player") {
-            AnimatedVisibility(
-                visible = state.activeMedia != null,
-                enter = fadeIn(tween(220)) + expandVertically(tween(240)),
-                exit = fadeOut(tween(180)) + shrinkVertically(tween(200))
+        val targetTopDp = HomeLayoutMath.computeAdaptiveTopOffsetDp(
+            preferredTopOffsetDp = prefs.homeTopOffsetDp,
+            viewportHeightDp = viewportHeightDp,
+            contentHeightDp = contentHeightDp,
+            minTopOffsetDp = 8f
+        )
+        val effectiveTopPaddingDp by animateDpAsState(
+            targetValue = targetTopDp.dp,
+            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+            label = "smart_home_top_padding"
+        )
+
+        // Disable Android 12+ stretch overscroll so top/bottom overscroll always reaches homeSwipeConnection
+        CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .nestedScroll(homeSwipeConnection),
+                contentPadding = PaddingValues(
+                    top = effectiveTopPaddingDp,
+                    bottom = 20.dp + navBarBottomDp
+                ),
+                verticalArrangement = Arrangement.spacedBy(prefs.appRowSpacingDp.dp)
             ) {
-                val mediaToShow = state.activeMedia ?: lastMedia
-                if (mediaToShow != null) {
-                    Column {
-                        VinylMediaPlayerCard(
-                            media = mediaToShow,
-                            onOpenMediaApp = onOpenMediaApp,
-                            onPrevious = onMediaPrevious,
-                            onPlayPause = onMediaPlayPause,
-                            onNext = onMediaNext
+                item(key = "at_a_glance_header") {
+                    Column(
+                        modifier = Modifier.onSizeChanged { size ->
+                            if (size.height > 0) {
+                                measuredHeaderDp = with(density) { size.height.toDp().value }
+                            }
+                        }
+                    ) {
+                        AtAGlanceHeader(
+                            nowMillis = state.nowMillis,
+                            use24HourClock = prefs.use24HourClock,
+                            clockStyle = prefs.clockStyle,
+                            clockScale = prefs.clockScale,
+                            clockCentered = prefs.clockCentered,
+                            showWeather = prefs.showWeather,
+                            showCalendar = prefs.showCalendar,
+                            temperatureUnit = prefs.temperatureUnit,
+                            weather = state.weather,
+                            weatherNeedsPermission = state.weatherNeedsPermission,
+                            weatherNeedsManualCity = state.weatherNeedsManualCity,
+                            nextEvent = state.nextEvent,
+                            calendarNeedsPermission = state.calendarNeedsPermission,
+                            showDefaultHomeBanner = !state.isDefaultHome && !prefs.dismissedHomeBanner,
+                            onClockClick = onClockClick,
+                            onClockLongClick = onClockLongClick,
+                            onDateClick = onDateClick,
+                            onWeatherClick = onWeatherClick,
+                            onEventClick = onEventClick,
+                            onRequestCalendarPermission = onRequestCalendarPermission,
+                            onSetDefaultHomeClick = onSetDefaultHome,
+                            onDismissHomeBanner = onDismissHomeBanner
                         )
-                        Spacer(modifier = Modifier.height(14.dp))
+                        Spacer(modifier = Modifier.height(18.dp))
                     }
                 }
-            }
-        }
 
-        // Individually pinned notes on Home screen
-        items(items = pinnedNotes, key = { "pinned_note_${it.id}" }) { note ->
-            val label = note.title.ifBlank { note.content.lineSequence().firstOrNull().orEmpty() }
-            PinnedHomeShortcutRow(
-                icon = Icons.Rounded.Description,
-                label = label,
-                badge = null,
-                iconSize = prefs.iconSizeDp.dp,
-                circularIcons = prefs.circularIcons,
-                showIcon = prefs.showAppIcons,
-                onClick = { onOpenNotesPage(note.id) },
-                modifier = Modifier.animateItem(
-                    placementSpec = spring(stiffness = Spring.StiffnessMediumLow)
-                )
-            )
-        }
+                // Spinning Vinyl Media Player — swipe left/right to dismiss like a notification
+                item(key = "vinyl_media_player") {
+                    AnimatedVisibility(
+                        visible = state.activeMedia != null,
+                        enter = fadeIn(tween(220)) + expandVertically(tween(240)),
+                        exit = fadeOut(tween(180)) + shrinkVertically(tween(200))
+                    ) {
+                        val mediaToShow = state.activeMedia ?: lastMedia
+                        if (mediaToShow != null) {
+                            Column(
+                                modifier = Modifier.onSizeChanged { size ->
+                                    if (size.height > 0) {
+                                        measuredMediaDp = with(density) { size.height.toDp().value }
+                                    }
+                                }
+                            ) {
+                                VinylMediaPlayerCard(
+                                    media = mediaToShow,
+                                    onOpenMediaApp = onOpenMediaApp,
+                                    onPrevious = onMediaPrevious,
+                                    onPlayPause = onMediaPlayPause,
+                                    onNext = onMediaNext,
+                                    onDismiss = onDismissMedia,
+                                    onSwipingChanged = onSwipingMediaChanged
+                                )
+                                Spacer(modifier = Modifier.height(14.dp))
+                            }
+                        }
+                    }
+                }
 
-        if (state.favoriteApps.isEmpty() && pinnedNotes.isEmpty()) {
-            item(key = "empty_favorites_cta") {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(MnmlColors.FrostedCard)
-                        .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(18.dp))
-                        .clickable(onClick = onOpenFavoritesPicker)
-                        .padding(horizontal = 16.dp, vertical = 16.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
+                // Individually pinned notes on Home screen
+                items(items = pinnedNotes, key = { "pinned_note_${it.id}" }) { note ->
+                    val label = note.title.ifBlank { note.content.lineSequence().firstOrNull().orEmpty() }
+                    PinnedHomeShortcutRow(
+                        icon = Icons.Rounded.Description,
+                        label = label,
+                        badge = null,
+                        iconSize = prefs.iconSizeDp.dp,
+                        circularIcons = prefs.circularIcons,
+                        showIcon = prefs.showAppIcons,
+                        onClick = { onOpenNotesPage(note.id) },
+                        modifier = Modifier.animateItem(
+                            placementSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                        )
+                    )
+                }
+
+                if (state.favoriteApps.isEmpty() && pinnedNotes.isEmpty()) {
+                    item(key = "empty_favorites_cta") {
+                        Column(
                             modifier = Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0x2BFFFFFF)),
-                            contentAlignment = Alignment.Center
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(MnmlColors.FrostedCard)
+                                .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(18.dp))
+                                .clickable(onClick = onOpenFavoritesPicker)
+                                .padding(horizontal = 16.dp, vertical = 16.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = null,
-                                tint = MnmlColors.PureWhite,
-                                modifier = Modifier.size(20.dp)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0x2BFFFFFF)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Add,
+                                        contentDescription = null,
+                                        tint = MnmlColors.PureWhite,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(
+                                    text = strings.addFavorites,
+                                    color = MnmlColors.PureWhite,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = strings.addFavoritesSubtitle,
+                                color = MnmlColors.MutedWhite,
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp
                             )
                         }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            text = strings.addFavorites,
-                            color = MnmlColors.PureWhite,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium
+                    }
+                } else {
+                    itemsIndexed(
+                        items = state.favoriteApps,
+                        key = { _, app -> app.key }
+                    ) { idx, app ->
+                        AppRowItem(
+                            app = app,
+                            iconCacheKey = prefs.iconCacheKey,
+                            circularIcons = prefs.circularIcons,
+                            cachedIcon = getCachedIcon(app.key),
+                            loadIcon = loadIcon,
+                            iconSize = prefs.iconSizeDp.dp,
+                            showIcon = prefs.showAppIcons,
+                            onClick = { onAppClick(app) },
+                            onLongClick = { onAppLongClick(app) },
+                            modifier = Modifier
+                                .then(
+                                    if (idx == 0) {
+                                        Modifier.onSizeChanged { size ->
+                                            if (size.height > 0) {
+                                                measuredRowDp = with(density) { size.height.toDp().value }
+                                            }
+                                        }
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .animateItem(
+                                    fadeInSpec = tween(220),
+                                    placementSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                    fadeOutSpec = tween(180)
+                                )
                         )
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = strings.addFavoritesSubtitle,
-                        color = MnmlColors.MutedWhite,
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp
-                    )
                 }
-            }
-        } else {
-            items(
-                items = state.favoriteApps,
-                key = { it.key }
-            ) { app ->
-                AppRowItem(
-                    app = app,
-                    iconCacheKey = prefs.iconCacheKey,
-                    circularIcons = prefs.circularIcons,
-                    cachedIcon = getCachedIcon(app.key),
-                    loadIcon = loadIcon,
-                    iconSize = prefs.iconSizeDp.dp,
-                    showIcon = prefs.showAppIcons,
-                    onClick = { onAppClick(app) },
-                    onLongClick = { onAppLongClick(app) },
-                    modifier = Modifier.animateItem(
-                        fadeInSpec = tween(220),
-                        placementSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                        fadeOutSpec = tween(180)
-                    )
-                )
             }
         }
     }
@@ -563,6 +685,7 @@ private sealed interface AlphabetListItem {
 private fun AlphabetAppsContent(
     sections: List<AlphabetSection>,
     activeLetter: Char?,
+    navBarBottomDp: Dp,
     iconCacheKey: String,
     circularIcons: Boolean,
     iconSize: Dp,
@@ -602,7 +725,7 @@ private fun AlphabetAppsContent(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 56.dp, bottom = 72.dp),
+        contentPadding = PaddingValues(top = 56.dp, bottom = 72.dp + navBarBottomDp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         items(

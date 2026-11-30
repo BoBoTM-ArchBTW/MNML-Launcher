@@ -103,6 +103,7 @@ import com.mnml.launcher.data.update.ReleaseNotesFormatter
 import com.mnml.launcher.data.update.UpdateStatus
 import com.mnml.launcher.data.wallpaper.BundledWallpaper
 import com.mnml.launcher.data.wallpaper.WallpaperCatalog
+import com.mnml.launcher.data.wallpaper.WallpaperTarget
 import com.mnml.launcher.data.weather.CitySearchResult
 import com.mnml.launcher.ui.LauncherUiState
 import com.mnml.launcher.ui.home.AppRowItem
@@ -136,6 +137,7 @@ fun SettingsScreen(
     onOpenFavoritesPicker: () -> Unit,
     onOpenSearchTargetsPicker: () -> Unit,
     onSelectWallpaper: (String?) -> Unit,
+    onApplyWallpaper: (wallpaperId: String, target: WallpaperTarget, onComplete: (Boolean) -> Unit) -> Unit,
     onUnhideApp: (AppInfo) -> Unit,
     onSelectAutoWeather: () -> Unit,
     onRequestLocationPermission: () -> Unit,
@@ -256,7 +258,8 @@ fun SettingsScreen(
 
                 SettingsPage.WALLPAPERS -> WallpapersPage(
                     selectedWallpaperId = prefs.selectedWallpaperId,
-                    onSelectWallpaper = onSelectWallpaper
+                    onSelectSystemWallpaper = { onSelectWallpaper(null) },
+                    onApplyWallpaper = onApplyWallpaper
                 )
 
                 SettingsPage.ICONS_AND_THEME -> IconsAndThemePage(
@@ -575,11 +578,14 @@ private fun HomeAndGesturesPage(
 @Composable
 private fun WallpapersPage(
     selectedWallpaperId: String?,
-    onSelectWallpaper: (String?) -> Unit
+    onSelectSystemWallpaper: () -> Unit,
+    onApplyWallpaper: (wallpaperId: String, target: WallpaperTarget, onComplete: (Boolean) -> Unit) -> Unit
 ) {
     val strings = LocalStrings.current
     val context = LocalContext.current
     val rows = remember { WallpaperCatalog.ALL.chunked(3) }
+    var pendingWallpaper by remember { mutableStateOf<BundledWallpaper?>(null) }
+    var isApplying by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -593,7 +599,7 @@ private fun WallpapersPage(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onSelectWallpaper(null) }
+                        .clickable { onSelectSystemWallpaper() }
                         .padding(horizontal = 16.dp, vertical = 15.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -636,7 +642,7 @@ private fun WallpapersPage(
                     WallpaperThumbTile(
                         wallpaper = wp,
                         selected = selectedWallpaperId == wp.id,
-                        onClick = { onSelectWallpaper(wp.id) },
+                        onClick = { pendingWallpaper = wp },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -647,6 +653,117 @@ private fun WallpapersPage(
         }
 
         item { Spacer(modifier = Modifier.height(20.dp)) }
+    }
+
+    val targetWp = pendingWallpaper
+    if (targetWp != null) {
+        val previewBmp by produceState(
+            initialValue = WallpaperCatalog.getCachedThumbnail(targetWp.id),
+            key1 = targetWp.id
+        ) {
+            if (value == null) {
+                value = WallpaperCatalog.loadThumbnail(context, targetWp)
+            }
+        }
+
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { if (!isApplying) pendingWallpaper = null }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(MnmlColors.CardSurface)
+                    .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(24.dp))
+                    .padding(18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = "${strings.applyWallpaperTitle} · #${targetWp.displayNumber}",
+                    color = MnmlColors.PureWhite,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Box(
+                    modifier = Modifier
+                        .width(116.dp)
+                        .aspectRatio(9f / 16f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MnmlColors.ElevatedSurface)
+                        .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(16.dp))
+                ) {
+                    val bmp = previewBmp
+                    if (bmp != null) {
+                        Image(
+                            bitmap = bmp,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                if (isApplying) {
+                    CircularProgressIndicator(
+                        strokeWidth = 2.dp,
+                        color = MnmlColors.PureWhite,
+                        modifier = Modifier
+                            .padding(vertical = 18.dp)
+                            .size(24.dp)
+                    )
+                } else {
+                    fun triggerApply(target: WallpaperTarget) {
+                        isApplying = true
+                        onApplyWallpaper(targetWp.id, target) { success ->
+                            isApplying = false
+                            pendingWallpaper = null
+                            if (success) {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    strings.wallpaperApplied,
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                    }
+
+                    SegmentedChip(
+                        label = strings.applyHomeAndLock,
+                        selected = true,
+                        onClick = { triggerApply(WallpaperTarget.HOME_AND_LOCK) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    SegmentedChip(
+                        label = strings.applyHomeOnly,
+                        selected = false,
+                        onClick = { triggerApply(WallpaperTarget.HOME_ONLY) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    SegmentedChip(
+                        label = strings.applyLockScreen,
+                        selected = false,
+                        onClick = { triggerApply(WallpaperTarget.LOCK_SCREEN) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = strings.dismiss,
+                        color = MnmlColors.MutedWhite,
+                        fontSize = 13.sp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { pendingWallpaper = null }
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                }
+            }
+        }
     }
 }
 

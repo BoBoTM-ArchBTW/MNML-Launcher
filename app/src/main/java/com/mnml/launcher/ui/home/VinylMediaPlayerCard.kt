@@ -2,12 +2,16 @@ package com.mnml.launcher.ui.home
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,24 +36,32 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mnml.launcher.data.media.ActiveMediaState
 import com.mnml.launcher.ui.theme.MnmlColors
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 /**
  * Minimalist B&W Media Player card shown above Favorites whenever media is active on the device.
  * Features a spinning vinyl-record album disc (pausing cleanly in place when paused),
- * Track Title, Artist, and Previous / Play-Pause / Next controls.
+ * centered Track Title, Artist, Prev / Play-Pause / Next controls, and notification-style
+ * sideways swipe-to-dismiss.
  */
 @Composable
 fun VinylMediaPlayerCard(
@@ -58,9 +70,23 @@ fun VinylMediaPlayerCard(
     onPrevious: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
+    onDismiss: () -> Unit,
+    onSwipingChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val rotation = remember { Animatable(0f) }
+    val swipeOffsetX = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+
+    val dismissThresholdPx = with(density) { 104.dp.toPx() }
+    val flingOffPx = with(density) { 380.dp.toPx() }
+    val fadeDistancePx = with(density) { 210.dp.toPx() }
+
+    LaunchedEffect(media.packageName, media.title) {
+        swipeOffsetX.snapTo(0f)
+    }
 
     LaunchedEffect(media.isPlaying) {
         if (media.isPlaying) {
@@ -80,9 +106,84 @@ fun VinylMediaPlayerCard(
         }
     }
 
+    val swipeAlpha = (1f - (abs(swipeOffsetX.value) / fadeDistancePx) * 0.80f).coerceIn(0.15f, 1f)
+
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                translationX = swipeOffsetX.value
+                alpha = swipeAlpha
+            }
+            .pointerInput(media.packageName, media.title, dismissThresholdPx) {
+                val touchSlop = viewConfiguration.touchSlop
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val startX = down.position.x
+                    val startY = down.position.y
+                    var swiping = false
+                    var totalDx = 0f
+
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                if (swiping) {
+                                    change.consume()
+                                    if (abs(totalDx) >= dismissThresholdPx) {
+                                        val dir = if (totalDx >= 0f) 1f else -1f
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        scope.launch {
+                                            swipeOffsetX.animateTo(
+                                                targetValue = dir * flingOffPx,
+                                                animationSpec = tween(150)
+                                            )
+                                            onDismiss()
+                                        }
+                                    } else {
+                                        scope.launch {
+                                            swipeOffsetX.animateTo(
+                                                targetValue = 0f,
+                                                animationSpec = spring(
+                                                    dampingRatio = 0.72f,
+                                                    stiffness = Spring.StiffnessMedium
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
+                                break
+                            }
+
+                            val dx = change.position.x - startX
+                            val dy = change.position.y - startY
+
+                            if (!swiping) {
+                                if (abs(dy) > touchSlop && abs(dy) > abs(dx) * 1.1f) {
+                                    // Vertical scroll/swipe -> let Home LazyColumn / swipe gestures handle it
+                                    break
+                                }
+                                if (abs(dx) > touchSlop && abs(dx) > abs(dy) * 1.15f) {
+                                    swiping = true
+                                    onSwipingChanged(true)
+                                    totalDx = dx
+                                    change.consume()
+                                    scope.launch { swipeOffsetX.snapTo(totalDx) }
+                                }
+                            } else {
+                                change.consume()
+                                totalDx = dx
+                                scope.launch { swipeOffsetX.snapTo(totalDx) }
+                            }
+                        }
+                    } finally {
+                        if (swiping) {
+                            onSwipingChanged(false)
+                        }
+                    }
+                }
+            }
             .clip(RoundedCornerShape(22.dp))
             .background(MnmlColors.FrostedCardStrong)
             .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(22.dp))

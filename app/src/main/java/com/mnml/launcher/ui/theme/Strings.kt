@@ -127,6 +127,11 @@ data class LauncherStrings(
     val mediaPlayerLabel: String,
     val mediaPlayerEnabled: String,
     val mediaPlayerEnableHint: String,
+    val applyWallpaperTitle: String,
+    val applyHomeOnly: String,
+    val applyLockScreen: String,
+    val applyHomeAndLock: String,
+    val wallpaperApplied: String,
     val isCzech: Boolean
 )
 
@@ -250,6 +255,11 @@ val EnglishStrings = LauncherStrings(
     mediaPlayerLabel = "Home screen media player",
     mediaPlayerEnabled = "Active (Notification access granted)",
     mediaPlayerEnableHint = "Tap to allow MNML in Notification access",
+    applyWallpaperTitle = "Apply wallpaper",
+    applyHomeOnly = "Home screen",
+    applyLockScreen = "Lock screen",
+    applyHomeAndLock = "Home & Lock screen",
+    wallpaperApplied = "Wallpaper applied",
     isCzech = false
 )
 
@@ -373,6 +383,11 @@ val CzechStrings = LauncherStrings(
     mediaPlayerLabel = "Přehrávač médií na ploše",
     mediaPlayerEnabled = "Aktivní (Přístup k oznámením povolen)",
     mediaPlayerEnableHint = "Klepni pro povolení MNML v Přístupu k oznámením",
+    applyWallpaperTitle = "Nastavit tapetu",
+    applyHomeOnly = "Domovská obrazovka",
+    applyLockScreen = "Zamykací obrazovka",
+    applyHomeAndLock = "Domovská i zamykací obrazovka",
+    wallpaperApplied = "Tapeta nastavena",
     isCzech = true
 )
 

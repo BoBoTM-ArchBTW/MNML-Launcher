@@ -226,6 +226,7 @@ private fun MnmlLauncherRoot(
     val focusManager = LocalFocusManager.current
     var isScrubbingRail by remember { mutableStateOf(false) }
     var isDraggingWidget by remember { mutableStateOf(false) }
+    var isSwipingMediaCard by remember { mutableStateOf(false) }
 
     val selectedWallpaperId = state.preferences.selectedWallpaperId
     val customWallpaperBitmap by produceState(
@@ -319,6 +320,7 @@ private fun MnmlLauncherRoot(
                 state = pagerState,
                 userScrollEnabled = !isScrubbingRail &&
                     !isDraggingWidget &&
+                    !isSwipingMediaCard &&
                     !hasFullscreenOverlay &&
                     !state.isClockEditorOpen,
                 modifier = Modifier
@@ -381,6 +383,8 @@ private fun MnmlLauncherRoot(
                         onMediaPrevious = viewModel::mediaPrevious,
                         onMediaPlayPause = viewModel::mediaPlayPause,
                         onMediaNext = viewModel::mediaNext,
+                        onDismissMedia = viewModel::dismissMedia,
+                        onSwipingMediaChanged = { swiping -> isSwipingMediaCard = swiping },
                         onSetDefaultHome = viewModel::openDefaultHomeSettings,
                         onDismissHomeBanner = viewModel::dismissHomeBanner,
                         onScrubbingChanged = { scrubbing -> isScrubbingRail = scrubbing }
@@ -461,6 +465,7 @@ private fun MnmlLauncherRoot(
                     onOpenFavoritesPicker = viewModel::openFavoritesPicker,
                     onOpenSearchTargetsPicker = viewModel::openSearchTargetsPicker,
                     onSelectWallpaper = viewModel::setSelectedWallpaperId,
+                    onApplyWallpaper = viewModel::applyWallpaper,
                     onUnhideApp = { app -> viewModel.setAppHidden(app, false) },
                     onSelectAutoWeather = viewModel::setWeatherModeAuto,
                     onRequestLocationPermission = {

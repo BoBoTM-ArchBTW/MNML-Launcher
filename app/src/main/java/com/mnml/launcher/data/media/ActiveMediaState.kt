@@ -43,6 +43,12 @@ object MnmlMediaController {
     @Volatile
     private var sessionsListener: MediaSessionManager.OnActiveSessionsChangedListener? = null
 
+    @Volatile
+    private var dismissedSignature: String? = null
+
+    @Volatile
+    private var dismissedAtMillis: Long = 0L
+
     private val controllerCallback = object : MediaController.Callback() {
         override fun onPlaybackStateChanged(state: PlaybackState?) {
             updateStateFromController(currentController)
@@ -129,10 +135,12 @@ object MnmlMediaController {
     }
 
     fun skipToPrevious() {
+        dismissedSignature = null
         runCatching { currentController?.transportControls?.skipToPrevious() }
     }
 
     fun togglePlayPause() {
+        dismissedSignature = null
         val ctrl = currentController ?: return
         val playing = isControllerPlaying(ctrl)
         runCatching {
@@ -141,7 +149,26 @@ object MnmlMediaController {
     }
 
     fun skipToNext() {
+        dismissedSignature = null
         runCatching { currentController?.transportControls?.skipToNext() }
+    }
+
+    /**
+     * Dismisses the media card like swiping away an Android media notification:
+     * pauses playback if currently playing and hides this track until a new track starts or playback resumes.
+     */
+    fun dismissCurrentMedia() {
+        val current = _activeMedia.value
+        if (current != null) {
+            dismissedSignature = "${current.packageName}|${current.title}|${current.artist}"
+            dismissedAtMillis = System.currentTimeMillis()
+        }
+        currentController?.let { ctrl ->
+            if (isControllerPlaying(ctrl)) {
+                runCatching { ctrl.transportControls.pause() }
+            }
+        }
+        _activeMedia.value = null
     }
 
     fun openActiveMediaApp(context: Context) {
@@ -204,6 +231,22 @@ object MnmlMediaController {
             ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
             ?: ""
 
+        val cleanTitle = title.trim()
+        val cleanArtist = artist.trim()
+        val isPlaying = isControllerPlaying(controller)
+        val signature = "${controller.packageName}|$cleanTitle|$cleanArtist"
+
+        val dismissed = dismissedSignature
+        if (dismissed != null) {
+            val elapsedSinceDismiss = System.currentTimeMillis() - dismissedAtMillis
+            if (signature != dismissed || (isPlaying && elapsedSinceDismiss > 900L)) {
+                dismissedSignature = null
+            } else {
+                _activeMedia.value = null
+                return
+            }
+        }
+
         val rawArt: Bitmap? = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
             ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
@@ -219,10 +262,10 @@ object MnmlMediaController {
         }
 
         _activeMedia.value = ActiveMediaState(
-            title = title.trim(),
-            artist = artist.trim(),
+            title = cleanTitle,
+            artist = cleanArtist,
             albumArt = scaledArt,
-            isPlaying = isControllerPlaying(controller),
+            isPlaying = isPlaying,
             packageName = controller.packageName
         )
     }

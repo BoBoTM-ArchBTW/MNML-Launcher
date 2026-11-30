@@ -701,6 +701,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         MnmlMediaController.skipToNext()
     }
 
+    fun dismissMedia() {
+        MnmlMediaController.dismissCurrentMedia()
+    }
+
     fun openNotificationListenerSettings() {
         MnmlMediaController.openNotificationListenerSettings(getApplication())
     }
@@ -928,6 +932,39 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun setSelectedWallpaperId(wallpaperId: String?) {
         viewModelScope.launch { prefsRepo.setSelectedWallpaperId(wallpaperId) }
+    }
+
+    fun applyWallpaper(
+        wallpaperId: String,
+        target: com.mnml.launcher.data.wallpaper.WallpaperTarget,
+        onComplete: (Boolean) -> Unit
+    ) {
+        viewModelScope.launch {
+            val ok = when (target) {
+                com.mnml.launcher.data.wallpaper.WallpaperTarget.HOME_ONLY -> {
+                    prefsRepo.setSelectedWallpaperId(wallpaperId)
+                    true
+                }
+
+                com.mnml.launcher.data.wallpaper.WallpaperTarget.LOCK_SCREEN -> {
+                    com.mnml.launcher.data.wallpaper.WallpaperCatalog.applySystemWallpaper(
+                        context = getApplication(),
+                        wallpaperId = wallpaperId,
+                        target = target
+                    )
+                }
+
+                com.mnml.launcher.data.wallpaper.WallpaperTarget.HOME_AND_LOCK -> {
+                    prefsRepo.setSelectedWallpaperId(wallpaperId)
+                    com.mnml.launcher.data.wallpaper.WallpaperCatalog.applySystemWallpaper(
+                        context = getApplication(),
+                        wallpaperId = wallpaperId,
+                        target = target
+                    )
+                }
+            }
+            onComplete(ok)
+        }
     }
 
     override fun onCleared() {

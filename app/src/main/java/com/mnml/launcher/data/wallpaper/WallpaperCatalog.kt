@@ -1,6 +1,8 @@
 package com.mnml.launcher.data.wallpaper
 
+import android.app.WallpaperManager
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
@@ -8,6 +10,12 @@ import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
+
+enum class WallpaperTarget {
+    HOME_ONLY,
+    LOCK_SCREEN,
+    HOME_AND_LOCK
+}
 
 @Immutable
 data class BundledWallpaper(
@@ -20,7 +28,7 @@ data class BundledWallpaper(
 
 /**
  * Curated collection of 20 bundled high-res WebP wallpapers (`assets/wallpapers/wp_01..20.webp`)
- * with fast subsampled thumbnail caching and full-resolution background decoding.
+ * with fast subsampled thumbnail caching, full-resolution decoding, and Lock/Home WallpaperManager support.
  */
 object WallpaperCatalog {
 
@@ -49,7 +57,7 @@ object WallpaperCatalog {
         thumbCache[wallpaper.id]?.let { return it }
         return withContext(Dispatchers.IO) {
             thumbCache[wallpaper.id]?.let { return@withContext it }
-            decodeAssetScaled(context, wallpaper.assetPath, reqWidth = 320, reqHeight = 560)?.also {
+            decodeAssetBitmap(context, wallpaper.assetPath, reqWidth = 320, reqHeight = 560)?.asImageBitmap()?.also {
                 thumbCache[wallpaper.id] = it
             }
         }
@@ -64,10 +72,39 @@ object WallpaperCatalog {
         val wp = findById(id) ?: return null
         if (cachedFullId == wp.id && cachedFullBitmap != null) return cachedFullBitmap
         return withContext(Dispatchers.IO) {
-            decodeAssetScaled(context, wp.assetPath, reqWidth = reqWidth, reqHeight = reqHeight)?.also {
+            decodeAssetBitmap(context, wp.assetPath, reqWidth = reqWidth, reqHeight = reqHeight)?.asImageBitmap()?.also {
                 cachedFullId = wp.id
                 cachedFullBitmap = it
             }
+        }
+    }
+
+    /**
+     * Applies a bundled wallpaper to Android's Lock Screen and/or System Home Screen via [WallpaperManager].
+     */
+    suspend fun applySystemWallpaper(
+        context: Context,
+        wallpaperId: String,
+        target: WallpaperTarget
+    ): Boolean {
+        val wp = findById(wallpaperId) ?: return false
+        val flags = when (target) {
+            WallpaperTarget.HOME_ONLY -> WallpaperManager.FLAG_SYSTEM
+            WallpaperTarget.LOCK_SCREEN -> WallpaperManager.FLAG_LOCK
+            WallpaperTarget.HOME_AND_LOCK -> WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
+        }
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val bitmap = decodeAssetBitmap(context, wp.assetPath, reqWidth = 1440, reqHeight = 3120)
+                    ?: return@runCatching false
+                try {
+                    val wm = WallpaperManager.getInstance(context.applicationContext)
+                    wm.setBitmap(bitmap, null, true, flags)
+                    true
+                } finally {
+                    bitmap.recycle()
+                }
+            }.getOrDefault(false)
         }
     }
 
@@ -88,12 +125,12 @@ object WallpaperCatalog {
         return inSampleSize.coerceAtLeast(1)
     }
 
-    private fun decodeAssetScaled(
+    private fun decodeAssetBitmap(
         context: Context,
         assetPath: String,
         reqWidth: Int,
         reqHeight: Int
-    ): ImageBitmap? {
+    ): Bitmap? {
         return runCatching {
             val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             context.assets.open(assetPath).use { stream ->
@@ -108,7 +145,7 @@ object WallpaperCatalog {
                 )
             }
             context.assets.open(assetPath).use { stream ->
-                BitmapFactory.decodeStream(stream, null, decodeOpts)?.asImageBitmap()
+                BitmapFactory.decodeStream(stream, null, decodeOpts)
             }
         }.getOrNull()
     }
