@@ -5,9 +5,11 @@ import com.mnml.launcher.data.apps.AlphabetSection
 import com.mnml.launcher.data.apps.AppInfo
 import com.mnml.launcher.data.battery.DeviceBattery
 import com.mnml.launcher.data.calendar.CalendarEvent
+import com.mnml.launcher.BuildConfig
 import com.mnml.launcher.data.calendar.CalendarSource
 import com.mnml.launcher.data.icons.InstalledIconPack
 import com.mnml.launcher.data.prefs.LauncherPreferences
+import com.mnml.launcher.data.update.UpdateStatus
 import com.mnml.launcher.data.weather.CitySearchResult
 import com.mnml.launcher.data.weather.WeatherSnapshot
 
@@ -43,6 +45,8 @@ data class LauncherUiState(
     val availableCalendars: List<CalendarSource> = emptyList(),
     val batteryDevices: List<DeviceBattery> = emptyList(),
     val isBatteryCloudSynced: Boolean = false,
+    val currentVersionName: String = BuildConfig.VERSION_NAME,
+    val updateStatus: UpdateStatus = UpdateStatus.Idle,
     val isDefaultHome: Boolean = true,
     val nowMillis: Long = System.currentTimeMillis(),
     val preferences: LauncherPreferences = LauncherPreferences()

@@ -18,7 +18,12 @@ import com.mnml.launcher.data.prefs.AppLanguage
 import com.mnml.launcher.data.prefs.LauncherPreferences
 import com.mnml.launcher.data.prefs.PreferencesRepository
 import com.mnml.launcher.data.prefs.TemperatureUnit
+import com.mnml.launcher.BuildConfig
 import com.mnml.launcher.data.system.SystemActions
+import com.mnml.launcher.data.update.GitHubUpdateRepository
+import com.mnml.launcher.data.update.ReleaseInfo
+import com.mnml.launcher.data.update.UpdateStatus
+import com.mnml.launcher.data.update.VersionComparator
 import com.mnml.launcher.data.weather.CitySearchResult
 import com.mnml.launcher.data.weather.WeatherFetchResult
 import com.mnml.launcher.data.weather.WeatherRepository
@@ -39,6 +44,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val weatherRepo = WeatherRepository(application, prefsRepo)
     private val calendarRepo = CalendarRepository(application)
     private val batteryRepo = LocalBatteryRepository(application)
+    private val updateRepo = GitHubUpdateRepository(application)
 
     private val _uiState = MutableStateFlow(
         LauncherUiState(
@@ -50,6 +56,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     private var citySearchJob: Job? = null
     private var weatherJob: Job? = null
+    private var updateJob: Job? = null
 
     init {
         observeAppsAndPreferences()
@@ -293,6 +300,104 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         refreshCalendar(_uiState.value.preferences.selectedCalendarIds)
         appRepo.refreshIconPacks()
         _uiState.update { it.copy(isSettingsOpen = true, isSearchOpen = false) }
+        val status = _uiState.value.updateStatus
+        if (status is UpdateStatus.Idle || status is UpdateStatus.Error) {
+            checkForUpdates()
+        }
+    }
+
+    fun checkForUpdates() {
+        val current = _uiState.value.updateStatus
+        if (current is UpdateStatus.Downloading) return
+        updateJob?.cancel()
+        updateJob = viewModelScope.launch {
+            _uiState.update { it.copy(updateStatus = UpdateStatus.Checking) }
+            runCatching {
+                updateRepo.fetchLatestRelease()
+            }.onSuccess { latest ->
+                if (latest != null && VersionComparator.isNewer(latest.versionName, BuildConfig.VERSION_NAME)) {
+                    _uiState.update { it.copy(updateStatus = UpdateStatus.Available(latest)) }
+                } else {
+                    _uiState.update { it.copy(updateStatus = UpdateStatus.UpToDate) }
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(updateStatus = UpdateStatus.Error(err.message ?: "Update check failed"))
+                }
+            }
+        }
+    }
+
+    fun downloadAndInstallUpdate() {
+        val release: ReleaseInfo = when (val status = _uiState.value.updateStatus) {
+            is UpdateStatus.Available -> status.release
+            is UpdateStatus.ReadyToInstall -> {
+                installDownloadedUpdate()
+                return
+            }
+            else -> return
+        }
+
+        updateJob?.cancel()
+        updateJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    updateStatus = UpdateStatus.Downloading(
+                        release = release,
+                        downloadedBytes = 0L,
+                        totalBytes = release.apkSizeBytes
+                    )
+                )
+            }
+            runCatching {
+                updateRepo.downloadApk(release) { downloaded, total ->
+                    _uiState.update {
+                        it.copy(
+                            updateStatus = UpdateStatus.Downloading(
+                                release = release,
+                                downloadedBytes = downloaded,
+                                totalBytes = total
+                            )
+                        )
+                    }
+                }
+            }.onSuccess { apkFile ->
+                val canInstall = updateRepo.canRequestPackageInstalls()
+                _uiState.update {
+                    it.copy(
+                        updateStatus = UpdateStatus.ReadyToInstall(
+                            release = release,
+                            apkFilePath = apkFile.absolutePath,
+                            needsInstallPermission = !canInstall
+                        )
+                    )
+                }
+                if (canInstall) {
+                    updateRepo.launchApkInstaller(apkFile.absolutePath)
+                } else {
+                    updateRepo.openInstallUnknownAppsSettings()
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(updateStatus = UpdateStatus.Error(err.message ?: "Download failed"))
+                }
+            }
+        }
+    }
+
+    fun installDownloadedUpdate() {
+        val ready = _uiState.value.updateStatus as? UpdateStatus.ReadyToInstall ?: return
+        if (!updateRepo.canRequestPackageInstalls()) {
+            _uiState.update {
+                it.copy(updateStatus = ready.copy(needsInstallPermission = true))
+            }
+            updateRepo.openInstallUnknownAppsSettings()
+            return
+        }
+        _uiState.update {
+            it.copy(updateStatus = ready.copy(needsInstallPermission = false))
+        }
+        updateRepo.launchApkInstaller(ready.apkFilePath)
     }
 
     fun closeSettings() {

@@ -58,11 +58,14 @@ import com.mnml.launcher.data.prefs.AppLanguage
 import com.mnml.launcher.data.prefs.TemperatureUnit
 import com.mnml.launcher.data.prefs.WeatherMode
 import com.mnml.launcher.data.icons.IconStyle
+import com.mnml.launcher.data.update.UpdateStatus
 import com.mnml.launcher.data.weather.CitySearchResult
 import com.mnml.launcher.ui.LauncherUiState
 import com.mnml.launcher.ui.home.AppRowItem
 import com.mnml.launcher.ui.theme.LocalStrings
 import com.mnml.launcher.ui.theme.MnmlColors
+import androidx.compose.material3.LinearProgressIndicator
+import java.util.Locale
 
 @Composable
 fun SettingsScreen(
@@ -85,6 +88,9 @@ fun SettingsScreen(
     onClock24hChange: (Boolean) -> Unit,
     onScrimChange: (Float) -> Unit,
     onLanguageChange: (AppLanguage) -> Unit,
+    onCheckForUpdates: () -> Unit,
+    onDownloadUpdate: () -> Unit,
+    onInstallUpdate: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
@@ -570,6 +576,185 @@ fun SettingsScreen(
                                 label = "Čeština",
                                 selected = prefs.language == AppLanguage.CZECH,
                                 onClick = { onLanguageChange(AppLanguage.CZECH) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 7. Updates (GitHub Releases OTA)
+            item {
+                SettingsCard(title = strings.updatesSection) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = strings.currentVersionLabel,
+                            color = MnmlColors.SoftWhite,
+                            fontSize = 14.sp
+                        )
+                        Text(
+                            text = "v${state.currentVersionName}",
+                            color = MnmlColors.PureWhite,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    when (val status = state.updateStatus) {
+                        UpdateStatus.Idle -> {
+                            SegmentedChip(
+                                label = strings.checkForUpdates,
+                                selected = false,
+                                onClick = onCheckForUpdates,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+
+                        UpdateStatus.Checking -> {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.padding(vertical = 4.dp)
+                            ) {
+                                CircularProgressIndicator(
+                                    strokeWidth = 2.dp,
+                                    color = MnmlColors.PureWhite,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = strings.checkingUpdates,
+                                    color = MnmlColors.MutedWhite,
+                                    fontSize = 13.5.sp
+                                )
+                            }
+                        }
+
+                        UpdateStatus.UpToDate -> {
+                            Text(
+                                text = strings.upToDate,
+                                color = MnmlColors.BatteryGood,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            SegmentedChip(
+                                label = strings.checkForUpdates,
+                                selected = false,
+                                onClick = onCheckForUpdates,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+
+                        is UpdateStatus.Available -> {
+                            Text(
+                                text = "${strings.updateAvailable}: ${status.release.tagName}",
+                                color = MnmlColors.PureWhite,
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            if (status.release.releaseNotes.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = status.release.releaseNotes,
+                                    color = MnmlColors.SoftWhite,
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 17.5.sp,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color(0xFF23212A))
+                                        .padding(12.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(12.dp))
+                            SegmentedChip(
+                                label = strings.downloadAndUpdate,
+                                selected = true,
+                                onClick = onDownloadUpdate,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+
+                        is UpdateStatus.Downloading -> {
+                            val mbDown = status.downloadedBytes / (1024f * 1024f)
+                            val mbTotal = status.totalBytes / (1024f * 1024f)
+                            val sizeLabel = if (status.totalBytes > 0L) {
+                                String.format(Locale.US, "%.1f / %.1f MB", mbDown, mbTotal)
+                            } else {
+                                String.format(Locale.US, "%.1f MB", mbDown)
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${strings.downloadingUpdate} (${status.percent}%)",
+                                    color = MnmlColors.PureWhite,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = sizeLabel,
+                                    color = MnmlColors.MutedWhite,
+                                    fontSize = 12.5.sp
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            LinearProgressIndicator(
+                                progress = { status.progress },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(3.dp)),
+                                color = MnmlColors.PureWhite,
+                                trackColor = Color(0x33FFFFFF)
+                            )
+                        }
+
+                        is UpdateStatus.ReadyToInstall -> {
+                            Text(
+                                text = "${status.release.tagName} · ${status.release.apkFileName}",
+                                color = MnmlColors.BatteryGood,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            if (status.needsInstallPermission) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = strings.grantInstallPermission,
+                                    color = MnmlColors.MutedWhite,
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 17.sp
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(10.dp))
+                            SegmentedChip(
+                                label = strings.installUpdate,
+                                selected = true,
+                                onClick = onInstallUpdate,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+
+                        is UpdateStatus.Error -> {
+                            Text(
+                                text = status.message,
+                                color = MnmlColors.BatteryLow,
+                                fontSize = 13.sp
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            SegmentedChip(
+                                label = strings.checkForUpdates,
+                                selected = false,
+                                onClick = onCheckForUpdates,
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
                     }

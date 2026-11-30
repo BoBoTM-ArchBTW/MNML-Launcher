@@ -261,7 +261,10 @@ private fun MnmlLauncherRoot(
                     onCircularIconsChange = viewModel::setCircularIcons,
                     onClock24hChange = viewModel::setUse24HourClock,
                     onScrimChange = viewModel::setWallpaperScrimAlpha,
-                    onLanguageChange = viewModel::setLanguage
+                    onLanguageChange = viewModel::setLanguage,
+                    onCheckForUpdates = viewModel::checkForUpdates,
+                    onDownloadUpdate = viewModel::downloadAndInstallUpdate,
+                    onInstallUpdate = viewModel::installDownloadedUpdate
                 )
             }
 

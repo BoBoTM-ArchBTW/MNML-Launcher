@@ -60,6 +60,16 @@ data class LauncherStrings(
     val noCustomIconPacksHint: String,
     val autoMonochromeUnthemed: String,
     val circularIconsLabel: String,
+    val updatesSection: String,
+    val currentVersionLabel: String,
+    val checkForUpdates: String,
+    val checkingUpdates: String,
+    val upToDate: String,
+    val updateAvailable: String,
+    val downloadAndUpdate: String,
+    val downloadingUpdate: String,
+    val installUpdate: String,
+    val grantInstallPermission: String,
     val isCzech: Boolean
 )
 
@@ -118,6 +128,16 @@ val EnglishStrings = LauncherStrings(
     noCustomIconPacksHint = "Install any standard Android icon pack (e.g. Nothing Adaptive Icons, Whicons, Delta) to pick it here. Note: Nothing's built-in system pack is locked to Nothing Launcher.",
     autoMonochromeUnthemed = "Auto B&W for unthemed apps",
     circularIconsLabel = "Circular icons",
+    updatesSection = "Updates",
+    currentVersionLabel = "Installed version",
+    checkForUpdates = "Check for updates",
+    checkingUpdates = "Checking GitHub Releases…",
+    upToDate = "You're up to date",
+    updateAvailable = "Update available",
+    downloadAndUpdate = "Download & Update",
+    downloadingUpdate = "Downloading APK…",
+    installUpdate = "Install update",
+    grantInstallPermission = "Allow installing apps from MNML, then tap Install update",
     isCzech = false
 )
 
@@ -176,6 +196,16 @@ val CzechStrings = LauncherStrings(
     noCustomIconPacksHint = "Můžeš nainstalovat libovolný standardní icon pack z Play Store (např. Nothing Adaptive Icons, Whicons, Delta). Pozn.: Oficiální Nothing Icon Pack je v Nothing OS zamčený jen pro Nothing Launcher.",
     autoMonochromeUnthemed = "Automaticky ČB pro nepodporované",
     circularIconsLabel = "Kulaté ikony",
+    updatesSection = "Aktualizace",
+    currentVersionLabel = "Nainstalovaná verze",
+    checkForUpdates = "Zkontrolovat aktualizace",
+    checkingUpdates = "Kontroluji GitHub Releases…",
+    upToDate = "Máš nejnovější verzi",
+    updateAvailable = "K dispozici je aktualizace",
+    downloadAndUpdate = "Stáhnout a aktualizovat",
+    downloadingUpdate = "Stahuji APK…",
+    installUpdate = "Nainstalovat aktualizaci",
+    grantInstallPermission = "Povol instalaci z MNML a poté klepni na Nainstalovat aktualizaci",
     isCzech = true
 )
 
