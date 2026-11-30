@@ -1,6 +1,7 @@
 package com.mnml.launcher.ui.search
 
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -43,9 +45,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,11 +60,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -77,10 +83,10 @@ import kotlin.math.abs
 
 /**
  * Fullscreen Search overlay with:
- * - Swipe down to dismiss smoothly back to Home
- * - Auto-launch when typing narrows down to a single matching app
+ * - Instant swipe-down-to-dismiss right after opening (intercepted via onPreScroll before
+ *   LazyColumn stretch overscroll can swallow it, plus direct drag on header/background)
  * - "Search with" in-app search card (YouTube, YT Music, Google, Maps, Play Store, Drive, Gmail, Opera…)
- *   whenever no local app matches the query
+ *   displayed whenever the user has typed a query and 3 or fewer local apps match
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -103,55 +109,93 @@ fun SearchOverlay(
 ) {
     val strings = LocalStrings.current
     val focusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val listState = rememberLazyListState()
     val density = LocalDensity.current
-    val dismissThresholdPx = with(density) { 56.dp.toPx() }
+    val dismissThresholdPx = with(density) { 64.dp.toPx() }
+    val releaseDismissThresholdPx = with(density) { 40.dp.toPx() }
 
     val inAppTargets = remember(allApps) { InAppSearchCatalog.resolveInstalledTargets(allApps) }
-    var prevQueryLen by remember { mutableIntStateOf(0) }
+    val showInAppSearch = query.isNotBlank() && results.size <= 3
+
+    var rawDragY by remember { mutableFloatStateOf(0f) }
+    var dismissed by remember { mutableStateOf(false) }
+    val latestOnClose by rememberUpdatedState(onClose)
+
+    fun triggerDismiss() {
+        if (dismissed) return
+        dismissed = true
+        keyboardController?.hide()
+        latestOnClose()
+    }
+
+    val animatedDragY by animateFloatAsState(
+        targetValue = rawDragY,
+        animationSpec = spring(stiffness = Spring.StiffnessHigh),
+        label = "search_dismiss_drag_y"
+    )
 
     LaunchedEffect(Unit) {
         focusRequester.requestFocus()
     }
 
-    // Auto-launch when typing forward narrows down to exactly 1 matching app
-    LaunchedEffect(query, results) {
-        val currentLen = query.trim().length
-        if (currentLen > 0 && currentLen > prevQueryLen && results.size == 1) {
-            onAppClick(results.first())
+    LaunchedEffect(dismissed) {
+        if (dismissed) {
+            kotlinx.coroutines.delay(260L)
+            dismissed = false
+            rawDragY = 0f
         }
-        prevQueryLen = currentLen
     }
 
-    // Swipe down at top of search list smoothly dismisses search back to Home
-    val swipeDownToDismiss = remember(dismissThresholdPx, onClose) {
-        object : NestedScrollConnection {
-            private var overscrollDown = 0f
-            private var dismissed = false
+    LaunchedEffect(query) {
+        if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
+            listState.scrollToItem(0)
+        }
+    }
 
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: NestedScrollSource
-            ): Offset {
-                if (source != NestedScrollSource.UserInput) return Offset.Zero
-                if (available.y > 0f && abs(available.y) > abs(available.x)) {
-                    overscrollDown += available.y
-                    if (!dismissed && overscrollDown > dismissThresholdPx) {
-                        dismissed = true
-                        onClose()
+    // Intercept downward pull at top of list BEFORE LazyColumn / stretch overscroll consumes it
+    val swipeDownToDismiss = remember(listState, dismissThresholdPx, releaseDismissThresholdPx) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput || dismissed) return Offset.Zero
+                val atTop = listState.firstVisibleItemIndex == 0 &&
+                    listState.firstVisibleItemScrollOffset == 0
+
+                if (atTop && available.y > 0f && abs(available.y) >= abs(available.x)) {
+                    rawDragY = (rawDragY + available.y).coerceAtLeast(0f)
+                    if (rawDragY >= dismissThresholdPx) {
+                        triggerDismiss()
                     }
-                } else if (available.y < 0f) {
-                    overscrollDown = 0f
+                    return Offset(0f, available.y)
                 }
+
+                if (rawDragY > 0f && available.y < 0f) {
+                    val consumedY = available.y.coerceAtLeast(-rawDragY)
+                    rawDragY = (rawDragY + consumedY).coerceAtLeast(0f)
+                    return Offset(0f, consumedY)
+                }
+
                 return Offset.Zero
             }
 
-            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                if (!dismissed && available.y > 850f && abs(available.y) > abs(available.x)) {
-                    dismissed = true
-                    onClose()
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (dismissed) return Velocity.Zero
+                val atTop = listState.firstVisibleItemIndex == 0 &&
+                    listState.firstVisibleItemScrollOffset == 0
+                if (rawDragY >= releaseDismissThresholdPx ||
+                    (atTop && available.y > 600f && abs(available.y) > abs(available.x))
+                ) {
+                    triggerDismiss()
+                    return Velocity(0f, available.y)
                 }
-                overscrollDown = 0f
+                rawDragY = 0f
+                return Velocity.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                if (!dismissed) {
+                    rawDragY = 0f
+                }
                 return Velocity.Zero
             }
         }
@@ -160,26 +204,33 @@ fun SearchOverlay(
     Column(
         modifier = modifier
             .fillMaxSize()
+            .graphicsLayer {
+                translationY = animatedDragY * 0.55f
+                alpha = (1f - (animatedDragY / (dismissThresholdPx * 2.6f))).coerceIn(0.45f, 1f)
+            }
             .background(Color(0xFF0E0E13))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = {}
             )
-            .pointerInput(dismissThresholdPx) {
-                var dragY = 0f
-                var triggered = false
+            .pointerInput(dismissThresholdPx, releaseDismissThresholdPx) {
                 detectVerticalDragGestures(
-                    onDragStart = {
-                        dragY = 0f
-                        triggered = false
+                    onDragStart = { rawDragY = 0f },
+                    onDragEnd = {
+                        if (!dismissed && rawDragY >= releaseDismissThresholdPx) {
+                            triggerDismiss()
+                        } else {
+                            rawDragY = 0f
+                        }
                     },
+                    onDragCancel = { rawDragY = 0f },
                     onVerticalDrag = { _, dragAmount ->
-                        if (dragAmount > 0f) {
-                            dragY += dragAmount
-                            if (!triggered && dragY > dismissThresholdPx) {
-                                triggered = true
-                                onClose()
+                        if (dismissed) return@detectVerticalDragGestures
+                        if (dragAmount > 0f || rawDragY > 0f) {
+                            rawDragY = (rawDragY + dragAmount).coerceAtLeast(0f)
+                            if (rawDragY >= dismissThresholdPx) {
+                                triggerDismiss()
                             }
                         }
                     }
@@ -268,7 +319,7 @@ fun SearchOverlay(
             }
 
             IconButton(
-                onClick = onClose,
+                onClick = { triggerDismiss() },
                 modifier = Modifier.size(36.dp)
             ) {
                 Icon(
@@ -282,22 +333,46 @@ fun SearchOverlay(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        if (results.isEmpty() && query.isNotBlank()) {
-            // "Search with" card matching Screenshot_20261130-184721.png
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .nestedScroll(swipeDownToDismiss),
-                contentPadding = PaddingValues(bottom = 24.dp)
-            ) {
-                item(key = "search_with_header") {
-                    Text(
-                        text = strings.searchWithTitle,
-                        color = MnmlColors.SoftWhite,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(start = 6.dp, bottom = 10.dp)
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .nestedScroll(swipeDownToDismiss),
+            contentPadding = PaddingValues(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            items(items = results, key = { it.key }) { app ->
+                AppRowItem(
+                    app = app,
+                    iconCacheKey = iconCacheKey,
+                    circularIcons = circularIcons,
+                    cachedIcon = getCachedIcon(app.key),
+                    loadIcon = loadIcon,
+                    onClick = { onAppClick(app) },
+                    onLongClick = { onAppLongClick(app) },
+                    trailingBadge = if (app.key in hiddenKeys) strings.hiddenBadge else null,
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = tween(160),
+                        placementSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        fadeOutSpec = tween(120)
                     )
+                )
+            }
+
+            if (showInAppSearch) {
+                item(key = "search_with_header") {
+                    Column {
+                        if (results.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(14.dp))
+                        }
+                        Text(
+                            text = strings.searchWithTitle,
+                            color = MnmlColors.SoftWhite,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(start = 6.dp, bottom = 10.dp)
+                        )
+                    }
                 }
 
                 item(key = "search_with_card") {
@@ -320,32 +395,6 @@ fun SearchOverlay(
                             )
                         }
                     }
-                }
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .nestedScroll(swipeDownToDismiss),
-                contentPadding = PaddingValues(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                items(items = results, key = { it.key }) { app ->
-                    AppRowItem(
-                        app = app,
-                        iconCacheKey = iconCacheKey,
-                        circularIcons = circularIcons,
-                        cachedIcon = getCachedIcon(app.key),
-                        loadIcon = loadIcon,
-                        onClick = { onAppClick(app) },
-                        onLongClick = { onAppLongClick(app) },
-                        trailingBadge = if (app.key in hiddenKeys) strings.hiddenBadge else null,
-                        modifier = Modifier.animateItem(
-                            fadeInSpec = tween(160),
-                            placementSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                            fadeOutSpec = tween(120)
-                        )
-                    )
                 }
             }
         }
