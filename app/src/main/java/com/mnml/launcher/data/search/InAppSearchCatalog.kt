@@ -39,12 +39,14 @@ object InAppSearchCatalog {
         Spec("play_store", listOf("com.android.vending"), "Play Store"),
         Spec("yt_music", listOf("com.google.android.apps.youtube.music"), "YT Music"),
         Spec("youtube", listOf("com.google.android.youtube", "app.revanced.android.youtube"), "YouTube"),
-        Spec("spotify", listOf("com.spotify.music"), "Spotify")
+        Spec("spotify", listOf("com.spotify.music"), "Spotify"),
+        Spec("reddit", listOf("com.reddit.frontpage"), "Reddit"),
+        Spec("wikipedia", listOf("org.wikipedia"), "Wikipedia"),
+        Spec("duckduckgo", listOf("com.duckduckgo.mobile.android"), "DuckDuckGo")
     )
 
     /**
-     * Returns only the search targets that are actually installed on the device,
-     * paired with their [AppInfo] so their real themed icons are displayed.
+     * Returns all supported search targets currently installed on the device, sorted alphabetically.
      */
     fun resolveInstalledTargets(allApps: List<AppInfo>): List<SearchTarget> {
         val byPkg = allApps.associateBy { it.packageName }
@@ -76,6 +78,21 @@ object InAppSearchCatalog {
         return resolved.sortedBy { it.label.lowercase() }
     }
 
+    /**
+     * Returns only the user's enabled search targets in their exact customized order.
+     * When [hasCustomConfig] is false, returns all installed targets sorted alphabetically.
+     */
+    fun resolveConfiguredTargets(
+        allApps: List<AppInfo>,
+        customOrder: List<String>,
+        hasCustomConfig: Boolean
+    ): List<SearchTarget> {
+        val installed = resolveInstalledTargets(allApps)
+        if (!hasCustomConfig) return installed
+        val byId = installed.associateBy { it.id }
+        return customOrder.mapNotNull { byId[it] }
+    }
+
     internal fun buildSearchUri(targetId: String, query: String): String {
         val encoded = URLEncoder.encode(query.trim(), "UTF-8")
         return when (targetId) {
@@ -85,6 +102,9 @@ object InAppSearchCatalog {
             "play_store" -> "market://search?q=$encoded&c=apps"
             "drive" -> "https://drive.google.com/drive/search?q=$encoded"
             "spotify" -> "spotify:search:$encoded"
+            "reddit" -> "https://www.reddit.com/search/?q=$encoded"
+            "wikipedia" -> "https://en.wikipedia.org/wiki/Special:Search?search=$encoded"
+            "duckduckgo" -> "https://duckduckgo.com/?q=$encoded"
             else -> "https://www.google.com/search?q=$encoded"
         }
     }
@@ -104,7 +124,7 @@ object InAppSearchCatalog {
                 if (target.packageName.isNotBlank()) setPackage(target.packageName)
             }
 
-            "youtube", "yt_music", "maps", "play_store", "spotify" -> {
+            "youtube", "yt_music", "maps", "play_store", "spotify", "reddit", "wikipedia", "duckduckgo" -> {
                 Intent(Intent.ACTION_VIEW, Uri.parse(buildSearchUri(target.id, trimmed))).apply {
                     if (target.packageName.isNotBlank()) setPackage(target.packageName)
                 }

@@ -67,4 +67,21 @@ class InAppSearchCatalogTest {
                 .startsWith("https://www.google.com/search?q=android+launcher")
         )
     }
+
+    @Test
+    fun resolveConfiguredTargetsHonorsCustomOrderAndDisabledApps() {
+        val installed = listOf(
+            app("YouTube", "com.google.android.youtube"),
+            app("Drive", "com.google.android.apps.docs"),
+            app("Spotify", "com.spotify.music")
+        )
+
+        val custom = InAppSearchCatalog.resolveConfiguredTargets(
+            allApps = installed,
+            customOrder = listOf("youtube", "spotify"),
+            hasCustomConfig = true
+        )
+
+        assertEquals(listOf("YouTube", "Spotify"), custom.map { it.label })
+    }
 }

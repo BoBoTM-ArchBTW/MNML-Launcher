@@ -179,7 +179,7 @@ fun NiagaraHomeScreen(
         }
 
         if (state.activeLetters.isNotEmpty()) {
-            // Right-edge Alphabet Rail
+            // Right-edge Alphabet Rail — positioned lower for comfortable one-handed reach
             AlphabetRail(
                 letters = state.activeLetters,
                 activeLetter = state.activeLetter,
@@ -194,12 +194,12 @@ fun NiagaraHomeScreen(
                     onScrubbingChanged(scrubbing)
                 },
                 modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .fillMaxHeight(0.68f)
-                    .padding(end = 4.dp, top = 48.dp)
+                    .align(Alignment.BottomEnd)
+                    .fillMaxHeight(0.64f)
+                    .padding(end = 4.dp, bottom = 14.dp)
             )
 
-            // Left-edge Alphabet Rail (hidden until vertically scrubbed, curves rightward!)
+            // Left-edge Alphabet Rail — positioned lower and hidden until vertically scrubbed
             AlphabetRail(
                 letters = state.activeLetters,
                 activeLetter = state.activeLetter,
@@ -214,9 +214,9 @@ fun NiagaraHomeScreen(
                     onScrubbingChanged(scrubbing)
                 },
                 modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .fillMaxHeight(0.68f)
-                    .padding(start = 4.dp, top = 48.dp)
+                    .align(Alignment.BottomStart)
+                    .fillMaxHeight(0.64f)
+                    .padding(start = 4.dp, bottom = 14.dp)
             )
         }
     }

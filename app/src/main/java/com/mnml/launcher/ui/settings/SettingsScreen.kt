@@ -1,6 +1,7 @@
 package com.mnml.launcher.ui.settings
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,9 +26,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
@@ -45,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -68,7 +72,10 @@ import com.mnml.launcher.data.apps.AppInfo
 import com.mnml.launcher.data.icons.IconStyle
 import com.mnml.launcher.data.prefs.AppLanguage
 import com.mnml.launcher.data.prefs.TemperatureUnit
+import com.mnml.launcher.data.prefs.UpdateChannel
 import com.mnml.launcher.data.prefs.WeatherMode
+import com.mnml.launcher.data.search.InAppSearchCatalog
+import com.mnml.launcher.data.search.SearchTarget
 import com.mnml.launcher.data.update.ReleaseNotesFormatter
 import com.mnml.launcher.data.update.UpdateStatus
 import com.mnml.launcher.data.weather.CitySearchResult
@@ -86,8 +93,8 @@ import kotlin.math.roundToInt
 /**
  * Clean, distraction-free MNML Settings:
  * - Default Home section is hidden automatically once MNML is active
- * - Wallpaper dim removed; includes Hide Alphabet, Double-Tap Lock, and Language
- * - FavoritesPickerScreen supports hold & drag reordering
+ * - Includes Favorites & In-App Search Apps drag-and-drop pickers
+ * - Supports Stable / Beta update channel toggle
  */
 @Composable
 fun SettingsScreen(
@@ -95,6 +102,7 @@ fun SettingsScreen(
     onClose: () -> Unit,
     onOpenDefaultHome: () -> Unit,
     onOpenFavoritesPicker: () -> Unit,
+    onOpenSearchTargetsPicker: () -> Unit,
     onUnhideApp: (AppInfo) -> Unit,
     onSelectAutoWeather: () -> Unit,
     onWeatherProviderChange: (WeatherProvider) -> Unit,
@@ -111,6 +119,7 @@ fun SettingsScreen(
     onHideAlphabetChange: (Boolean) -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
     onLanguageChange: (AppLanguage) -> Unit,
+    onUpdateChannelChange: (UpdateChannel) -> Unit,
     onCheckForUpdates: () -> Unit,
     onDownloadUpdate: () -> Unit,
     onInstallUpdate: () -> Unit,
@@ -118,6 +127,13 @@ fun SettingsScreen(
 ) {
     val strings = LocalStrings.current
     val prefs = state.preferences
+    val activeSearchCount = remember(state.allApps, prefs.inAppSearchOrder, prefs.hasCustomInAppSearch) {
+        InAppSearchCatalog.resolveConfiguredTargets(
+            allApps = state.allApps,
+            customOrder = prefs.inAppSearchOrder,
+            hasCustomConfig = prefs.hasCustomInAppSearch
+        ).size
+    }
 
     Column(
         modifier = modifier
@@ -136,7 +152,7 @@ fun SettingsScreen(
             Text(
                 text = strings.settingsTitle,
                 color = MnmlColors.PureWhite,
-                fontSize = 21.sp,
+                fontSize = 22.sp,
                 fontWeight = FontWeight.SemiBold
             )
             IconButton(onClick = onClose) {
@@ -176,7 +192,7 @@ fun SettingsScreen(
                 }
             }
 
-            // 2. Favorites
+            // 2. Favorites & Search Apps
             item {
                 SettingsCard(title = strings.favoritesSection) {
                     Row(
@@ -195,6 +211,31 @@ fun SettingsScreen(
                         )
                         Text(
                             text = "${state.favoriteApps.size}",
+                            color = MnmlColors.MutedWhite,
+                            fontSize = 14.sp
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+                    HorizontalDivider(color = Color(0x1FFFFFFF))
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(onClick = onOpenSearchTargetsPicker)
+                            .padding(vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = strings.manageSearchApps,
+                            color = MnmlColors.PureWhite,
+                            fontSize = 14.5.sp
+                        )
+                        Text(
+                            text = "$activeSearchCount",
                             color = MnmlColors.MutedWhite,
                             fontSize = 14.sp
                         )
@@ -613,7 +654,7 @@ fun SettingsScreen(
                 }
             }
 
-            // 8. Updates (GitHub Releases OTA with localized patch notes)
+            // 8. Updates (GitHub Releases OTA with Stable/Beta channel & localized patch notes)
             item {
                 SettingsCard(title = strings.updatesSection) {
                     Row(
@@ -632,6 +673,32 @@ fun SettingsScreen(
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold
                         )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = strings.updateChannelLabel,
+                            color = MnmlColors.SoftWhite,
+                            fontSize = 14.sp
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SegmentedChip(
+                                label = strings.channelStable,
+                                selected = prefs.updateChannel == UpdateChannel.STABLE,
+                                onClick = { onUpdateChannelChange(UpdateChannel.STABLE) }
+                            )
+                            SegmentedChip(
+                                label = strings.channelBeta,
+                                selected = prefs.updateChannel == UpdateChannel.BETA,
+                                onClick = { onUpdateChannelChange(UpdateChannel.BETA) }
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
@@ -688,12 +755,29 @@ fun SettingsScreen(
                                     isCzech = strings.isCzech
                                 )
                             }
-                            Text(
-                                text = "${strings.updateAvailable}: ${status.release.tagName}",
-                                color = MnmlColors.PureWhite,
-                                fontSize = 14.5.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "${strings.updateAvailable}: ${status.release.tagName}",
+                                    color = MnmlColors.PureWhite,
+                                    fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                if (status.release.isPrerelease) {
+                                    Text(
+                                        text = "BETA",
+                                        color = Color(0xFF141418),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(MnmlColors.PureWhite)
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
                             if (localizedNotes.isNotBlank()) {
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Text(
@@ -1132,3 +1216,297 @@ private fun SegmentedChip(
         )
     }
 }
+
+/**
+ * In-App Search Targets picker & drag-and-drop reorder screen (same smooth UX as Favorites).
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun SearchTargetsPickerScreen(
+    allApps: List<AppInfo>,
+    customOrder: List<String>,
+    hasCustomConfig: Boolean,
+    iconCacheKey: String,
+    circularIcons: Boolean,
+    getCachedIcon: (String) -> ImageBitmap?,
+    loadIcon: suspend (AppInfo) -> ImageBitmap?,
+    onToggleTarget: (String) -> Unit,
+    onReorderTarget: (fromId: String, toId: String) -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val strings = LocalStrings.current
+    val haptic = LocalHapticFeedback.current
+
+    val allInstalled = remember(allApps) {
+        InAppSearchCatalog.resolveInstalledTargets(allApps)
+    }
+    val enabledTargets = remember(allApps, customOrder, hasCustomConfig) {
+        InAppSearchCatalog.resolveConfiguredTargets(allApps, customOrder, hasCustomConfig)
+    }
+    val enabledIds = remember(enabledTargets) { enabledTargets.map { it.id }.toSet() }
+    val disabledTargets = remember(allInstalled, enabledIds) {
+        allInstalled.filter { it.id !in enabledIds }
+    }
+
+    var draggingId by remember { mutableStateOf<String?>(null) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    var rowHeightPx by remember { mutableFloatStateOf(140f) }
+    val latestEnabled by rememberUpdatedState(enabledTargets)
+    val latestOnReorder by rememberUpdatedState(onReorderTarget)
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color(0xFF0E0E13))
+            .statusBarsPadding()
+            .navigationBarsPadding()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text(
+                    text = strings.searchAppsSection,
+                    color = MnmlColors.PureWhite,
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                if (enabledTargets.size > 1) {
+                    Text(
+                        text = strings.dragToReorderHint,
+                        color = MnmlColors.MutedWhite,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+            IconButton(onClick = onClose) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = strings.done,
+                    tint = MnmlColors.PureWhite
+                )
+            }
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            if (enabledTargets.isNotEmpty()) {
+                items(items = enabledTargets, key = { "search_on_${it.id}" }) { target ->
+                    val isDragging = draggingId == target.id
+                    SearchTargetPickerRow(
+                        target = target,
+                        enabled = true,
+                        isDragging = isDragging,
+                        iconCacheKey = iconCacheKey,
+                        circularIcons = circularIcons,
+                        cachedIcon = target.appInfo?.let { getCachedIcon(it.key) },
+                        loadIcon = loadIcon,
+                        onToggle = { onToggleTarget(target.id) },
+                        dragHandleModifier = Modifier.pointerInput(target.id) {
+                            detectDragGestures(
+                                onDragStart = {
+                                    draggingId = target.id
+                                    dragOffsetY = 0f
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                },
+                                onDragEnd = {
+                                    draggingId = null
+                                    dragOffsetY = 0f
+                                },
+                                onDragCancel = {
+                                    draggingId = null
+                                    dragOffsetY = 0f
+                                },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    dragOffsetY += dragAmount.y
+                                    val step = rowHeightPx.coerceAtLeast(60f)
+                                    val shift = (dragOffsetY / step).roundToInt()
+                                    if (shift != 0) {
+                                        val list = latestEnabled
+                                        val curIdx = list.indexOfFirst { it.id == target.id }
+                                        if (curIdx != -1) {
+                                            val targetIdx = (curIdx + shift).coerceIn(0, list.lastIndex)
+                                            if (targetIdx != curIdx) {
+                                                latestOnReorder(target.id, list[targetIdx].id)
+                                                dragOffsetY -= (targetIdx - curIdx) * step
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            }
+                                        }
+                                    }
+                                }
+                            )
+                        },
+                        modifier = Modifier
+                            .zIndex(if (isDragging) 10f else 0f)
+                            .onSizeChanged { if (it.height > 0) rowHeightPx = it.height.toFloat() }
+                            .graphicsLayer {
+                                translationY = if (isDragging) dragOffsetY else 0f
+                                scaleX = if (isDragging) 1.02f else 1f
+                                scaleY = if (isDragging) 1.02f else 1f
+                            }
+                            .background(
+                                color = if (isDragging) Color(0xFF262430) else Color.Transparent,
+                                shape = RoundedCornerShape(14.dp)
+                            )
+                            .animateItem()
+                    )
+                }
+
+                if (disabledTargets.isNotEmpty()) {
+                    item(key = "search_targets_divider") {
+                        HorizontalDivider(
+                            color = Color(0x22FFFFFF),
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
+                    }
+                }
+            }
+
+            items(items = disabledTargets, key = { "search_off_${it.id}" }) { target ->
+                SearchTargetPickerRow(
+                    target = target,
+                    enabled = false,
+                    isDragging = false,
+                    iconCacheKey = iconCacheKey,
+                    circularIcons = circularIcons,
+                    cachedIcon = target.appInfo?.let { getCachedIcon(it.key) },
+                    loadIcon = loadIcon,
+                    onToggle = { onToggleTarget(target.id) },
+                    dragHandleModifier = Modifier,
+                    modifier = Modifier.animateItem()
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchTargetPickerRow(
+    target: SearchTarget,
+    enabled: Boolean,
+    isDragging: Boolean,
+    iconCacheKey: String,
+    circularIcons: Boolean,
+    cachedIcon: ImageBitmap?,
+    loadIcon: suspend (AppInfo) -> ImageBitmap?,
+    onToggle: () -> Unit,
+    dragHandleModifier: Modifier,
+    modifier: Modifier = Modifier
+) {
+    val strings = LocalStrings.current
+    val shape = if (circularIcons) CircleShape else RoundedCornerShape(10.dp)
+    val appInfo = target.appInfo
+    val iconBitmap by produceState(
+        initialValue = cachedIcon,
+        key1 = appInfo?.key ?: target.id,
+        key2 = iconCacheKey
+    ) {
+        if (appInfo != null) {
+            value = cachedIcon ?: loadIcon(appInfo)
+        }
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onToggle)
+            .padding(horizontal = 6.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(shape)
+                .background(Color(0x22FFFFFF)),
+            contentAlignment = Alignment.Center
+        ) {
+            val bmp = iconBitmap
+            if (bmp != null) {
+                Image(
+                    bitmap = bmp,
+                    contentDescription = target.label,
+                    modifier = Modifier.size(36.dp)
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.Public,
+                    contentDescription = target.label,
+                    tint = MnmlColors.PureWhite,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.width(14.dp))
+
+        Text(
+            text = target.label,
+            color = if (enabled) MnmlColors.PureWhite else MnmlColors.MutedWhite,
+            fontSize = 15.5.sp,
+            fontWeight = FontWeight.Normal,
+            modifier = Modifier.weight(1f)
+        )
+
+        if (enabled) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .then(dragHandleModifier),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DragHandle,
+                        contentDescription = strings.dragToReorderHint,
+                        tint = if (isDragging) MnmlColors.PureWhite else MnmlColors.MutedWhite,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onToggle),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = strings.delete,
+                        tint = MnmlColors.MutedWhite,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(8.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = null,
+                    tint = MnmlColors.MutedWhite,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+    }
+}
+

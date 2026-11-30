@@ -39,6 +39,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mnml.launcher.data.prefs.WeatherMode
 import com.mnml.launcher.ui.LauncherViewModel
@@ -46,6 +48,7 @@ import com.mnml.launcher.ui.home.NiagaraHomeScreen
 import com.mnml.launcher.ui.notes.NotesPanelScreen
 import com.mnml.launcher.ui.search.SearchOverlay
 import com.mnml.launcher.ui.settings.FavoritesPickerScreen
+import com.mnml.launcher.ui.settings.SearchTargetsPickerScreen
 import com.mnml.launcher.ui.settings.SettingsScreen
 import com.mnml.launcher.ui.sheets.AppActionsSheet
 import com.mnml.launcher.ui.sheets.ClockEditorSheet
@@ -213,13 +216,24 @@ private fun MnmlLauncherRoot(
     val scope = rememberCoroutineScope()
 
     val pagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
     var isScrubbingRail by remember { mutableStateOf(false) }
     var isDraggingWidget by remember { mutableStateOf(false) }
 
     val hasFullscreenOverlay = state.isSearchOpen ||
         state.isSettingsOpen ||
         state.isFavoritesPickerOpen ||
+        state.isSearchTargetsPickerOpen ||
         state.isWidgetPickerOpen
+
+    // Automatically hide keyboard & clear focus whenever user swipes away from Notes page
+    LaunchedEffect(pagerState.currentPage, pagerState.isScrollInProgress) {
+        if (pagerState.currentPage != 2 || pagerState.isScrollInProgress) {
+            focusManager.clearFocus(force = true)
+            keyboardController?.hide()
+        }
+    }
 
     val pagerAlpha by animateFloatAsState(
         targetValue = if (hasFullscreenOverlay) 0f else 1f,
@@ -347,6 +361,7 @@ private fun MnmlLauncherRoot(
                         onReorderChecklist = viewModel::reorderChecklist,
                         onDeleteChecklistItem = viewModel::deleteChecklistItem,
                         onClearCompletedChecklist = viewModel::clearCompletedChecklist,
+                        onCreateEmptyNote = viewModel::createEmptyNote,
                         onSaveNote = viewModel::saveNote,
                         onTogglePinNote = viewModel::toggleNotePinned,
                         onDeleteNote = viewModel::deleteNote
@@ -383,6 +398,8 @@ private fun MnmlLauncherRoot(
                     allApps = state.allApps,
                     results = state.searchResults,
                     hiddenKeys = state.preferences.hiddenApps,
+                    inAppSearchOrder = state.preferences.inAppSearchOrder,
+                    hasCustomInAppSearch = state.preferences.hasCustomInAppSearch,
                     iconCacheKey = state.preferences.iconCacheKey,
                     circularIcons = state.preferences.circularIcons,
                     getCachedIcon = viewModel::getCachedIcon,
@@ -407,6 +424,7 @@ private fun MnmlLauncherRoot(
                     onClose = viewModel::closeSettings,
                     onOpenDefaultHome = viewModel::openDefaultHomeSettings,
                     onOpenFavoritesPicker = viewModel::openFavoritesPicker,
+                    onOpenSearchTargetsPicker = viewModel::openSearchTargetsPicker,
                     onUnhideApp = { app -> viewModel.setAppHidden(app, false) },
                     onSelectAutoWeather = viewModel::setWeatherModeAuto,
                     onWeatherProviderChange = viewModel::setWeatherProvider,
@@ -427,7 +445,8 @@ private fun MnmlLauncherRoot(
                     onHideAlphabetChange = viewModel::setHideAlphabetOnHome,
                     onOpenAccessibilitySettings = viewModel::openAccessibilitySettings,
                     onLanguageChange = viewModel::setLanguage,
-                    onCheckForUpdates = viewModel::checkForUpdates,
+                    onUpdateChannelChange = viewModel::setUpdateChannel,
+                    onCheckForUpdates = { viewModel.checkForUpdates() },
                     onDownloadUpdate = viewModel::downloadAndInstallUpdate,
                     onInstallUpdate = viewModel::installDownloadedUpdate
                 )
@@ -450,6 +469,26 @@ private fun MnmlLauncherRoot(
                     onToggleFavorite = viewModel::toggleFavorite,
                     onReorderFavorite = viewModel::reorderFavorites,
                     onClose = viewModel::closeFavoritesPicker
+                )
+            }
+
+            // In-App Search Targets Picker & Drag-and-Drop Reorder Screen
+            AnimatedVisibility(
+                visible = state.isSearchTargetsPickerOpen,
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(140))
+            ) {
+                SearchTargetsPickerScreen(
+                    allApps = state.allApps,
+                    customOrder = state.preferences.inAppSearchOrder,
+                    hasCustomConfig = state.preferences.hasCustomInAppSearch,
+                    iconCacheKey = state.preferences.iconCacheKey,
+                    circularIcons = state.preferences.circularIcons,
+                    getCachedIcon = viewModel::getCachedIcon,
+                    loadIcon = viewModel::loadIcon,
+                    onToggleTarget = viewModel::toggleInAppSearchTarget,
+                    onReorderTarget = viewModel::reorderInAppSearchTarget,
+                    onClose = viewModel::closeSearchTargetsPicker
                 )
             }
 

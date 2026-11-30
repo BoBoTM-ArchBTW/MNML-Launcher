@@ -95,6 +95,8 @@ fun SearchOverlay(
     allApps: List<AppInfo>,
     results: List<AppInfo>,
     hiddenKeys: Set<String>,
+    inAppSearchOrder: List<String>,
+    hasCustomInAppSearch: Boolean,
     iconCacheKey: String,
     circularIcons: Boolean,
     getCachedIcon: (String) -> ImageBitmap?,
@@ -115,8 +117,14 @@ fun SearchOverlay(
     val dismissThresholdPx = with(density) { 64.dp.toPx() }
     val releaseDismissThresholdPx = with(density) { 40.dp.toPx() }
 
-    val inAppTargets = remember(allApps) { InAppSearchCatalog.resolveInstalledTargets(allApps) }
-    val showInAppSearch = query.isNotBlank() && results.size <= 3
+    val inAppTargets = remember(allApps, inAppSearchOrder, hasCustomInAppSearch) {
+        InAppSearchCatalog.resolveConfiguredTargets(
+            allApps = allApps,
+            customOrder = inAppSearchOrder,
+            hasCustomConfig = hasCustomInAppSearch
+        )
+    }
+    val showInAppSearch = query.isNotBlank() && results.size <= 3 && inAppTargets.isNotEmpty()
 
     var rawDragY by remember { mutableFloatStateOf(0f) }
     var dismissed by remember { mutableStateOf(false) }
