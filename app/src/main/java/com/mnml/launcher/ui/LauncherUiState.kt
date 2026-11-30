@@ -1,0 +1,52 @@
+package com.mnml.launcher.ui
+
+import androidx.compose.runtime.Immutable
+import com.mnml.launcher.data.apps.AlphabetSection
+import com.mnml.launcher.data.apps.AppInfo
+import com.mnml.launcher.data.battery.DeviceBattery
+import com.mnml.launcher.data.calendar.CalendarEvent
+import com.mnml.launcher.data.calendar.CalendarSource
+import com.mnml.launcher.data.icons.InstalledIconPack
+import com.mnml.launcher.data.prefs.LauncherPreferences
+import com.mnml.launcher.data.weather.CitySearchResult
+import com.mnml.launcher.data.weather.WeatherSnapshot
+
+enum class HomeMode {
+    FAVORITES,
+    ALPHABET
+}
+
+@Immutable
+data class LauncherUiState(
+    val allApps: List<AppInfo> = emptyList(),
+    val favoriteApps: List<AppInfo> = emptyList(),
+    val alphabetSections: List<AlphabetSection> = emptyList(),
+    val hiddenApps: List<AppInfo> = emptyList(),
+    val installedIconPacks: List<InstalledIconPack> = emptyList(),
+    val homeMode: HomeMode = HomeMode.FAVORITES,
+    val activeLetter: Char? = null,
+    val isSearchOpen: Boolean = false,
+    val searchQuery: String = "",
+    val searchResults: List<AppInfo> = emptyList(),
+    val isSettingsOpen: Boolean = false,
+    val isFavoritesPickerOpen: Boolean = false,
+    val selectedAppForActions: AppInfo? = null,
+    val weather: WeatherSnapshot? = null,
+    val weatherNeedsPermission: Boolean = false,
+    val weatherNeedsManualCity: Boolean = false,
+    val isWeatherRefreshing: Boolean = false,
+    val citySearchQuery: String = "",
+    val citySearchResults: List<CitySearchResult> = emptyList(),
+    val isCitySearching: Boolean = false,
+    val nextEvent: CalendarEvent? = null,
+    val calendarNeedsPermission: Boolean = false,
+    val availableCalendars: List<CalendarSource> = emptyList(),
+    val batteryDevices: List<DeviceBattery> = emptyList(),
+    val isBatteryCloudSynced: Boolean = false,
+    val isDefaultHome: Boolean = true,
+    val nowMillis: Long = System.currentTimeMillis(),
+    val preferences: LauncherPreferences = LauncherPreferences()
+) {
+    val activeLetters: List<Char>
+        get() = alphabetSections.map { it.letter }
+}

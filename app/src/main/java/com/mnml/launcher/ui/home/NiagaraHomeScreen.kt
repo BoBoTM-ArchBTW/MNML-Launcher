@@ -1,0 +1,435 @@
+package com.mnml.launcher.ui.home
+
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.mnml.launcher.data.apps.AlphabetSection
+import com.mnml.launcher.data.apps.AppInfo
+import com.mnml.launcher.data.calendar.CalendarEvent
+import com.mnml.launcher.ui.HomeMode
+import com.mnml.launcher.ui.LauncherUiState
+import com.mnml.launcher.ui.theme.LocalStrings
+import com.mnml.launcher.ui.theme.MnmlColors
+import com.mnml.launcher.ui.theme.WallpaperTextShadow
+import kotlin.math.abs
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun NiagaraHomeScreen(
+    state: LauncherUiState,
+    getCachedIcon: (String) -> ImageBitmap?,
+    loadIcon: suspend (AppInfo) -> ImageBitmap?,
+    onAppClick: (AppInfo) -> Unit,
+    onAppLongClick: (AppInfo) -> Unit,
+    onSelectFavorites: () -> Unit,
+    onSelectLetter: (Char) -> Unit,
+    onOpenSearch: () -> Unit,
+    onExpandNotifications: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenFavoritesPicker: () -> Unit,
+    onClockClick: () -> Unit,
+    onDateClick: () -> Unit,
+    onWeatherClick: () -> Unit,
+    onEventClick: (CalendarEvent) -> Unit,
+    onRequestCalendarPermission: () -> Unit,
+    onSetDefaultHome: () -> Unit,
+    onDismissHomeBanner: () -> Unit,
+    onScrubbingChanged: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var isScrubbingLocal by remember { mutableStateOf(false) }
+    val contentAlpha by animateFloatAsState(
+        targetValue = if (isScrubbingLocal) 0.60f else 1f,
+        animationSpec = tween(durationMillis = 140),
+        label = "scrub_content_dim"
+    )
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            // Long-press empty space to open MNML Settings
+            .combinedClickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+                onLongClick = onOpenSettings
+            )
+    ) {
+        // Main left/center column (leaves clean breathing room for right-edge alphabet rail)
+        Crossfade(
+            targetState = state.homeMode,
+            animationSpec = tween(durationMillis = 160),
+            label = "home_mode_crossfade",
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 28.dp, end = 52.dp)
+                .graphicsLayer { alpha = contentAlpha }
+        ) { mode ->
+            when (mode) {
+                HomeMode.FAVORITES -> {
+                    FavoritesHomeContent(
+                        state = state,
+                        getCachedIcon = getCachedIcon,
+                        loadIcon = loadIcon,
+                        onAppClick = onAppClick,
+                        onAppLongClick = onAppLongClick,
+                        onOpenFavoritesPicker = onOpenFavoritesPicker,
+                        onOpenSearch = onOpenSearch,
+                        onExpandNotifications = onExpandNotifications,
+                        onClockClick = onClockClick,
+                        onDateClick = onDateClick,
+                        onWeatherClick = onWeatherClick,
+                        onEventClick = onEventClick,
+                        onRequestCalendarPermission = onRequestCalendarPermission,
+                        onSetDefaultHome = onSetDefaultHome,
+                        onDismissHomeBanner = onDismissHomeBanner
+                    )
+                }
+
+                HomeMode.ALPHABET -> {
+                    AlphabetAppsContent(
+                        sections = state.alphabetSections,
+                        activeLetter = state.activeLetter,
+                        iconCacheKey = state.preferences.iconCacheKey,
+                        circularIcons = state.preferences.circularIcons,
+                        getCachedIcon = getCachedIcon,
+                        loadIcon = loadIcon,
+                        onAppClick = onAppClick,
+                        onAppLongClick = onAppLongClick
+                    )
+                }
+            }
+        }
+
+        // Right-edge scrollable A-Z rail with continuous Niagara wave animation
+        if (state.activeLetters.isNotEmpty()) {
+            AlphabetRail(
+                letters = state.activeLetters,
+                activeLetter = state.activeLetter,
+                isFavoritesMode = state.homeMode == HomeMode.FAVORITES,
+                onSelectFavorites = onSelectFavorites,
+                onSelectLetter = onSelectLetter,
+                onSelectSearch = onOpenSearch,
+                onScrubbingChanged = { scrubbing ->
+                    isScrubbingLocal = scrubbing
+                    onScrubbingChanged(scrubbing)
+                },
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .fillMaxHeight(0.68f)
+                    .padding(end = 6.dp, top = 48.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun FavoritesHomeContent(
+    state: LauncherUiState,
+    getCachedIcon: (String) -> ImageBitmap?,
+    loadIcon: suspend (AppInfo) -> ImageBitmap?,
+    onAppClick: (AppInfo) -> Unit,
+    onAppLongClick: (AppInfo) -> Unit,
+    onOpenFavoritesPicker: () -> Unit,
+    onOpenSearch: () -> Unit,
+    onExpandNotifications: () -> Unit,
+    onClockClick: () -> Unit,
+    onDateClick: () -> Unit,
+    onWeatherClick: () -> Unit,
+    onEventClick: (CalendarEvent) -> Unit,
+    onRequestCalendarPermission: () -> Unit,
+    onSetDefaultHome: () -> Unit,
+    onDismissHomeBanner: () -> Unit
+) {
+    val strings = LocalStrings.current
+    val listState = rememberLazyListState()
+    val density = LocalDensity.current
+    val triggerThresholdPx = with(density) { 52.dp.toPx() }
+
+    /**
+     * Vertical gestures on Home screen:
+     * - Swipe UP (overscroll past bottom / upward drag when list fits) -> Open App Search
+     * - Swipe DOWN (overscroll past top / downward drag from top) -> Expand Notification Shade
+     */
+    val homeSwipeConnection = remember(triggerThresholdPx, onOpenSearch, onExpandNotifications) {
+        object : NestedScrollConnection {
+            private var overscrollY = 0f
+            private var gestureTriggered = false
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (source != NestedScrollSource.UserInput) return Offset.Zero
+                if (abs(available.y) <= abs(available.x) || available.y == 0f) return Offset.Zero
+
+                // Reset accumulator if user reverses vertical direction
+                if ((overscrollY > 0f && available.y < 0f) || (overscrollY < 0f && available.y > 0f)) {
+                    overscrollY = 0f
+                    gestureTriggered = false
+                }
+
+                overscrollY += available.y
+
+                if (!gestureTriggered) {
+                    if (overscrollY > triggerThresholdPx) {
+                        gestureTriggered = true
+                        onExpandNotifications()
+                    } else if (overscrollY < -triggerThresholdPx) {
+                        gestureTriggered = true
+                        onOpenSearch()
+                    }
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                if (!gestureTriggered && abs(available.y) > abs(available.x)) {
+                    if (available.y > 900f) {
+                        onExpandNotifications()
+                    } else if (available.y < -900f) {
+                        onOpenSearch()
+                    }
+                }
+                overscrollY = 0f
+                gestureTriggered = false
+                return Velocity.Zero
+            }
+        }
+    }
+
+    LazyColumn(
+        state = listState,
+        modifier = Modifier
+            .fillMaxSize()
+            .nestedScroll(homeSwipeConnection),
+        contentPadding = PaddingValues(top = 120.dp, bottom = 36.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        item(key = "at_a_glance_header") {
+            AtAGlanceHeader(
+                nowMillis = state.nowMillis,
+                use24HourClock = state.preferences.use24HourClock,
+                temperatureUnit = state.preferences.temperatureUnit,
+                weather = state.weather,
+                weatherNeedsPermission = state.weatherNeedsPermission,
+                weatherNeedsManualCity = state.weatherNeedsManualCity,
+                nextEvent = state.nextEvent,
+                calendarNeedsPermission = state.calendarNeedsPermission,
+                showDefaultHomeBanner = !state.isDefaultHome && !state.preferences.dismissedHomeBanner,
+                onClockClick = onClockClick,
+                onDateClick = onDateClick,
+                onWeatherClick = onWeatherClick,
+                onEventClick = onEventClick,
+                onRequestCalendarPermission = onRequestCalendarPermission,
+                onSetDefaultHomeClick = onSetDefaultHome,
+                onDismissHomeBanner = onDismissHomeBanner
+            )
+            Spacer(modifier = Modifier.height(22.dp))
+        }
+
+        if (state.favoriteApps.isEmpty()) {
+            item(key = "empty_favorites_cta") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(MnmlColors.FrostedCard)
+                        .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(18.dp))
+                        .clickable(onClick = onOpenFavoritesPicker)
+                        .padding(horizontal = 16.dp, vertical = 16.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0x2BFFFFFF)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = null,
+                                tint = MnmlColors.PureWhite,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = strings.addFavorites,
+                            color = MnmlColors.PureWhite,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = strings.addFavoritesSubtitle,
+                        color = MnmlColors.MutedWhite,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp
+                    )
+                }
+            }
+        } else {
+            items(
+                items = state.favoriteApps,
+                key = { it.key }
+            ) { app ->
+                AppRowItem(
+                    app = app,
+                    iconCacheKey = state.preferences.iconCacheKey,
+                    circularIcons = state.preferences.circularIcons,
+                    cachedIcon = getCachedIcon(app.key),
+                    loadIcon = loadIcon,
+                    onClick = { onAppClick(app) },
+                    onLongClick = { onAppLongClick(app) }
+                )
+            }
+        }
+    }
+}
+
+private sealed interface AlphabetListItem {
+    val key: String
+
+    data class Header(val letter: Char) : AlphabetListItem {
+        override val key: String = "header_$letter"
+    }
+
+    data class App(val app: AppInfo) : AlphabetListItem {
+        override val key: String = "app_${app.key}"
+    }
+}
+
+@Composable
+private fun AlphabetAppsContent(
+    sections: List<AlphabetSection>,
+    activeLetter: Char?,
+    iconCacheKey: String,
+    circularIcons: Boolean,
+    getCachedIcon: (String) -> ImageBitmap?,
+    loadIcon: suspend (AppInfo) -> ImageBitmap?,
+    onAppClick: (AppInfo) -> Unit,
+    onAppLongClick: (AppInfo) -> Unit
+) {
+    val listState = rememberLazyListState()
+
+    val flatItems = remember(sections) {
+        buildList {
+            sections.forEach { section ->
+                add(AlphabetListItem.Header(section.letter))
+                section.apps.forEach { app -> add(AlphabetListItem.App(app)) }
+            }
+        }
+    }
+
+    val headerIndexByLetter = remember(flatItems) {
+        buildMap {
+            flatItems.forEachIndexed { index, item ->
+                if (item is AlphabetListItem.Header) {
+                    put(item.letter, index)
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(activeLetter) {
+        val letter = activeLetter ?: return@LaunchedEffect
+        val targetIndex = headerIndexByLetter[letter] ?: return@LaunchedEffect
+        listState.scrollToItem(targetIndex)
+    }
+
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(top = 56.dp, bottom = 72.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        items(
+            items = flatItems,
+            key = { it.key }
+        ) { item ->
+            when (item) {
+                is AlphabetListItem.Header -> {
+                    Text(
+                        text = item.letter.toString(),
+                        modifier = Modifier.padding(top = 18.dp, bottom = 6.dp, start = 6.dp),
+                        style = TextStyle(
+                            color = MnmlColors.PureWhite,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Medium,
+                            shadow = WallpaperTextShadow
+                        )
+                    )
+                }
+
+                is AlphabetListItem.App -> {
+                    AppRowItem(
+                        app = item.app,
+                        iconCacheKey = iconCacheKey,
+                        circularIcons = circularIcons,
+                        cachedIcon = getCachedIcon(item.app.key),
+                        loadIcon = loadIcon,
+                        onClick = { onAppClick(item.app) },
+                        onLongClick = { onAppLongClick(item.app) }
+                    )
+                }
+            }
+        }
+    }
+}
