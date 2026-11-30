@@ -48,6 +48,7 @@ import com.mnml.launcher.ui.search.SearchOverlay
 import com.mnml.launcher.ui.settings.FavoritesPickerScreen
 import com.mnml.launcher.ui.settings.SettingsScreen
 import com.mnml.launcher.ui.sheets.AppActionsSheet
+import com.mnml.launcher.ui.sheets.ClockEditorSheet
 import com.mnml.launcher.ui.theme.MnmlTheme
 import com.mnml.launcher.ui.widgets.WidgetPickerScreen
 import com.mnml.launcher.ui.widgets.WidgetsPanelScreen
@@ -133,6 +134,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
             viewModel.showFavorites()
+            viewModel.closeClockEditor()
             viewModel.closeSettings()
             viewModel.closeFavoritesPicker()
             viewModel.closeWidgetPicker()
@@ -176,7 +178,6 @@ class MainActivity : ComponentActivity() {
                     null
                 )
             }.onFailure {
-                // If configure cannot be launched, still add the bound widget gracefully
                 viewModel.addPlacedWidget(pending.appWidgetId, pending.colSpan, pending.rowSpan)
                 pendingWidget = null
             }
@@ -211,19 +212,15 @@ private fun MnmlLauncherRoot(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
-    // 3-page HorizontalPager:
-    // Page 0 = Widgets Space (swipe right from Home)
-    // Page 1 = Main MNML Niagara Home Screen
-    // Page 2 = Local Notes & Checklist (swipe left from Home)
     val pagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
     var isScrubbingRail by remember { mutableStateOf(false) }
+    var isDraggingWidget by remember { mutableStateOf(false) }
 
     val hasFullscreenOverlay = state.isSearchOpen ||
         state.isSettingsOpen ||
         state.isFavoritesPickerOpen ||
         state.isWidgetPickerOpen
 
-    // Cleanly fade & tuck away the Home pager whenever Search/Settings/Pickers are open
     val pagerAlpha by animateFloatAsState(
         targetValue = if (hasFullscreenOverlay) 0f else 1f,
         animationSpec = tween(durationMillis = 180),
@@ -275,7 +272,10 @@ private fun MnmlLauncherRoot(
         ) {
             HorizontalPager(
                 state = pagerState,
-                userScrollEnabled = !isScrubbingRail && !hasFullscreenOverlay,
+                userScrollEnabled = !isScrubbingRail &&
+                    !isDraggingWidget &&
+                    !hasFullscreenOverlay &&
+                    !state.isClockEditorOpen,
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
@@ -292,7 +292,8 @@ private fun MnmlLauncherRoot(
                         onResizeWidget = viewModel::resizePlacedWidget,
                         onMoveWidget = viewModel::movePlacedWidget,
                         onRemoveWidget = viewModel::removePlacedWidget,
-                        onOpenSettings = viewModel::openSettings
+                        onOpenSettings = viewModel::openSettings,
+                        onDraggingWidgetChanged = { dragging -> isDraggingWidget = dragging }
                     )
 
                     1 -> NiagaraHomeScreen(
@@ -312,6 +313,7 @@ private fun MnmlLauncherRoot(
                         onOpenSettings = viewModel::openSettings,
                         onOpenFavoritesPicker = viewModel::openFavoritesPicker,
                         onClockClick = viewModel::openClockApp,
+                        onClockLongClick = viewModel::openClockEditor,
                         onDateClick = viewModel::openCalendarApp,
                         onWeatherClick = {
                             when {
@@ -336,10 +338,8 @@ private fun MnmlLauncherRoot(
 
                     else -> NotesPanelScreen(
                         notesSnapshot = state.notesSnapshot,
-                        isNotesPinnedToHome = state.preferences.pinNotesOnHome,
                         editingNoteIdRequest = state.requestedEditNoteId,
                         onConsumeEditRequest = viewModel::consumeEditNoteRequest,
-                        onTogglePinNotesHome = viewModel::togglePinNotesOnHome,
                         onAddChecklistItem = viewModel::addChecklistItem,
                         onToggleChecklistItem = viewModel::toggleChecklistItem,
                         onDeleteChecklistItem = viewModel::deleteChecklistItem,
@@ -351,7 +351,25 @@ private fun MnmlLauncherRoot(
                 }
             }
 
-            // Dedicated Fullscreen Quick Search (smooth slide-up + fade, Home completely hidden)
+            // Live-preview Clock Editor bottom panel (long-press Clock on Home)
+            AnimatedVisibility(
+                visible = state.isClockEditorOpen,
+                enter = fadeIn(tween(150)) + slideInVertically(tween(220)) { it / 2 },
+                exit = fadeOut(tween(130)) + slideOutVertically(tween(160)) { it / 2 }
+            ) {
+                ClockEditorSheet(
+                    prefs = state.preferences,
+                    onClockStyleChange = viewModel::setClockStyle,
+                    onClockScaleChange = viewModel::setClockScale,
+                    onClockCenteredChange = viewModel::setClockCentered,
+                    onClock24hChange = viewModel::setUse24HourClock,
+                    onShowWeatherChange = viewModel::setShowWeather,
+                    onShowCalendarChange = viewModel::setShowCalendar,
+                    onDismiss = viewModel::closeClockEditor
+                )
+            }
+
+            // Dedicated Fullscreen Quick Search
             AnimatedVisibility(
                 visible = state.isSearchOpen,
                 enter = fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 12 },
@@ -373,7 +391,7 @@ private fun MnmlLauncherRoot(
                 )
             }
 
-            // Settings Screen
+            // Simplified Settings Screen
             AnimatedVisibility(
                 visible = state.isSettingsOpen,
                 enter = fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 16 },
@@ -401,17 +419,6 @@ private fun MnmlLauncherRoot(
                     onIconStyleChange = viewModel::setIconStyle,
                     onAutoMonochromeUnthemedChange = viewModel::setAutoMonochromeUnthemed,
                     onCircularIconsChange = viewModel::setCircularIcons,
-                    onClockStyleChange = viewModel::setClockStyle,
-                    onClockScaleChange = viewModel::setClockScale,
-                    onClockCenteredChange = viewModel::setClockCentered,
-                    onHomeTopOffsetChange = viewModel::setHomeTopOffsetDp,
-                    onIconSizeChange = viewModel::setIconSizeDp,
-                    onAppSpacingChange = viewModel::setAppRowSpacingDp,
-                    onShowAppIconsChange = viewModel::setShowAppIcons,
-                    onShowWeatherChange = viewModel::setShowWeather,
-                    onShowCalendarChange = viewModel::setShowCalendar,
-                    onPinNotesOnHomeChange = viewModel::setPinNotesOnHome,
-                    onClock24hChange = viewModel::setUse24HourClock,
                     onScrimChange = viewModel::setWallpaperScrimAlpha,
                     onLanguageChange = viewModel::setLanguage,
                     onCheckForUpdates = viewModel::checkForUpdates,

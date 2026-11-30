@@ -307,11 +307,19 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun openSettings() {
         refreshCalendar(_uiState.value.preferences.selectedCalendarIds)
         appRepo.refreshIconPacks()
-        _uiState.update { it.copy(isSettingsOpen = true, isSearchOpen = false) }
+        _uiState.update { it.copy(isSettingsOpen = true, isSearchOpen = false, isClockEditorOpen = false) }
         val status = _uiState.value.updateStatus
         if (status is UpdateStatus.Idle || status is UpdateStatus.Error) {
             checkForUpdates()
         }
+    }
+
+    fun openClockEditor() {
+        _uiState.update { it.copy(isClockEditorOpen = true, isSearchOpen = false) }
+    }
+
+    fun closeClockEditor() {
+        _uiState.update { it.copy(isClockEditorOpen = false) }
     }
 
     fun closeSettings() {
@@ -365,6 +373,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         return when {
             s.selectedAppForActions != null -> {
                 closeAppActions()
+                true
+            }
+            s.isClockEditorOpen -> {
+                closeClockEditor()
                 true
             }
             s.isWidgetPickerOpen -> {
@@ -552,8 +564,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { notesRepo.clearCompletedChecklist() }
     }
 
-    fun saveNote(id: String?, title: String, content: String) {
-        viewModelScope.launch { notesRepo.saveNote(id = id, title = title, content = content) }
+    fun saveNote(id: String?, title: String, content: String, pinnedToHome: Boolean = false) {
+        viewModelScope.launch {
+            notesRepo.saveNote(
+                id = id,
+                title = title,
+                content = content,
+                pinnedToHome = pinnedToHome
+            )
+        }
     }
 
     fun toggleNotePinned(id: String) {

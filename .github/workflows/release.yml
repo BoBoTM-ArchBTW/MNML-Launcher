@@ -43,7 +43,7 @@ jobs:
         run: |
           gradle testDebugUnitTest assembleRelease --no-daemon
 
-      - name: Prepare versioned APK asset
+      - name: Prepare versioned APK asset & release notes
         run: |
           TAG_NAME="${GITHUB_REF_NAME}"
           if [[ "$TAG_NAME" != v* ]]; then
@@ -51,8 +51,21 @@ jobs:
           fi
           echo "RELEASE_TAG=${TAG_NAME}" >> "$GITHUB_ENV"
           cp app/build/outputs/apk/release/app-release.apk "MNML-${TAG_NAME}.apk"
+          if [[ -f "release-notes/${TAG_NAME}.md" ]]; then
+            echo "NOTES_FILE=release-notes/${TAG_NAME}.md" >> "$GITHUB_ENV"
+          fi
 
-      - name: Publish GitHub Release
+      - name: Publish GitHub Release (with custom bilingual notes)
+        if: env.NOTES_FILE != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: MNML ${{ env.RELEASE_TAG }}
+          body_path: ${{ env.NOTES_FILE }}
+          files: MNML-${{ env.RELEASE_TAG }}.apk
+
+      - name: Publish GitHub Release (fallback auto notes)
+        if: env.NOTES_FILE == ''
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}

@@ -40,6 +40,6 @@ class IconPackParserTest {
         assertEquals(IconStyle.Monochrome, IconStyle.deserialize(IconStyle.Monochrome.serialize()))
         val pack = IconStyle.IconPack("com.example.nothingicons")
         assertEquals(pack, IconStyle.deserialize(pack.serialize()))
-        assertEquals(IconStyle.System, IconStyle.deserialize(null))
+        assertEquals(IconStyle.Monochrome, IconStyle.deserialize(null))
     }
 }

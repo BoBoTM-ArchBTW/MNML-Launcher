@@ -61,4 +61,23 @@ class UpdateCheckerTest {
         val noApkJson = """{"tag_name":"v0.4.0","draft":false,"prerelease":false,"assets":[{"name":"notes.txt","size":10,"browser_download_url":"https://example.com/notes.txt"}]}"""
         assertNull(GitHubUpdateRepository.parseReleaseJson(noApkJson))
     }
+
+    @Test
+    fun releaseNotesFormatterSelectsLanguageAndCleansMarkdown() {
+        val raw = """
+            [EN]
+            - **Live clock editor** on home screen
+            - Drag edges to resize widgets
+
+            [CS]
+            - **Živá úprava hodin** na domovské obrazovce
+            - Roztahování widgetů za okraje
+        """.trimIndent()
+
+        val en = com.mnml.launcher.data.update.ReleaseNotesFormatter.formatForLanguage(raw, isCzech = false)
+        val cs = com.mnml.launcher.data.update.ReleaseNotesFormatter.formatForLanguage(raw, isCzech = true)
+
+        assertEquals("• Live clock editor on home screen\n• Drag edges to resize widgets", en)
+        assertEquals("• Živá úprava hodin na domovské obrazovce\n• Roztahování widgetů za okraje", cs)
+    }
 }
