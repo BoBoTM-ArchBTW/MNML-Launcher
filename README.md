@@ -1,30 +1,44 @@
 # MNML Launcher
 
-Minimalist, fast, Niagara-inspired native Android launcher built with **Kotlin** and **Jetpack Compose**.
+A minimalist, pure black-and-white Android launcher built with **Kotlin** and **Jetpack Compose** — designed for one-handed speed, calm aesthetics, and zero clutter.
 
-## Features (v0.2.0)
+[![Latest Release](https://img.shields.io/github/v/release/BoBoTM-ArchBTW/MNML-Launcher?style=flat-square&color=white&labelColor=111111)](https://github.com/BoBoTM-ArchBTW/MNML-Launcher/releases/latest)
+![Android 9+](https://img.shields.io/badge/Android-9.0%2B%20(API%2028)-white?style=flat-square&labelColor=111111)
 
-- **Clean Niagara-style Home Screen** rendered directly over your existing system wallpaper
-- **At a Glance Header**:
-  - Minimalist clock (12h/24h)
-  - Live weather via **Open-Meteo** (free, no API key; automatic location or manual city search)
-  - Next ongoing or upcoming **Google Calendar** event via Android's `CalendarContract` (with per-calendar selection)
-- **Favorites & Right-Edge A–Z Wave Scrubber**:
-  - Continuous Gaussian wave animation with haptic feedback
-  - Long-press any app to favorite, reorder, hide, inspect, or uninstall
-- **Home Gestures**:
-  - **Swipe up** → Instant app search
-  - **Swipe down** → Expand notification shade
-  - **Swipe right** → Batteries panel (Phase 2 Firebase-ready architecture)
-  - **Long-press wallpaper** → MNML Settings
-- **Icons & Icon Packs**:
-  - Built-in **Nothing Monochrome (Auto B&W)** mode (uses Android 13+ adaptive monochrome icons and automatically converts unsupported apps to crisp monochrome)
-  - Standard Android icon pack support (`appfilter.xml`) with optional auto B&W fallback for unthemed apps and circular icon toggle
+---
 
-## Building
+## Features
+
+### Home Screen & Navigation
+- **One-Handed A–Z Wave Scrubber** — slide along either the left or right screen edge with a smooth Gaussian wave, inward pull-away from your thumb, optional auto-hide on Home, and tactile micro-vibration on every letter.
+- **Smart Auto-Fit Favorites** — pin up to 8 daily apps with drag-and-drop reordering and compact hitboxes to prevent accidental launches.
+- **At a Glance Header** — long-press the clock for a live-preview editor (Minimal, Bold, Stacked, Mono styles, size, alignment), live **Open-Meteo** weather with a **12-hour forecast popup**, and upcoming **Calendar** events.
+- **Vinyl Media Player** — appears automatically above favorites when audio is playing, complete with a spinning vinyl album art disc and swipe-to-dismiss.
+- **Instant Search & In-App Search** — swipe up to search installed apps, or jump straight into customizable in-app search targets (YouTube, Spotify, Maps, etc.) with drag-and-drop ordering.
+- **Essential Gestures** — swipe down for notifications, double-tap empty space to lock the screen (via Accessibility), and long-press empty space for Settings.
+
+### Three Focused Spaces
+- **Widgets Space (Swipe Right)** — 4-column Android widget grid with live widget previews, searchable picker, and drag-to-resize editing.
+- **Home (Center)** — clock, weather, calendar, media player, and favorites.
+- **Notes & Checklist (Swipe Left)** — fast, offline-first local checklist (inline editing & drag-and-drop) and multi-card notes.
+
+### Customization & Extras
+- **7 Minimalist Fonts** — System, Inter, Space Grotesk, Outfit, DM Sans, JetBrains Mono, and Doto (Dot Matrix), with full diacritics support.
+- **Wallpapers** — 20 curated built-in minimalist wallpapers plus custom photo import from your gallery, applicable to Home, Lock screen, or both.
+- **Icons & Icon Packs** — built-in monochrome mode, standard Android icon pack support (`appfilter.xml`), circular mask toggle, or text-only mode.
+- **Interactive Onboarding** — concise first-run guide with live wallpaper, font, clock, and icon customization.
+- **Dual-Channel OTA Updates & Feedback** — built-in GitHub Releases updater with **Stable / Beta** channel switch, bilingual release notes (**EN / CS**), and in-app Bug & Feature reporting straight to GitHub Issues.
+
+---
+
+## Download
+
+Grab the latest signed APK from [**GitHub Releases**](https://github.com/BoBoTM-ArchBTW/MNML-Launcher/releases/latest). Future updates install directly inside **Settings → System & Updates**.
+
+## Building from Source
+
+Requires **JDK 17+** and **Android SDK 35** (`compileSdk = 35`, `minSdk = 28`):
 
 ```bash
 gradle testDebugUnitTest assembleRelease
 ```
-
-Requires JDK 17+ and Android SDK 35 (`compileSdk = 35`, `minSdk = 28`).
