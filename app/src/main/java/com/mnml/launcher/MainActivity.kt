@@ -510,6 +510,19 @@ private fun MnmlLauncherRoot(
                 OnboardingOverlay(
                     state = state,
                     onLanguageChange = viewModel::setLanguage,
+                    onAppFontChange = viewModel::setAppFont,
+                    onSelectWallpaper = viewModel::setSelectedWallpaperId,
+                    onImportCustomWallpaper = viewModel::importCustomWallpaper,
+                    onApplyWallpaperToLockScreen = { id, onDone ->
+                        viewModel.applyWallpaper(
+                            id,
+                            com.mnml.launcher.data.wallpaper.WallpaperTarget.HOME_AND_LOCK,
+                            onDone
+                        )
+                    },
+                    onClockStyleChange = viewModel::setClockStyle,
+                    onIconStyleChange = viewModel::setIconStyle,
+                    onShowAppIconsChange = viewModel::setShowAppIcons,
                     onOpenDefaultHome = viewModel::openDefaultHomeSettings,
                     onOpenFavoritesPicker = viewModel::openFavoritesPicker,
                     onOpenNotificationListenerSettings = viewModel::openNotificationListenerSettings,
