@@ -15,12 +15,14 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalOverscrollConfiguration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -59,6 +61,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -85,6 +88,8 @@ import com.mnml.launcher.data.apps.AlphabetSection
 import com.mnml.launcher.data.apps.AppInfo
 import com.mnml.launcher.data.calendar.CalendarEvent
 import com.mnml.launcher.data.media.ActiveMediaState
+import com.mnml.launcher.data.prefs.HomeAppDisplayMode
+import com.mnml.launcher.data.quicksettings.QuickSettingTile
 import com.mnml.launcher.ui.HomeMode
 import com.mnml.launcher.ui.LauncherUiState
 import com.mnml.launcher.ui.theme.LocalStrings
@@ -137,6 +142,8 @@ fun NiagaraHomeScreen(
     onMediaNext: () -> Unit,
     onDismissMedia: () -> Unit,
     onSwipingMediaChanged: (Boolean) -> Unit,
+    onQuickSettingClick: (QuickSettingTile) -> Unit,
+    onQuickSettingLongClick: (QuickSettingTile) -> Unit,
     onSetDefaultHome: () -> Unit,
     onDismissHomeBanner: () -> Unit,
     onScrubbingChanged: (Boolean) -> Unit,
@@ -150,7 +157,7 @@ fun NiagaraHomeScreen(
         animationSpec = tween(durationMillis = 140),
         label = "scrub_content_dim"
     )
-    val endPadding = if (state.preferences.hideAlphabetOnHome) 32.dp else 50.dp
+    val endPadding = if (state.preferences.hideAlphabetOnHome) 28.dp else 48.dp
     // Read nav-bar inset without clipping the outer Box so scrollable app icons glide cleanly behind it
     val navBarBottomDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
@@ -204,6 +211,8 @@ fun NiagaraHomeScreen(
                         onMediaNext = onMediaNext,
                         onDismissMedia = onDismissMedia,
                         onSwipingMediaChanged = onSwipingMediaChanged,
+                        onQuickSettingClick = onQuickSettingClick,
+                        onQuickSettingLongClick = onQuickSettingLongClick,
                         onSetDefaultHome = onSetDefaultHome,
                         onDismissHomeBanner = onDismissHomeBanner
                     )
@@ -306,11 +315,21 @@ private fun FavoritesHomeContent(
     onMediaNext: () -> Unit,
     onDismissMedia: () -> Unit,
     onSwipingMediaChanged: (Boolean) -> Unit,
+    onQuickSettingClick: (QuickSettingTile) -> Unit,
+    onQuickSettingLongClick: (QuickSettingTile) -> Unit,
     onSetDefaultHome: () -> Unit,
     onDismissHomeBanner: () -> Unit
 ) {
     val strings = LocalStrings.current
     val prefs = state.preferences
+    val displayMode = prefs.homeAppDisplayMode
+    val showQuickSettings = prefs.showQuickSettingsOnHome && prefs.quickSettingTiles.isNotEmpty()
+    val effectiveRowSpacingDp = if (displayMode == HomeAppDisplayMode.TEXT_ONLY) {
+        prefs.appRowSpacingDp + 6f
+    } else {
+        prefs.appRowSpacingDp
+    }
+
     val listState = rememberLazyListState()
     val density = LocalDensity.current
     val triggerThresholdPx = with(density) { 42.dp.toPx() }
@@ -323,7 +342,7 @@ private fun FavoritesHomeContent(
     // Live measured heights (in dp) so Home smartly slides the clock up to fit all favorites before scrolling
     var measuredHeaderDp by remember { mutableFloatStateOf(154f) }
     var measuredMediaDp by remember { mutableFloatStateOf(112f) }
-    var measuredRowDp by remember(prefs.iconSizeDp) { mutableFloatStateOf(prefs.iconSizeDp + 18f) }
+    var measuredBodyDp by remember { mutableFloatStateOf(260f) }
 
     val homeSwipeConnection = remember(listState, triggerThresholdPx, onOpenSearch, onExpandNotifications) {
         object : NestedScrollConnection {
@@ -396,18 +415,8 @@ private fun FavoritesHomeContent(
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val viewportHeightDp = maxHeight.value
-        val rowCount = pinnedNotes.size + if (state.favoriteApps.isEmpty() && pinnedNotes.isEmpty()) {
-            2
-        } else {
-            state.favoriteApps.size
-        }
-        val rowsHeightDp = if (rowCount > 0) {
-            rowCount * measuredRowDp + (rowCount - 1) * prefs.appRowSpacingDp
-        } else {
-            0f
-        }
-        val mediaContributionDp = if (state.activeMedia != null) measuredMediaDp + prefs.appRowSpacingDp else 0f
-        val contentHeightDp = measuredHeaderDp + mediaContributionDp + rowsHeightDp + navBarBottomDp.value + 20f
+        val mediaContributionDp = if (state.activeMedia != null) measuredMediaDp + 2f else 0f
+        val contentHeightDp = measuredHeaderDp + mediaContributionDp + measuredBodyDp + navBarBottomDp.value + 20f
 
         val targetTopDp = HomeLayoutMath.computeAdaptiveTopOffsetDp(
             preferredTopOffsetDp = prefs.homeTopOffsetDp,
@@ -432,7 +441,7 @@ private fun FavoritesHomeContent(
                     top = effectiveTopPaddingDp,
                     bottom = 20.dp + navBarBottomDp
                 ),
-                verticalArrangement = Arrangement.spacedBy(prefs.appRowSpacingDp.dp)
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 item(key = "at_a_glance_header") {
                     Column(
@@ -501,100 +510,201 @@ private fun FavoritesHomeContent(
                     }
                 }
 
-                // Individually pinned notes on Home screen
-                items(items = pinnedNotes, key = { "pinned_note_${it.id}" }) { note ->
-                    val label = note.title.ifBlank { note.content.lineSequence().firstOrNull().orEmpty() }
-                    PinnedHomeShortcutRow(
-                        icon = Icons.Rounded.Description,
-                        label = label,
-                        badge = null,
-                        iconSize = prefs.iconSizeDp.dp,
-                        circularIcons = prefs.circularIcons,
-                        showIcon = prefs.showAppIcons,
-                        onClick = { onOpenNotesPage(note.id) },
-                        modifier = Modifier.animateItem(
-                            placementSpec = spring(stiffness = Spring.StiffnessMediumLow)
-                        )
-                    )
-                }
-
-                if (state.favoriteApps.isEmpty() && pinnedNotes.isEmpty()) {
-                    item(key = "empty_favorites_cta") {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(MnmlColors.FrostedCard)
-                                .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(18.dp))
-                                .clickable(onClick = onOpenFavoritesPicker)
-                                .padding(horizontal = 16.dp, vertical = 16.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(Color(0x2BFFFFFF)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Add,
-                                        contentDescription = null,
-                                        tint = MnmlColors.PureWhite,
-                                        modifier = Modifier.size(20.dp)
-                                    )
+                // Favorites / Pinned Notes (left) + Optional Right-Side Quick Settings Circles (right)
+                item(key = "favorites_and_quick_settings") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onSizeChanged { size ->
+                                if (size.height > 0) {
+                                    measuredBodyDp = with(density) { size.height.toDp().value }
                                 }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Text(
-                                    text = strings.addFavorites,
-                                    color = MnmlColors.PureWhite,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Medium
+                            },
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(effectiveRowSpacingDp.dp)
+                        ) {
+                            // Individually pinned notes on Home screen
+                            pinnedNotes.forEach { note ->
+                                val label = note.title.ifBlank { note.content.lineSequence().firstOrNull().orEmpty() }
+                                PinnedHomeShortcutRow(
+                                    icon = Icons.Rounded.Description,
+                                    label = label,
+                                    badge = null,
+                                    iconSize = prefs.iconSizeDp.dp,
+                                    circularIcons = prefs.circularIcons,
+                                    showIcon = displayMode != HomeAppDisplayMode.TEXT_ONLY,
+                                    onClick = { onOpenNotesPage(note.id) }
                                 )
                             }
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = strings.addFavoritesSubtitle,
-                                color = MnmlColors.MutedWhite,
-                                fontSize = 13.sp,
-                                lineHeight = 18.sp
+
+                            if (state.favoriteApps.isEmpty() && pinnedNotes.isEmpty()) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .background(MnmlColors.FrostedCard)
+                                        .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(18.dp))
+                                        .clickable(onClick = onOpenFavoritesPicker)
+                                        .padding(horizontal = 16.dp, vertical = 16.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(Color(0x2BFFFFFF)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Add,
+                                                contentDescription = null,
+                                                tint = MnmlColors.PureWhite,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Text(
+                                            text = strings.addFavorites,
+                                            color = MnmlColors.PureWhite,
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = strings.addFavoritesSubtitle,
+                                        color = MnmlColors.MutedWhite,
+                                        fontSize = 13.sp,
+                                        lineHeight = 18.sp
+                                    )
+                                }
+                            } else if (displayMode == HomeAppDisplayMode.ICONS_ONLY) {
+                                HomeIconsOnlyGrid(
+                                    apps = state.favoriteApps,
+                                    columns = if (showQuickSettings) 2 else 4,
+                                    iconCacheKey = prefs.iconCacheKey,
+                                    circularIcons = prefs.circularIcons,
+                                    getCachedIcon = getCachedIcon,
+                                    loadIcon = loadIcon,
+                                    onAppClick = onAppClick,
+                                    onAppLongClick = onAppLongClick
+                                )
+                            } else {
+                                state.favoriteApps.forEach { app ->
+                                    AppRowItem(
+                                        app = app,
+                                        iconCacheKey = prefs.iconCacheKey,
+                                        circularIcons = prefs.circularIcons,
+                                        cachedIcon = getCachedIcon(app.key),
+                                        loadIcon = loadIcon,
+                                        iconSize = prefs.iconSizeDp.dp,
+                                        showIcon = displayMode == HomeAppDisplayMode.ICON_AND_TEXT,
+                                        compactHitbox = true,
+                                        onClick = { onAppClick(app) },
+                                        onLongClick = { onAppLongClick(app) }
+                                    )
+                                }
+                            }
+                        }
+
+                        if (showQuickSettings) {
+                            Spacer(modifier = Modifier.width(12.dp))
+                            HomeQuickSettingsColumn(
+                                tiles = prefs.quickSettingTiles,
+                                quickSettings = state.quickSettings,
+                                onTileClick = onQuickSettingClick,
+                                onTileLongClick = onQuickSettingLongClick,
+                                modifier = Modifier.padding(top = 4.dp)
                             )
                         }
                     }
-                } else {
-                    itemsIndexed(
-                        items = state.favoriteApps,
-                        key = { _, app -> app.key }
-                    ) { idx, app ->
-                        AppRowItem(
-                            app = app,
-                            iconCacheKey = prefs.iconCacheKey,
-                            circularIcons = prefs.circularIcons,
-                            cachedIcon = getCachedIcon(app.key),
-                            loadIcon = loadIcon,
-                            iconSize = prefs.iconSizeDp.dp,
-                            showIcon = prefs.showAppIcons,
-                            compactHitbox = true,
-                            onClick = { onAppClick(app) },
-                            onLongClick = { onAppLongClick(app) },
-                            modifier = Modifier
-                                .then(
-                                    if (idx == 0) {
-                                        Modifier.onSizeChanged { size ->
-                                            if (size.height > 0) {
-                                                measuredRowDp = with(density) { size.height.toDp().value }
-                                            }
-                                        }
-                                    } else {
-                                        Modifier
-                                    }
-                                )
-                                .animateItem(
-                                    fadeInSpec = tween(220),
-                                    placementSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                                    fadeOutSpec = tween(180)
-                                )
-                        )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun HomeIconsOnlyGrid(
+    apps: List<AppInfo>,
+    columns: Int,
+    iconCacheKey: String,
+    circularIcons: Boolean,
+    getCachedIcon: (String) -> ImageBitmap?,
+    loadIcon: suspend (AppInfo) -> ImageBitmap?,
+    onAppClick: (AppInfo) -> Unit,
+    onAppLongClick: (AppInfo) -> Unit
+) {
+    val rows = remember(apps, columns) { apps.chunked(columns.coerceAtLeast(1)) }
+    val tileSize = if (columns <= 2) 60.dp else 56.dp
+    val iconSize = if (columns <= 2) 48.dp else 44.dp
+    val spacing = if (columns <= 2) 16.dp else 14.dp
+    val tileShape = if (circularIcons) CircleShape else RoundedCornerShape(18.dp)
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(spacing),
+        modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)
+    ) {
+        rows.forEach { rowApps ->
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(spacing),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                rowApps.forEach { app ->
+                    val interactionSource = remember { MutableInteractionSource() }
+                    val isPressed by interactionSource.collectIsPressedAsState()
+                    val pressScale by animateFloatAsState(
+                        targetValue = if (isPressed) 0.90f else 1f,
+                        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+                        label = "icon_only_press_${app.key}"
+                    )
+                    val iconBitmap by produceState(
+                        initialValue = getCachedIcon(app.key),
+                        key1 = app.key,
+                        key2 = iconCacheKey
+                    ) {
+                        value = getCachedIcon(app.key) ?: loadIcon(app)
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .size(tileSize)
+                            .graphicsLayer {
+                                scaleX = pressScale
+                                scaleY = pressScale
+                            }
+                            .clip(tileShape)
+                            .background(Color(0x18FFFFFF))
+                            .border(0.75.dp, Color(0x26FFFFFF), tileShape)
+                            .combinedClickable(
+                                interactionSource = interactionSource,
+                                indication = null,
+                                onClick = { onAppClick(app) },
+                                onLongClick = { onAppLongClick(app) }
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val bmp = iconBitmap
+                        if (bmp != null) {
+                            Image(
+                                bitmap = bmp,
+                                contentDescription = app.label,
+                                modifier = Modifier
+                                    .size(iconSize)
+                                    .clip(if (circularIcons) CircleShape else RoundedCornerShape(14.dp))
+                            )
+                        } else {
+                            Text(
+                                text = app.sectionLetter.toString(),
+                                color = MnmlColors.PureWhite,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
                 }
             }

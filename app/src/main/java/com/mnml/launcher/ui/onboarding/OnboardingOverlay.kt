@@ -93,6 +93,7 @@ import com.mnml.launcher.data.icons.IconStyle
 import com.mnml.launcher.data.prefs.AppFont
 import com.mnml.launcher.data.prefs.AppLanguage
 import com.mnml.launcher.data.prefs.ClockStyle
+import com.mnml.launcher.data.prefs.HomeAppDisplayMode
 import com.mnml.launcher.data.wallpaper.BundledWallpaper
 import com.mnml.launcher.data.wallpaper.WallpaperCatalog
 import com.mnml.launcher.ui.LauncherUiState
@@ -121,7 +122,7 @@ fun OnboardingOverlay(
     onApplyWallpaperToLockScreen: (String, (Boolean) -> Unit) -> Unit,
     onClockStyleChange: (ClockStyle) -> Unit,
     onIconStyleChange: (IconStyle) -> Unit,
-    onShowAppIconsChange: (Boolean) -> Unit,
+    onHomeAppDisplayModeChange: (HomeAppDisplayMode) -> Unit,
     onOpenDefaultHome: () -> Unit,
     onOpenFavoritesPicker: () -> Unit,
     onOpenNotificationListenerSettings: () -> Unit,
@@ -202,7 +203,7 @@ fun OnboardingOverlay(
                     onApplyWallpaperToLockScreen = onApplyWallpaperToLockScreen,
                     onClockStyleChange = onClockStyleChange,
                     onIconStyleChange = onIconStyleChange,
-                    onShowAppIconsChange = onShowAppIconsChange
+                    onHomeAppDisplayModeChange = onHomeAppDisplayModeChange
                 )
                 else -> QuickSetupSlide(
                     state = state,
@@ -797,7 +798,7 @@ private fun PersonalizeSlide(
     onApplyWallpaperToLockScreen: (String, (Boolean) -> Unit) -> Unit,
     onClockStyleChange: (ClockStyle) -> Unit,
     onIconStyleChange: (IconStyle) -> Unit,
-    onShowAppIconsChange: (Boolean) -> Unit
+    onHomeAppDisplayModeChange: (HomeAppDisplayMode) -> Unit
 ) {
     val context = LocalContext.current
     val prefs = state.preferences
@@ -885,7 +886,7 @@ private fun PersonalizeSlide(
             appFont = prefs.appFont,
             clockStyle = prefs.clockStyle,
             iconStyle = prefs.iconStyle,
-            showAppIcons = prefs.showAppIcons,
+            displayMode = prefs.homeAppDisplayMode,
             isCz = isCz
         )
 
@@ -1157,42 +1158,52 @@ private fun PersonalizeSlide(
             }
         }
 
-        // 4. Icon appearance quick selector
+        // 4. Home app layout & icon style quick selectors
         Column(modifier = Modifier.fillMaxWidth()) {
-            OnboardingOptionLabel(if (isCz) "Ikony" else "Icons")
+            OnboardingOptionLabel(if (isCz) "Zobrazení aplikací" else "App layout")
             Spacer(modifier = Modifier.height(8.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                val isMono = prefs.showAppIcons && prefs.iconStyle !is IconStyle.System
-                val isOrig = prefs.showAppIcons && prefs.iconStyle is IconStyle.System
-                val isNone = !prefs.showAppIcons
-
                 OnboardingStyleChip(
-                    label = if (isCz) "Černobílé" else "Monochrome",
-                    selected = isMono,
-                    onClick = {
-                        onShowAppIconsChange(true)
-                        onIconStyleChange(IconStyle.Monochrome)
-                    },
+                    label = if (isCz) "Ikony + text" else "Icons + Text",
+                    selected = prefs.homeAppDisplayMode == HomeAppDisplayMode.ICON_AND_TEXT,
+                    onClick = { onHomeAppDisplayModeChange(HomeAppDisplayMode.ICON_AND_TEXT) },
                     modifier = Modifier.weight(1f)
                 )
                 OnboardingStyleChip(
-                    label = if (isCz) "Barevné" else "Original",
-                    selected = isOrig,
-                    onClick = {
-                        onShowAppIconsChange(true)
-                        onIconStyleChange(IconStyle.System)
-                    },
+                    label = if (isCz) "Jen text" else "Text only",
+                    selected = prefs.homeAppDisplayMode == HomeAppDisplayMode.TEXT_ONLY,
+                    onClick = { onHomeAppDisplayModeChange(HomeAppDisplayMode.TEXT_ONLY) },
                     modifier = Modifier.weight(1f)
                 )
                 OnboardingStyleChip(
-                    label = if (isCz) "Bez ikon" else "Text only",
-                    selected = isNone,
-                    onClick = { onShowAppIconsChange(false) },
+                    label = if (isCz) "Jen ikony" else "Icons only",
+                    selected = prefs.homeAppDisplayMode == HomeAppDisplayMode.ICONS_ONLY,
+                    onClick = { onHomeAppDisplayModeChange(HomeAppDisplayMode.ICONS_ONLY) },
                     modifier = Modifier.weight(1f)
                 )
+            }
+            if (prefs.homeAppDisplayMode != HomeAppDisplayMode.TEXT_ONLY) {
+                Spacer(modifier = Modifier.height(7.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    OnboardingStyleChip(
+                        label = if (isCz) "Černobílé ikony" else "Monochrome icons",
+                        selected = prefs.iconStyle !is IconStyle.System,
+                        onClick = { onIconStyleChange(IconStyle.Monochrome) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    OnboardingStyleChip(
+                        label = if (isCz) "Barevné ikony" else "Original icons",
+                        selected = prefs.iconStyle is IconStyle.System,
+                        onClick = { onIconStyleChange(IconStyle.System) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
 
@@ -1206,7 +1217,7 @@ private fun LiveStylePreviewCard(
     appFont: AppFont,
     clockStyle: ClockStyle,
     iconStyle: IconStyle,
-    showAppIcons: Boolean,
+    displayMode: HomeAppDisplayMode,
     isCz: Boolean
 ) {
     val previewFamily = remember(appFont) { fontFamilyFor(appFont) }
@@ -1303,64 +1314,109 @@ private fun LiveStylePreviewCard(
                 )
             }
 
-            // Right: Live Miniature Favorites list preview
-            Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.width(122.dp)
-            ) {
-                val sampleApps = if (isCz) {
-                    listOf(
-                        Triple("Zprávy", "Z", Color(0xFF4ADE80)),
-                        Triple("Spotify", "S", Color(0xFF22C55E)),
-                        Triple("Fotoaparát", "F", Color(0xFF60A5FA))
-                    )
-                } else {
-                    listOf(
-                        Triple("Messages", "M", Color(0xFF4ADE80)),
-                        Triple("Spotify", "S", Color(0xFF22C55E)),
-                        Triple("Camera", "C", Color(0xFF60A5FA))
-                    )
-                }
-                val isOriginalColor = iconStyle is IconStyle.System
-                sampleApps.forEach { (name, glyph, accentColor) ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        if (showAppIcons) {
-                            Box(
-                                modifier = Modifier
-                                    .size(20.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (isOriginalColor) accentColor.copy(alpha = 0.9f)
-                                        else Color.White.copy(alpha = 0.18f)
+            // Right: Live Miniature Favorites preview (List, Text-Only, or Icons-Only Grid)
+            val isOriginalColor = iconStyle is IconStyle.System
+            if (displayMode == HomeAppDisplayMode.ICONS_ONLY) {
+                val gridGlyphs = listOf(
+                    "M" to Color(0xFF4ADE80),
+                    "S" to Color(0xFF22C55E),
+                    "C" to Color(0xFF60A5FA),
+                    "Y" to Color(0xFFF87171)
+                )
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.width(106.dp)
+                ) {
+                    gridGlyphs.chunked(2).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            row.forEach { (glyph, accentColor) ->
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (isOriginalColor) accentColor.copy(alpha = 0.9f)
+                                            else Color.White.copy(alpha = 0.18f)
+                                        )
+                                        .border(
+                                            0.75.dp,
+                                            if (isOriginalColor) Color.Transparent else Color.White.copy(alpha = 0.30f),
+                                            CircleShape
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = glyph,
+                                        color = if (isOriginalColor) MnmlColors.OnLight else MnmlColors.PureWhite,
+                                        fontFamily = previewFamily,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold
                                     )
-                                    .border(
-                                        0.6.dp,
-                                        if (isOriginalColor) Color.Transparent else Color.White.copy(alpha = 0.28f),
-                                        CircleShape
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = glyph,
-                                    color = if (isOriginalColor) MnmlColors.OnLight else MnmlColors.PureWhite,
-                                    fontFamily = previewFamily,
-                                    fontSize = 9.5.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                }
                             }
                         }
-                        Text(
-                            text = name,
-                            color = MnmlColors.PureWhite,
-                            fontFamily = previewFamily,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                    }
+                }
+            } else {
+                val showIcons = displayMode == HomeAppDisplayMode.ICON_AND_TEXT
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(if (showIcons) 8.dp else 11.dp),
+                    modifier = Modifier.width(122.dp)
+                ) {
+                    val sampleApps = if (isCz) {
+                        listOf(
+                            Triple("Zprávy", "Z", Color(0xFF4ADE80)),
+                            Triple("Spotify", "S", Color(0xFF22C55E)),
+                            Triple("Fotoaparát", "F", Color(0xFF60A5FA))
                         )
+                    } else {
+                        listOf(
+                            Triple("Messages", "M", Color(0xFF4ADE80)),
+                            Triple("Spotify", "S", Color(0xFF22C55E)),
+                            Triple("Camera", "C", Color(0xFF60A5FA))
+                        )
+                    }
+                    sampleApps.forEach { (name, glyph, accentColor) ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (showIcons) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (isOriginalColor) accentColor.copy(alpha = 0.9f)
+                                            else Color.White.copy(alpha = 0.18f)
+                                        )
+                                        .border(
+                                            0.6.dp,
+                                            if (isOriginalColor) Color.Transparent else Color.White.copy(alpha = 0.28f),
+                                            CircleShape
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = glyph,
+                                        color = if (isOriginalColor) MnmlColors.OnLight else MnmlColors.PureWhite,
+                                        fontFamily = previewFamily,
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                            Text(
+                                text = name,
+                                color = MnmlColors.PureWhite,
+                                fontFamily = previewFamily,
+                                fontSize = if (showIcons) 12.5.sp else 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }

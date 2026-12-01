@@ -117,4 +117,48 @@ class WeatherParserTest {
         val decoded = com.mnml.launcher.data.weather.HourlyForecastCodec.decode(encoded)
         assertEquals(snapshot.hourlyForecast, decoded)
     }
+
+    @Test
+    fun parseForecastJsonExtracts5DailySlotsAndCodecRoundTrips() {
+        val baseSec = 1_764_547_200L
+        val times = (0 until 6).joinToString(",") { (baseSec + it * 86_400L).toString() }
+        val maxTemps = listOf(8.5, 10.2, 6.0, 4.4, 9.1, 11.0).joinToString(",")
+        val minTemps = listOf(1.2, 2.5, -1.0, -2.5, 3.0, 4.0).joinToString(",")
+        val codes = listOf(0, 2, 61, 73, 3, 0).joinToString(",")
+        val precips = listOf(0, 15, 80, 60, 10, 5).joinToString(",")
+
+        val json = """
+            {
+              "current": {
+                "temperature_2m": 6.0,
+                "weather_code": 0,
+                "is_day": 1
+              },
+              "daily": {
+                "time": [$times],
+                "weather_code": [$codes],
+                "temperature_2m_max": [$maxTemps],
+                "temperature_2m_min": [$minTemps],
+                "precipitation_probability_max": [$precips]
+              }
+            }
+        """.trimIndent()
+
+        val snapshot = OpenMeteoClient.parseForecastJson(
+            jsonBody = json,
+            locationLabel = "Prague",
+            nowMillis = baseSec * 1000L
+        )
+
+        assertEquals(5, snapshot.dailyForecast.size)
+        assertEquals("9°", snapshot.dailyForecast[0].formattedMax(TemperatureUnit.CELSIUS))
+        assertEquals("1°", snapshot.dailyForecast[0].formattedMin(TemperatureUnit.CELSIUS))
+        assertEquals(WeatherCondition.RAIN, snapshot.dailyForecast[2].condition)
+        assertEquals(80, snapshot.dailyForecast[2].precipitationProbability)
+        assertEquals(WeatherCondition.SNOW, snapshot.dailyForecast[3].condition)
+
+        val encoded = com.mnml.launcher.data.weather.DailyForecastCodec.encode(snapshot.dailyForecast)
+        val decoded = com.mnml.launcher.data.weather.DailyForecastCodec.decode(encoded)
+        assertEquals(snapshot.dailyForecast, decoded)
+    }
 }

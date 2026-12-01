@@ -47,6 +47,9 @@ class PreferencesRepository(private val context: Context) {
         val ICON_SIZE_DP = floatPreferencesKey("icon_size_dp")
         val APP_ROW_SPACING_DP = floatPreferencesKey("app_row_spacing_dp")
         val SHOW_APP_ICONS = booleanPreferencesKey("show_app_icons")
+        val HOME_APP_DISPLAY_MODE = stringPreferencesKey("home_app_display_mode")
+        val SHOW_QUICK_SETTINGS_ON_HOME = booleanPreferencesKey("show_quick_settings_on_home")
+        val QUICK_SETTING_TILES = stringPreferencesKey("quick_setting_tiles")
         val SHOW_WEATHER = booleanPreferencesKey("show_weather")
         val SHOW_CALENDAR = booleanPreferencesKey("show_calendar")
         val PIN_NOTES_ON_HOME = booleanPreferencesKey("pin_notes_on_home")
@@ -74,6 +77,7 @@ class PreferencesRepository(private val context: Context) {
         val CACHED_WEATHER_PROVIDER = stringPreferencesKey("cached_weather_provider")
         val CACHED_WEATHER_APPARENT_C = doublePreferencesKey("cached_weather_apparent_c")
         val CACHED_WEATHER_HOURLY = stringPreferencesKey("cached_weather_hourly")
+        val CACHED_WEATHER_DAILY = stringPreferencesKey("cached_weather_daily")
     }
 
     private companion object {
@@ -128,6 +132,15 @@ class PreferencesRepository(private val context: Context) {
             rawSearchOrder.split(LIST_SEPARATOR).filter { it.isNotBlank() }
         }
 
+        val showAppIconsRaw = prefs[Keys.SHOW_APP_ICONS] ?: true
+        val homeAppDisplayMode = prefs[Keys.HOME_APP_DISPLAY_MODE]
+            ?.let { runCatching { HomeAppDisplayMode.valueOf(it) }.getOrNull() }
+            ?: if (showAppIconsRaw) HomeAppDisplayMode.ICON_AND_TEXT else HomeAppDisplayMode.TEXT_ONLY
+
+        val quickSettingTiles = com.mnml.launcher.data.quicksettings.QuickSettingTile.decodeList(
+            prefs[Keys.QUICK_SETTING_TILES]
+        )
+
         val iconStyle = IconStyle.deserialize(prefs[Keys.ICON_STYLE])
         val widgets = WidgetCodec.decode(prefs[Keys.PLACED_WIDGETS_JSON])
 
@@ -148,7 +161,10 @@ class PreferencesRepository(private val context: Context) {
             homeTopOffsetDp = (prefs[Keys.HOME_TOP_OFFSET_DP] ?: 112f).coerceIn(36f, 220f),
             iconSizeDp = (prefs[Keys.ICON_SIZE_DP] ?: 40f).coerceIn(30f, 54f),
             appRowSpacingDp = (prefs[Keys.APP_ROW_SPACING_DP] ?: 2f).coerceIn(0f, 16f),
-            showAppIcons = prefs[Keys.SHOW_APP_ICONS] ?: true,
+            showAppIcons = homeAppDisplayMode != HomeAppDisplayMode.TEXT_ONLY,
+            homeAppDisplayMode = homeAppDisplayMode,
+            showQuickSettingsOnHome = prefs[Keys.SHOW_QUICK_SETTINGS_ON_HOME] ?: true,
+            quickSettingTiles = quickSettingTiles,
             showWeather = prefs[Keys.SHOW_WEATHER] ?: true,
             showCalendar = prefs[Keys.SHOW_CALENDAR] ?: true,
             pinNotesOnHome = prefs[Keys.PIN_NOTES_ON_HOME] ?: false,
@@ -184,7 +200,8 @@ class PreferencesRepository(private val context: Context) {
             updatedAtMillis = updatedAt,
             provider = provider,
             apparentTemperatureCelsius = prefs[Keys.CACHED_WEATHER_APPARENT_C],
-            hourlyForecast = com.mnml.launcher.data.weather.HourlyForecastCodec.decode(prefs[Keys.CACHED_WEATHER_HOURLY])
+            hourlyForecast = com.mnml.launcher.data.weather.HourlyForecastCodec.decode(prefs[Keys.CACHED_WEATHER_HOURLY]),
+            dailyForecast = com.mnml.launcher.data.weather.DailyForecastCodec.decode(prefs[Keys.CACHED_WEATHER_DAILY])
         )
     }
 
@@ -206,6 +223,8 @@ class PreferencesRepository(private val context: Context) {
             }
             prefs[Keys.CACHED_WEATHER_HOURLY] =
                 com.mnml.launcher.data.weather.HourlyForecastCodec.encode(snapshot.hourlyForecast)
+            prefs[Keys.CACHED_WEATHER_DAILY] =
+                com.mnml.launcher.data.weather.DailyForecastCodec.encode(snapshot.dailyForecast)
         }
     }
 
@@ -352,7 +371,34 @@ class PreferencesRepository(private val context: Context) {
     }
 
     suspend fun setShowAppIcons(show: Boolean) {
-        context.dataStore.edit { prefs -> prefs[Keys.SHOW_APP_ICONS] = show }
+        context.dataStore.edit { prefs ->
+            prefs[Keys.SHOW_APP_ICONS] = show
+            prefs[Keys.HOME_APP_DISPLAY_MODE] = if (show) {
+                HomeAppDisplayMode.ICON_AND_TEXT.name
+            } else {
+                HomeAppDisplayMode.TEXT_ONLY.name
+            }
+        }
+    }
+
+    suspend fun setHomeAppDisplayMode(mode: HomeAppDisplayMode) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.HOME_APP_DISPLAY_MODE] = mode.name
+            prefs[Keys.SHOW_APP_ICONS] = mode != HomeAppDisplayMode.TEXT_ONLY
+        }
+    }
+
+    suspend fun setShowQuickSettingsOnHome(show: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.SHOW_QUICK_SETTINGS_ON_HOME] = show
+        }
+    }
+
+    suspend fun saveQuickSettingTiles(tiles: List<com.mnml.launcher.data.quicksettings.QuickSettingTile>) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.QUICK_SETTING_TILES] =
+                com.mnml.launcher.data.quicksettings.QuickSettingTile.encodeList(tiles)
+        }
     }
 
     suspend fun setShowWeather(show: Boolean) {

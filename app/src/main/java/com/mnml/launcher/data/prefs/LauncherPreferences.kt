@@ -42,6 +42,12 @@ enum class AppFont(val displayName: String) {
     DOTO("Doto (Dot Matrix)")
 }
 
+enum class HomeAppDisplayMode {
+    ICON_AND_TEXT,
+    TEXT_ONLY,
+    ICONS_ONLY
+}
+
 @Immutable
 data class LauncherPreferences(
     val favoriteApps: List<String> = emptyList(),
@@ -61,6 +67,10 @@ data class LauncherPreferences(
     val iconSizeDp: Float = 40f,
     val appRowSpacingDp: Float = 2f,
     val showAppIcons: Boolean = true,
+    val homeAppDisplayMode: HomeAppDisplayMode = HomeAppDisplayMode.ICON_AND_TEXT,
+    val showQuickSettingsOnHome: Boolean = true,
+    val quickSettingTiles: List<com.mnml.launcher.data.quicksettings.QuickSettingTile> =
+        com.mnml.launcher.data.quicksettings.QuickSettingTile.DEFAULT_TILES,
     val showWeather: Boolean = true,
     val showCalendar: Boolean = true,
     val pinNotesOnHome: Boolean = false,

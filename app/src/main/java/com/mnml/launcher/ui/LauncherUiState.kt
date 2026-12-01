@@ -37,6 +37,7 @@ data class LauncherUiState(
     val isWeatherPopupOpen: Boolean = false,
     val isFavoritesPickerOpen: Boolean = false,
     val isSearchTargetsPickerOpen: Boolean = false,
+    val isQuickSettingsPickerOpen: Boolean = false,
     val isWidgetPickerOpen: Boolean = false,
     val availableWidgetGroups: List<AvailableWidgetGroup> = emptyList(),
     val selectedAppForActions: AppInfo? = null,
@@ -55,6 +56,8 @@ data class LauncherUiState(
     val requestedEditNoteId: String? = null,
     val activeMedia: ActiveMediaState? = null,
     val isMediaListenerEnabled: Boolean = false,
+    val quickSettings: com.mnml.launcher.data.quicksettings.QuickSettingsUiState =
+        com.mnml.launcher.data.quicksettings.QuickSettingsUiState(),
     val currentVersionName: String = BuildConfig.VERSION_NAME,
     val updateStatus: UpdateStatus = UpdateStatus.Idle,
     val isDefaultHome: Boolean = true,

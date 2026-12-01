@@ -56,6 +56,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val calendarRepo = CalendarRepository(application)
     private val notesRepo = NotesRepository(application)
     private val updateRepo = GitHubUpdateRepository(application)
+    private val quickSettingsController =
+        com.mnml.launcher.data.quicksettings.QuickSettingsController(application)
     val widgetManager = LauncherWidgetManager(application)
 
     private val _uiState = MutableStateFlow(
@@ -73,6 +75,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         observeWeatherCache()
         observeNotes()
         observeMedia()
+        observeQuickSettings()
         observeCalendarProvider()
         refreshDynamicStatus()
     }
@@ -81,6 +84,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             MnmlMediaController.activeMedia.collect { media ->
                 _uiState.update { it.copy(activeMedia = media) }
+            }
+        }
+    }
+
+    private fun observeQuickSettings() {
+        viewModelScope.launch {
+            quickSettingsController.state.collect { qs ->
+                _uiState.update { it.copy(quickSettings = qs) }
             }
         }
     }
@@ -168,6 +179,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun refreshDynamicStatus() {
         val prefs = _uiState.value.preferences
         MnmlMediaController.refreshSessions(getApplication())
+        quickSettingsController.refreshState()
         _uiState.update {
             it.copy(
                 nowMillis = System.currentTimeMillis(),
@@ -346,6 +358,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val w = _uiState.value.weather
         val needsFresh = w == null ||
             w.hourlyForecast.isEmpty() ||
+            w.dailyForecast.isEmpty() ||
             (System.currentTimeMillis() - w.updatedAtMillis) > 15L * 60L * 1000L
         if (needsFresh) {
             refreshWeather(force = true)
@@ -380,6 +393,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun closeSearchTargetsPicker() {
         _uiState.update { it.copy(isSearchTargetsPickerOpen = false) }
+    }
+
+    fun openQuickSettingsPicker() {
+        _uiState.update { it.copy(isQuickSettingsPickerOpen = true) }
+    }
+
+    fun closeQuickSettingsPicker() {
+        _uiState.update { it.copy(isQuickSettingsPickerOpen = false) }
     }
 
     fun openWidgetPicker() {
@@ -436,6 +457,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             }
             s.isWidgetPickerOpen -> {
                 closeWidgetPicker()
+                true
+            }
+            s.isQuickSettingsPickerOpen -> {
+                closeQuickSettingsPicker()
                 true
             }
             s.isSearchTargetsPickerOpen -> {
@@ -931,6 +956,38 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { prefsRepo.setShowAppIcons(show) }
     }
 
+    fun setHomeAppDisplayMode(mode: com.mnml.launcher.data.prefs.HomeAppDisplayMode) {
+        viewModelScope.launch { prefsRepo.setHomeAppDisplayMode(mode) }
+    }
+
+    fun setShowQuickSettingsOnHome(show: Boolean) {
+        viewModelScope.launch { prefsRepo.setShowQuickSettingsOnHome(show) }
+    }
+
+    fun toggleQuickSettingTile(tile: com.mnml.launcher.data.quicksettings.QuickSettingTile) {
+        viewModelScope.launch {
+            val current = _uiState.value.preferences.quickSettingTiles.toMutableList()
+            if (tile in current) {
+                if (current.size > 1) current.remove(tile)
+            } else if (current.size < com.mnml.launcher.data.quicksettings.QuickSettingTile.MAX_TILES) {
+                current.add(tile)
+            }
+            prefsRepo.saveQuickSettingTiles(current)
+        }
+    }
+
+    fun commitQuickSettingTilesOrder(tiles: List<com.mnml.launcher.data.quicksettings.QuickSettingTile>) {
+        viewModelScope.launch { prefsRepo.saveQuickSettingTiles(tiles) }
+    }
+
+    fun onQuickSettingClick(tile: com.mnml.launcher.data.quicksettings.QuickSettingTile) {
+        quickSettingsController.onTileClick(tile)
+    }
+
+    fun onQuickSettingLongClick(tile: com.mnml.launcher.data.quicksettings.QuickSettingTile) {
+        quickSettingsController.onTileLongClick(tile)
+    }
+
     fun setShowWeather(show: Boolean) {
         viewModelScope.launch { prefsRepo.setShowWeather(show) }
     }
@@ -1017,5 +1074,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     override fun onCleared() {
         super.onCleared()
         appRepo.close()
+        quickSettingsController.close()
     }
 }

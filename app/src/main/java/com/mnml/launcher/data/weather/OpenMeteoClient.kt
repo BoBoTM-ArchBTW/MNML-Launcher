@@ -27,7 +27,8 @@ object OpenMeteoClient {
             "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f" +
                 "&current=temperature_2m,apparent_temperature,weather_code,is_day" +
                 "&hourly=temperature_2m,weather_code,is_day,precipitation_probability" +
-                "&timeformat=unixtime&forecast_hours=14",
+                "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max" +
+                "&timeformat=unixtime&timezone=auto&forecast_hours=14&forecast_days=6",
             latitude,
             longitude
         )
@@ -67,6 +68,8 @@ object OpenMeteoClient {
             .take(12)
             .ifEmpty { parsedHourly.take(12) }
 
+        val parsedDaily = parseDailyArray(root.optJSONObject("daily")).take(5)
+
         return WeatherSnapshot(
             temperatureCelsius = tempC,
             weatherCode = code,
@@ -75,7 +78,8 @@ object OpenMeteoClient {
             updatedAtMillis = nowMillis,
             provider = WeatherProvider.OPEN_METEO,
             apparentTemperatureCelsius = apparentC,
-            hourlyForecast = upcomingHourly
+            hourlyForecast = upcomingHourly,
+            dailyForecast = parsedDaily
         )
     }
 
@@ -108,6 +112,42 @@ object OpenMeteoClient {
                         temperatureCelsius = t,
                         weatherCode = c,
                         isDay = day,
+                        precipitationProbability = precip
+                    )
+                )
+            }
+        }
+    }
+
+    private fun parseDailyArray(daily: JSONObject?): List<DailyForecastPoint> {
+        if (daily == null) return emptyList()
+        val times = daily.optJSONArray("time") ?: return emptyList()
+        val codes = daily.optJSONArray("weather_code") ?: return emptyList()
+        val maxTemps = daily.optJSONArray("temperature_2m_max") ?: return emptyList()
+        val minTemps = daily.optJSONArray("temperature_2m_min") ?: return emptyList()
+        val precips = daily.optJSONArray("precipitation_probability_max")
+        val count = minOf(times.length(), codes.length(), maxTemps.length(), minTemps.length())
+        if (count <= 0) return emptyList()
+
+        return buildList(count) {
+            for (i in 0 until count) {
+                val epochSec = times.optLong(i, -1L)
+                if (epochSec <= 0L) continue
+                val maxT = maxTemps.optDouble(i, Double.NaN)
+                val minT = minTemps.optDouble(i, Double.NaN)
+                if (maxT.isNaN() || minT.isNaN()) continue
+                val c = codes.optInt(i, 3)
+                val precip = if (precips != null && !precips.isNull(i)) {
+                    precips.optInt(i, -1).takeIf { it in 0..100 }
+                } else {
+                    null
+                }
+                add(
+                    DailyForecastPoint(
+                        epochMillis = epochSec * 1000L,
+                        weatherCode = c,
+                        tempMaxCelsius = maxT,
+                        tempMinCelsius = minT,
                         precipitationProbability = precip
                     )
                 )

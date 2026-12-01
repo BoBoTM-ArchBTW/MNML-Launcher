@@ -1,16 +1,24 @@
 package com.mnml.launcher.ui.home
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,19 +43,24 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.mnml.launcher.data.prefs.TemperatureUnit
+import com.mnml.launcher.data.weather.DailyForecastPoint
 import com.mnml.launcher.data.weather.HourlyForecastPoint
 import com.mnml.launcher.data.weather.WeatherCodeMapper
 import com.mnml.launcher.data.weather.WeatherCondition
@@ -59,9 +72,14 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+private enum class ForecastRangeTab {
+    HOURLY_12H,
+    DAILY_5D
+}
+
 /**
- * Pure B&W minimalist 12-hour hourly weather forecast popup shown when tapping the weather chip
- * under the Home clock.
+ * Pure B&W minimalist weather forecast popup with instant 12-hour / 5-day switcher
+ * shown when tapping the weather chip under the Home clock.
  */
 @Composable
 fun WeatherForecastDialog(
@@ -77,12 +95,21 @@ fun WeatherForecastDialog(
     val strings = LocalStrings.current
     val isCz = strings.isCzech
     val zone = remember { ZoneId.systemDefault() }
+    val locale = remember(isCz) { if (isCz) Locale("cs", "CZ") else Locale.US }
     val hourFormatter = remember(use24HourClock) {
         DateTimeFormatter.ofPattern(if (use24HourClock) "HH:mm" else "h a", Locale.US)
     }
     val updatedFormatter = remember(use24HourClock) {
         DateTimeFormatter.ofPattern(if (use24HourClock) "HH:mm" else "h:mm a", Locale.US)
     }
+    val dayOfWeekFormatter = remember(locale) {
+        DateTimeFormatter.ofPattern("EEE", locale)
+    }
+    val shortDateFormatter = remember(isCz, locale) {
+        DateTimeFormatter.ofPattern(if (isCz) "d. M." else "MMM d", locale)
+    }
+
+    var selectedTab by remember { mutableStateOf(ForecastRangeTab.HOURLY_12H) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -220,65 +247,113 @@ fun WeatherForecastDialog(
                 )
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
             HorizontalDivider(
                 color = MnmlColors.Divider,
                 modifier = Modifier.padding(horizontal = 18.dp)
             )
             Spacer(modifier = Modifier.height(12.dp))
 
-            // 12-hour forecast section label
-            Text(
-                text = if (isCz) "PŘEDPOVĚĎ NA 12 HODIN" else "NEXT 12 HOURS",
-                color = MnmlColors.MutedWhite,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.8.sp,
-                modifier = Modifier.padding(horizontal = 18.dp)
-            )
+            // Segmented Switcher: 12 Hours / 5 Days
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MnmlColors.ElevatedSurface)
+                    .border(0.6.dp, MnmlColors.SubtleBorder, RoundedCornerShape(14.dp))
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                ForecastTabPill(
+                    label = if (isCz) "12 hodin" else "12 Hours",
+                    selected = selectedTab == ForecastRangeTab.HOURLY_12H,
+                    onClick = { selectedTab = ForecastRangeTab.HOURLY_12H },
+                    modifier = Modifier.weight(1f)
+                )
+                ForecastTabPill(
+                    label = if (isCz) "5 dní" else "5 Days",
+                    selected = selectedTab == ForecastRangeTab.DAILY_5D,
+                    onClick = { selectedTab = ForecastRangeTab.DAILY_5D },
+                    modifier = Modifier.weight(1f)
+                )
+            }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            val hourly = weather?.hourlyForecast.orEmpty()
-            if (hourly.isNotEmpty()) {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 18.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    itemsIndexed(hourly) { index, point ->
-                        HourlyForecastTile(
-                            point = point,
-                            isFirst = index == 0,
-                            hourLabel = if (index == 0) {
-                                if (isCz) "Teď" else "Now"
-                            } else {
-                                Instant.ofEpochMilli(point.epochMillis)
-                                    .atZone(zone)
-                                    .format(hourFormatter)
-                            },
-                            temperatureUnit = temperatureUnit
-                        )
+            AnimatedContent(
+                targetState = selectedTab,
+                transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
+                label = "forecast_tab_content"
+            ) { tab ->
+                when (tab) {
+                    ForecastRangeTab.HOURLY_12H -> {
+                        val hourly = weather?.hourlyForecast.orEmpty()
+                        if (hourly.isNotEmpty()) {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 18.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                itemsIndexed(hourly) { index, point ->
+                                    HourlyForecastTile(
+                                        point = point,
+                                        isFirst = index == 0,
+                                        hourLabel = if (index == 0) {
+                                            if (isCz) "Teď" else "Now"
+                                        } else {
+                                            Instant.ofEpochMilli(point.epochMillis)
+                                                .atZone(zone)
+                                                .format(hourFormatter)
+                                        },
+                                        temperatureUnit = temperatureUnit
+                                    )
+                                }
+                            }
+                        } else {
+                            ForecastLoadingState(
+                                isRefreshing = isRefreshing,
+                                text = if (isCz) "Načítám hodinovou předpověď…" else "Loading hourly forecast…"
+                            )
+                        }
                     }
-                }
-            } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 18.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (isRefreshing) {
-                        CircularProgressIndicator(
-                            strokeWidth = 2.dp,
-                            color = MnmlColors.PureWhite,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    } else {
-                        Text(
-                            text = if (isCz) "Načítám hodinovou předpověď…" else "Loading hourly forecast…",
-                            color = MnmlColors.MutedWhite,
-                            fontSize = 13.sp
-                        )
+
+                    ForecastRangeTab.DAILY_5D -> {
+                        val daily = weather?.dailyForecast.orEmpty()
+                        if (daily.isNotEmpty()) {
+                            val overallMin = daily.minOf { it.tempMinCelsius }
+                            val overallMax = daily.maxOf { it.tempMaxCelsius }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 18.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                daily.forEachIndexed { index, point ->
+                                    val zoned = Instant.ofEpochMilli(point.epochMillis).atZone(zone)
+                                    val dayLabel = when (index) {
+                                        0 -> if (isCz) "Dnes" else "Today"
+                                        1 -> if (isCz) "Zítra" else "Tomorrow"
+                                        else -> zoned.format(dayOfWeekFormatter)
+                                            .replaceFirstChar { it.titlecase(locale) }
+                                    }
+                                    val dateSubLabel = zoned.format(shortDateFormatter)
+                                    DailyForecastRow(
+                                        point = point,
+                                        dayLabel = dayLabel,
+                                        dateLabel = dateSubLabel,
+                                        isToday = index == 0,
+                                        overallMinC = overallMin,
+                                        overallMaxC = overallMax,
+                                        temperatureUnit = temperatureUnit
+                                    )
+                                }
+                            }
+                        } else {
+                            ForecastLoadingState(
+                                isRefreshing = isRefreshing,
+                                text = if (isCz) "Načítám 5denní předpověď…" else "Loading 5-day forecast…"
+                            )
+                        }
                     }
                 }
             }
@@ -295,7 +370,7 @@ fun WeatherForecastDialog(
             ) {
                 val updatedLabel = weather?.let { w ->
                     val t = Instant.ofEpochMilli(w.updatedAtMillis).atZone(zone).format(updatedFormatter)
-                    if (isCz) "Open-Meteo · $t" else "Open-Meteo · $t"
+                    "Open-Meteo · $t"
                 } ?: "Open-Meteo"
 
                 Text(
@@ -320,6 +395,166 @@ fun WeatherForecastDialog(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun ForecastTabPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(11.dp))
+            .background(if (selected) MnmlColors.PureWhite else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = if (selected) MnmlColors.OnLight else MnmlColors.MutedWhite,
+            fontSize = 12.5.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+        )
+    }
+}
+
+@Composable
+private fun ForecastLoadingState(
+    isRefreshing: Boolean,
+    text: String
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp, vertical = 18.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        if (isRefreshing) {
+            CircularProgressIndicator(
+                strokeWidth = 2.dp,
+                color = MnmlColors.PureWhite,
+                modifier = Modifier.size(20.dp)
+            )
+        } else {
+            Text(
+                text = text,
+                color = MnmlColors.MutedWhite,
+                fontSize = 13.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun DailyForecastRow(
+    point: DailyForecastPoint,
+    dayLabel: String,
+    dateLabel: String,
+    isToday: Boolean,
+    overallMinC: Double,
+    overallMaxC: Double,
+    temperatureUnit: TemperatureUnit
+) {
+    val span = (overallMaxC - overallMinC).coerceAtLeast(1.0)
+    val startFraction = ((point.tempMinCelsius - overallMinC) / span).toFloat().coerceIn(0f, 1f)
+    val endFraction = ((point.tempMaxCelsius - overallMinC) / span).toFloat().coerceIn(startFraction, 1f)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (isToday) Color(0x1CFFFFFF) else MnmlColors.ElevatedSurface)
+            .border(
+                width = if (isToday) 0.85.dp else 0.5.dp,
+                color = if (isToday) Color(0x44FFFFFF) else MnmlColors.SubtleBorder,
+                shape = RoundedCornerShape(14.dp)
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.width(68.dp)) {
+            Text(
+                text = dayLabel,
+                color = MnmlColors.PureWhite,
+                fontSize = 13.sp,
+                fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = dateLabel,
+                color = MnmlColors.MutedWhite,
+                fontSize = 10.5.sp,
+                maxLines = 1
+            )
+        }
+
+        Row(
+            modifier = Modifier.width(56.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = popupWeatherIconFor(point.condition),
+                contentDescription = null,
+                tint = MnmlColors.PureWhite,
+                modifier = Modifier.size(18.dp)
+            )
+            val precip = point.precipitationProbability ?: 0
+            if (precip > 0) {
+                Text(
+                    text = "$precip%",
+                    color = MnmlColors.MutedWhite,
+                    fontSize = 10.5.sp,
+                    maxLines = 1
+                )
+            }
+        }
+
+        Text(
+            text = point.formattedMin(temperatureUnit),
+            color = MnmlColors.MutedWhite,
+            fontSize = 12.5.sp,
+            textAlign = TextAlign.End,
+            modifier = Modifier.width(30.dp)
+        )
+
+        Spacer(modifier = Modifier.width(8.dp))
+
+        BoxWithConstraints(
+            modifier = Modifier
+                .weight(1f)
+                .height(5.dp)
+                .clip(CircleShape)
+                .background(Color(0x26FFFFFF))
+        ) {
+            val totalW = maxWidth
+            val barStart = totalW * startFraction
+            val barWidth = (totalW * (endFraction - startFraction)).coerceAtLeast(8.dp)
+            Box(
+                modifier = Modifier
+                    .offset(x = barStart)
+                    .width(barWidth)
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(if (isToday) MnmlColors.PureWhite else MnmlColors.SoftWhite.copy(alpha = 0.85f))
+            )
+        }
+
+        Spacer(modifier = Modifier.width(8.dp))
+
+        Text(
+            text = point.formattedMax(temperatureUnit),
+            color = MnmlColors.PureWhite,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.End,
+            modifier = Modifier.width(32.dp)
+        )
     }
 }
 

@@ -42,6 +42,30 @@ data class HourlyForecastPoint(
 }
 
 @Immutable
+data class DailyForecastPoint(
+    val epochMillis: Long,
+    val weatherCode: Int,
+    val tempMaxCelsius: Double,
+    val tempMinCelsius: Double,
+    val precipitationProbability: Int? = null
+) {
+    val condition: WeatherCondition
+        get() = WeatherCodeMapper.toCondition(weatherCode, isDay = true)
+
+    fun formattedMax(unit: TemperatureUnit): String = formatTemp(tempMaxCelsius, unit)
+
+    fun formattedMin(unit: TemperatureUnit): String = formatTemp(tempMinCelsius, unit)
+
+    private fun formatTemp(celsius: Double, unit: TemperatureUnit): String {
+        val value = when (unit) {
+            TemperatureUnit.CELSIUS -> celsius
+            TemperatureUnit.FAHRENHEIT -> celsius * 9.0 / 5.0 + 32.0
+        }
+        return "${value.roundToInt()}°"
+    }
+}
+
+@Immutable
 data class WeatherSnapshot(
     val temperatureCelsius: Double,
     val weatherCode: Int,
@@ -51,7 +75,8 @@ data class WeatherSnapshot(
     val provider: WeatherProvider = WeatherProvider.OPEN_METEO,
     val conditionOverride: WeatherCondition? = null,
     val apparentTemperatureCelsius: Double? = null,
-    val hourlyForecast: List<HourlyForecastPoint> = emptyList()
+    val hourlyForecast: List<HourlyForecastPoint> = emptyList(),
+    val dailyForecast: List<DailyForecastPoint> = emptyList()
 ) {
     val condition: WeatherCondition
         get() = conditionOverride ?: WeatherCodeMapper.toCondition(weatherCode, isDay)
@@ -95,6 +120,33 @@ object HourlyForecastCodec {
                 temperatureCelsius = temp,
                 weatherCode = code,
                 isDay = isDay,
+                precipitationProbability = precip
+            )
+        }
+    }
+}
+
+object DailyForecastCodec {
+    fun encode(items: List<DailyForecastPoint>): String =
+        items.joinToString(";") { p ->
+            "${p.epochMillis},${p.weatherCode},${p.tempMaxCelsius},${p.tempMinCelsius},${p.precipitationProbability ?: -1}"
+        }
+
+    fun decode(raw: String?): List<DailyForecastPoint> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return raw.split(";").mapNotNull { entry ->
+            val parts = entry.split(",")
+            if (parts.size < 4) return@mapNotNull null
+            val epoch = parts[0].toLongOrNull() ?: return@mapNotNull null
+            val code = parts[1].toIntOrNull() ?: return@mapNotNull null
+            val maxC = parts[2].toDoubleOrNull() ?: return@mapNotNull null
+            val minC = parts[3].toDoubleOrNull() ?: return@mapNotNull null
+            val precip = parts.getOrNull(4)?.toIntOrNull()?.takeIf { it >= 0 }
+            DailyForecastPoint(
+                epochMillis = epoch,
+                weatherCode = code,
+                tempMaxCelsius = maxC,
+                tempMinCelsius = minC,
                 precipitationProbability = precip
             )
         }

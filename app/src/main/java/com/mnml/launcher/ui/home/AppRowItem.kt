@@ -97,7 +97,12 @@ fun AppRowItem(
             onClick = onClick,
             onLongClick = onLongClick
         )
-        .padding(start = 4.dp, end = if (compactHitbox) 16.dp else 4.dp, top = 9.dp, bottom = 9.dp)
+        .padding(
+            start = 4.dp,
+            end = if (compactHitbox) 16.dp else 4.dp,
+            top = if (showIcon) 9.dp else 13.dp,
+            bottom = if (showIcon) 9.dp else 13.dp
+        )
 
     Box(
         modifier = modifier.fillMaxWidth(),
@@ -151,9 +156,9 @@ fun AppRowItem(
                 style = TextStyle(
                     fontFamily = com.mnml.launcher.ui.theme.LocalAppFontFamily.current,
                     color = MnmlColors.PureWhite,
-                    fontSize = if (showIcon) 16.sp else 18.sp,
+                    fontSize = if (showIcon) 16.sp else 19.sp,
                     fontWeight = FontWeight.Normal,
-                    letterSpacing = 0.1.sp,
+                    letterSpacing = if (showIcon) 0.1.sp else 0.2.sp,
                     shadow = WallpaperTextShadow
                 ),
                 maxLines = 1,

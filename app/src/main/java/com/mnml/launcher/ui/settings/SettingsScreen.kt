@@ -61,6 +61,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Checkbox
@@ -110,9 +111,11 @@ import com.mnml.launcher.data.feedback.FeedbackType
 import com.mnml.launcher.data.icons.IconStyle
 import com.mnml.launcher.data.prefs.AppFont
 import com.mnml.launcher.data.prefs.AppLanguage
+import com.mnml.launcher.data.prefs.HomeAppDisplayMode
 import com.mnml.launcher.data.prefs.TemperatureUnit
 import com.mnml.launcher.data.prefs.UpdateChannel
 import com.mnml.launcher.data.prefs.WeatherMode
+import com.mnml.launcher.data.quicksettings.QuickSettingTile
 import com.mnml.launcher.data.search.InAppSearchCatalog
 import com.mnml.launcher.data.search.SearchTarget
 import com.mnml.launcher.data.update.ReleaseNotesFormatter
@@ -123,6 +126,7 @@ import com.mnml.launcher.data.wallpaper.WallpaperTarget
 import com.mnml.launcher.data.weather.CitySearchResult
 import com.mnml.launcher.ui.LauncherUiState
 import com.mnml.launcher.ui.home.AppRowItem
+import com.mnml.launcher.ui.home.quickSettingIconFor
 import com.mnml.launcher.ui.theme.LocalAppFontFamily
 import com.mnml.launcher.ui.theme.LocalStrings
 import com.mnml.launcher.ui.theme.MnmlColors
@@ -158,6 +162,7 @@ fun SettingsScreen(
     onOpenDefaultHome: () -> Unit,
     onOpenFavoritesPicker: () -> Unit,
     onOpenSearchTargetsPicker: () -> Unit,
+    onOpenQuickSettingsPicker: () -> Unit,
     onSelectWallpaper: (String?) -> Unit,
     onImportCustomWallpaper: (Uri, (String?) -> Unit) -> Unit,
     onApplyWallpaper: (wallpaperId: String, target: WallpaperTarget, onComplete: (Boolean) -> Unit) -> Unit,
@@ -170,10 +175,12 @@ fun SettingsScreen(
     onTemperatureUnitChange: (TemperatureUnit) -> Unit,
     onRequestCalendarPermission: () -> Unit,
     onToggleCalendar: (Long) -> Unit,
+    onHomeAppDisplayModeChange: (HomeAppDisplayMode) -> Unit,
     onIconStyleChange: (IconStyle) -> Unit,
     onAppFontChange: (AppFont) -> Unit,
     onAutoMonochromeUnthemedChange: (Boolean) -> Unit,
     onCircularIconsChange: (Boolean) -> Unit,
+    onShowQuickSettingsChange: (Boolean) -> Unit,
     onHideAlphabetChange: (Boolean) -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
     onOpenNotificationListenerSettings: () -> Unit,
@@ -276,6 +283,8 @@ fun SettingsScreen(
                     state = state,
                     onOpenFavoritesPicker = onOpenFavoritesPicker,
                     onOpenSearchTargetsPicker = onOpenSearchTargetsPicker,
+                    onOpenQuickSettingsPicker = onOpenQuickSettingsPicker,
+                    onShowQuickSettingsChange = onShowQuickSettingsChange,
                     onHideAlphabetChange = onHideAlphabetChange,
                     onOpenAccessibilitySettings = onOpenAccessibilitySettings,
                     onOpenNotificationListenerSettings = onOpenNotificationListenerSettings,
@@ -291,6 +300,7 @@ fun SettingsScreen(
 
                 SettingsPage.ICONS_AND_THEME -> IconsAndThemePage(
                     state = state,
+                    onHomeAppDisplayModeChange = onHomeAppDisplayModeChange,
                     onIconStyleChange = onIconStyleChange,
                     onAppFontChange = onAppFontChange,
                     onAutoMonochromeUnthemedChange = onAutoMonochromeUnthemedChange,
@@ -493,6 +503,8 @@ private fun HomeAndGesturesPage(
     state: LauncherUiState,
     onOpenFavoritesPicker: () -> Unit,
     onOpenSearchTargetsPicker: () -> Unit,
+    onOpenQuickSettingsPicker: () -> Unit,
+    onShowQuickSettingsChange: (Boolean) -> Unit,
     onHideAlphabetChange: (Boolean) -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
     onOpenNotificationListenerSettings: () -> Unit,
@@ -506,6 +518,29 @@ private fun HomeAndGesturesPage(
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
+        item {
+            SettingsSectionLabel(if (strings.isCzech) "Rychlé nastavení na ploše" else "Home Quick Settings")
+            Spacer(modifier = Modifier.height(8.dp))
+            SettingsGroupCard {
+                Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                    ToggleRow(
+                        label = if (strings.isCzech) "Zobrazit kruhy rychlého nastavení" else "Show right-side Quick Settings",
+                        checked = prefs.showQuickSettingsOnHome,
+                        onCheckedChange = onShowQuickSettingsChange
+                    )
+                }
+                if (prefs.showQuickSettingsOnHome) {
+                    GroupDivider()
+                    SettingsNavRow(
+                        icon = Icons.Rounded.Tune,
+                        title = if (strings.isCzech) "Upravit tlačítka rychlého nastavení" else "Customize Quick Settings",
+                        subtitle = "${prefs.quickSettingTiles.size}/${QuickSettingTile.MAX_TILES}",
+                        onClick = onOpenQuickSettingsPicker
+                    )
+                }
+            }
+        }
+
         item {
             SettingsSectionLabel(strings.homeAndGesturesTitle)
             Spacer(modifier = Modifier.height(8.dp))
@@ -573,7 +608,7 @@ private fun HomeAndGesturesPage(
                 SettingsNavRow(
                     icon = Icons.Rounded.Star,
                     title = strings.manageFavorites,
-                    subtitle = "${state.favoriteApps.size}",
+                    subtitle = "${state.favoriteApps.size}/${com.mnml.launcher.data.apps.AppListLogic.MAX_FAVORITES}",
                     onClick = onOpenFavoritesPicker
                 )
                 GroupDivider()
@@ -998,6 +1033,7 @@ private fun WallpaperThumbTile(
 @Composable
 private fun IconsAndThemePage(
     state: LauncherUiState,
+    onHomeAppDisplayModeChange: (HomeAppDisplayMode) -> Unit,
     onIconStyleChange: (IconStyle) -> Unit,
     onAppFontChange: (AppFont) -> Unit,
     onAutoMonochromeUnthemedChange: (Boolean) -> Unit,
@@ -1011,6 +1047,60 @@ private fun IconsAndThemePage(
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
+        // Home Screen App Display Mode (Icons + Text / Text Only / Icons Only)
+        item {
+            SettingsSectionLabel(if (strings.isCzech) "Zobrazení aplikací na ploše" else "Home app display")
+            Spacer(modifier = Modifier.height(8.dp))
+            SettingsGroupCard(padding = 14.dp) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SegmentedChip(
+                        label = if (strings.isCzech) "Ikony + text" else "Icons + Text",
+                        selected = prefs.homeAppDisplayMode == HomeAppDisplayMode.ICON_AND_TEXT,
+                        onClick = { onHomeAppDisplayModeChange(HomeAppDisplayMode.ICON_AND_TEXT) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    SegmentedChip(
+                        label = if (strings.isCzech) "Jen text" else "Text only",
+                        selected = prefs.homeAppDisplayMode == HomeAppDisplayMode.TEXT_ONLY,
+                        onClick = { onHomeAppDisplayModeChange(HomeAppDisplayMode.TEXT_ONLY) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    SegmentedChip(
+                        label = if (strings.isCzech) "Jen ikony" else "Icons only",
+                        selected = prefs.homeAppDisplayMode == HomeAppDisplayMode.ICONS_ONLY,
+                        onClick = { onHomeAppDisplayModeChange(HomeAppDisplayMode.ICONS_ONLY) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = when (prefs.homeAppDisplayMode) {
+                        HomeAppDisplayMode.ICON_AND_TEXT -> if (strings.isCzech) {
+                            "Klasický čistý seznam ikon s názvy aplikací."
+                        } else {
+                            "Classic minimalist list with icons and app names."
+                        }
+                        HomeAppDisplayMode.TEXT_ONLY -> if (strings.isCzech) {
+                            "Pouze čistá typografie s většími rozestupy mezi aplikacemi."
+                        } else {
+                            "Pure typography with generous vertical spacing."
+                        }
+                        HomeAppDisplayMode.ICONS_ONLY -> if (strings.isCzech) {
+                            "Přehledná mřížka větších ikon bez popisků."
+                        } else {
+                            "Clean arranged grid of larger icons with no labels."
+                        }
+                    },
+                    color = MnmlColors.MutedWhite,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp
+                )
+            }
+        }
+
         // Typography / Font Picker with live preview in each font family
         item {
             SettingsSectionLabel(if (strings.isCzech) "Písmo" else "Typography")
@@ -2856,6 +2946,257 @@ private fun SearchTargetPickerRow(
                     modifier = Modifier.size(20.dp)
                 )
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun QuickSettingsPickerScreen(
+    selectedTiles: List<QuickSettingTile>,
+    onToggleTile: (QuickSettingTile) -> Unit,
+    onCommitOrder: (List<QuickSettingTile>) -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val strings = LocalStrings.current
+    val isCz = strings.isCzech
+    val haptic = LocalHapticFeedback.current
+
+    var localEnabled by remember(selectedTiles) { mutableStateOf(selectedTiles) }
+    var draggingTile by remember { mutableStateOf<QuickSettingTile?>(null) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    var rowHeightPx by remember { mutableFloatStateOf(160f) }
+
+    val latestCommit by rememberUpdatedState(onCommitOrder)
+    val latestEnabled by rememberUpdatedState(localEnabled)
+
+    val disabledTiles = remember(localEnabled) {
+        QuickSettingTile.entries.filter { it !in localEnabled }
+    }
+    val isFull = localEnabled.size >= QuickSettingTile.MAX_TILES
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MnmlColors.OledBlack)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (isCz) "Rychlé nastavení" else "Quick Settings",
+                    color = MnmlColors.PureWhite,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = if (isCz) {
+                        "Vyber až ${QuickSettingTile.MAX_TILES} kruhů (${localEnabled.size}/${QuickSettingTile.MAX_TILES}) · přetažením změň pořadí"
+                    } else {
+                        "Pick up to ${QuickSettingTile.MAX_TILES} circles (${localEnabled.size}/${QuickSettingTile.MAX_TILES}) · drag to reorder"
+                    },
+                    color = MnmlColors.MutedWhite,
+                    fontSize = 12.5.sp
+                )
+            }
+            IconButton(onClick = onClose) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = strings.done,
+                    tint = MnmlColors.SoftWhite
+                )
+            }
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            if (localEnabled.isNotEmpty()) {
+                item(key = "qs_active_label") {
+                    SettingsSectionLabel(if (isCz) "Aktivní na ploše" else "Active on Home")
+                    Spacer(modifier = Modifier.height(6.dp))
+                }
+
+                items(items = localEnabled, key = { "qs_on_${it.id}" }) { tile ->
+                    val isDragging = draggingTile == tile
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .zIndex(if (isDragging) 10f else 0f)
+                            .onSizeChanged { if (it.height > 0) rowHeightPx = it.height.toFloat() }
+                            .graphicsLayer {
+                                translationY = if (isDragging) dragOffsetY else 0f
+                                scaleX = if (isDragging) 1.02f else 1f
+                                scaleY = if (isDragging) 1.02f else 1f
+                            }
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (isDragging) MnmlColors.ElevatedSurface else MnmlColors.CardSurface)
+                            .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(14.dp))
+                            .then(if (isDragging) Modifier else Modifier.animateItem())
+                            .padding(horizontal = 12.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(MnmlColors.PureWhite),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = quickSettingIconFor(tile, isActive = true),
+                                contentDescription = null,
+                                tint = MnmlColors.OnLight,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(13.dp))
+                        Text(
+                            text = tile.label(isCz),
+                            color = MnmlColors.PureWhite,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .pointerInput(tile.id) {
+                                    detectDragGestures(
+                                        onDragStart = {
+                                            draggingTile = tile
+                                            dragOffsetY = 0f
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        },
+                                        onDragEnd = {
+                                            draggingTile = null
+                                            dragOffsetY = 0f
+                                            latestCommit(latestEnabled)
+                                        },
+                                        onDragCancel = {
+                                            draggingTile = null
+                                            dragOffsetY = 0f
+                                            latestCommit(latestEnabled)
+                                        },
+                                        onDrag = { change, dragAmount ->
+                                            change.consume()
+                                            dragOffsetY += dragAmount.y
+                                            val step = rowHeightPx.coerceAtLeast(100f)
+                                            val threshold = step * 0.55f
+                                            val mutable = latestEnabled.toMutableList()
+                                            var curIdx = mutable.indexOf(tile)
+                                            if (curIdx == -1) return@detectDragGestures
+                                            var moved = false
+                                            while (dragOffsetY > threshold && curIdx < mutable.lastIndex) {
+                                                val item = mutable.removeAt(curIdx)
+                                                curIdx += 1
+                                                mutable.add(curIdx, item)
+                                                dragOffsetY -= step
+                                                moved = true
+                                            }
+                                            while (dragOffsetY < -threshold && curIdx > 0) {
+                                                val item = mutable.removeAt(curIdx)
+                                                curIdx -= 1
+                                                mutable.add(curIdx, item)
+                                                dragOffsetY += step
+                                                moved = true
+                                            }
+                                            if (moved) {
+                                                localEnabled = mutable
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            }
+                                        }
+                                    )
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DragHandle,
+                                contentDescription = strings.dragToReorderHint,
+                                tint = if (isDragging) MnmlColors.PureWhite else MnmlColors.MutedWhite,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        if (localEnabled.size > 1) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onToggleTile(tile) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = strings.delete,
+                                    tint = MnmlColors.MutedWhite,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (disabledTiles.isNotEmpty()) {
+                item(key = "qs_available_label") {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    SettingsSectionLabel(if (isCz) "Další dostupné" else "Available tiles")
+                    Spacer(modifier = Modifier.height(6.dp))
+                }
+
+                items(items = disabledTiles, key = { "qs_off_${it.id}" }) { tile ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MnmlColors.CardSurface.copy(alpha = if (isFull) 0.45f else 1f))
+                            .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(14.dp))
+                            .clickable(enabled = !isFull) { onToggleTile(tile) }
+                            .padding(horizontal = 12.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(MnmlColors.ElevatedSurface),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = quickSettingIconFor(tile, isActive = false),
+                                contentDescription = null,
+                                tint = if (isFull) MnmlColors.MutedWhite.copy(alpha = 0.45f) else MnmlColors.SoftWhite,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(13.dp))
+                        Text(
+                            text = tile.label(isCz),
+                            color = if (isFull) MnmlColors.MutedWhite.copy(alpha = 0.45f) else MnmlColors.SoftWhite,
+                            fontSize = 15.sp,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = null,
+                            tint = if (isFull) MnmlColors.MutedWhite.copy(alpha = 0.35f) else MnmlColors.MutedWhite,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+
+            item { Spacer(modifier = Modifier.height(24.dp)) }
         }
     }
 }

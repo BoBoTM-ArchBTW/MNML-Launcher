@@ -1,0 +1,353 @@
+package com.mnml.launcher.data.quicksettings
+
+import android.app.NotificationManager
+import android.bluetooth.BluetoothAdapter
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.Uri
+import android.net.wifi.WifiManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.compose.runtime.Immutable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+enum class QuickSettingTile(
+    val id: String,
+    val labelEn: String,
+    val labelCs: String
+) {
+    FLASHLIGHT("flashlight", "Flashlight", "Svítilna"),
+    DND("dnd", "Do Not Disturb", "Nerušit"),
+    HOTSPOT("hotspot", "Hotspot", "Hotspot"),
+    WIFI("wifi", "Wi-Fi", "Wi-Fi"),
+    BLUETOOTH("bluetooth", "Bluetooth", "Bluetooth"),
+    RINGER("ringer", "Silent / Vibrate", "Tichý / Vibrace"),
+    AUTO_ROTATE("auto_rotate", "Auto-Rotate", "Otáčení"),
+    BATTERY_SAVER("battery_saver", "Battery Saver", "Úspora baterie"),
+    VOLUME("volume", "Volume", "Hlasitost");
+
+    fun label(isCzech: Boolean): String = if (isCzech) labelCs else labelEn
+
+    companion object {
+        const val MAX_TILES = 5
+
+        val DEFAULT_TILES: List<QuickSettingTile> = listOf(
+            FLASHLIGHT,
+            DND,
+            HOTSPOT,
+            WIFI
+        )
+
+        fun fromId(id: String): QuickSettingTile? = entries.firstOrNull { it.id == id }
+
+        fun decodeList(raw: String?): List<QuickSettingTile> {
+            if (raw.isNullOrBlank()) return DEFAULT_TILES
+            val parsed = raw.split(",")
+                .mapNotNull { fromId(it.trim()) }
+                .distinct()
+                .take(MAX_TILES)
+            return if (parsed.isEmpty()) DEFAULT_TILES else parsed
+        }
+
+        fun encodeList(tiles: List<QuickSettingTile>): String =
+            tiles.distinct().take(MAX_TILES).joinToString(",") { it.id }
+    }
+}
+
+@Immutable
+data class QuickSettingsUiState(
+    val activeTiles: Set<QuickSettingTile> = emptySet(),
+    val ringerMode: Int = AudioManager.RINGER_MODE_NORMAL
+)
+
+/**
+ * Manages live state and 1-tap toggle/panel actions for the Home screen right-edge Quick Settings circles.
+ * Direct toggles work for Flashlight, Do Not Disturb, Ringer/Vibrate, and Auto-Rotate; restricted system
+ * toggles (Wi-Fi, Hotspot, Bluetooth, Battery Saver, Volume) launch Android's floating Settings Panel
+ * or direct system settings page cleanly.
+ */
+class QuickSettingsController(context: Context) {
+
+    private val appContext = context.applicationContext
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val cameraManager = appContext.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
+    private val notificationManager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+    private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private val connectivityManager = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+    private val powerManager = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+    private val wifiManager = appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+
+    private var torchCameraId: String? = null
+    private var isTorchOn: Boolean = false
+    private var isRegistered: Boolean = false
+
+    private val _state = MutableStateFlow(QuickSettingsUiState())
+    val state: StateFlow<QuickSettingsUiState> = _state.asStateFlow()
+
+    private val torchCallback = object : CameraManager.TorchCallback() {
+        override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
+            if (torchCameraId == null || cameraId == torchCameraId) {
+                isTorchOn = enabled
+                refreshState()
+            }
+        }
+    }
+
+    private val stateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            refreshState()
+        }
+    }
+
+    init {
+        torchCameraId = findBackFlashCameraId()
+        registerListeners()
+        refreshState()
+    }
+
+    private fun findBackFlashCameraId(): String? = runCatching {
+        val cm = cameraManager ?: return null
+        cm.cameraIdList.firstOrNull { id ->
+            val chars = cm.getCameraCharacteristics(id)
+            val hasFlash = chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            val lensFacing = chars.get(CameraCharacteristics.LENS_FACING)
+            hasFlash && lensFacing == CameraCharacteristics.LENS_FACING_BACK
+        } ?: cm.cameraIdList.firstOrNull { id ->
+            cm.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+        }
+    }.getOrNull()
+
+    private fun registerListeners() {
+        if (isRegistered) return
+        isRegistered = true
+        runCatching {
+            cameraManager?.registerTorchCallback(torchCallback, mainHandler)
+        }
+        val filter = IntentFilter().apply {
+            addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
+            addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
+            addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+            addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
+            addAction(WifiManager.WIFI_STATE_CHANGED_ACTION)
+            @Suppress("DEPRECATION")
+            addAction(ConnectivityManager.CONNECTIVITY_ACTION)
+        }
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                appContext.registerReceiver(stateReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                appContext.registerReceiver(stateReceiver, filter)
+            }
+        }
+    }
+
+    fun refreshState() {
+        val active = mutableSetOf<QuickSettingTile>()
+        if (isTorchOn) active += QuickSettingTile.FLASHLIGHT
+        if (isDndActive()) active += QuickSettingTile.DND
+        if (isHotspotActive()) active += QuickSettingTile.HOTSPOT
+        if (isWifiActive()) active += QuickSettingTile.WIFI
+        if (isBluetoothOn()) active += QuickSettingTile.BLUETOOTH
+        val ringer = runCatching { audioManager?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL }
+            .getOrDefault(AudioManager.RINGER_MODE_NORMAL)
+        if (ringer != AudioManager.RINGER_MODE_NORMAL) active += QuickSettingTile.RINGER
+        if (isAutoRotateOn()) active += QuickSettingTile.AUTO_ROTATE
+        if (isBatterySaverOn()) active += QuickSettingTile.BATTERY_SAVER
+
+        _state.value = QuickSettingsUiState(
+            activeTiles = active,
+            ringerMode = ringer
+        )
+    }
+
+    fun onTileClick(tile: QuickSettingTile) {
+        when (tile) {
+            QuickSettingTile.FLASHLIGHT -> toggleFlashlight()
+            QuickSettingTile.DND -> toggleDnd()
+            QuickSettingTile.HOTSPOT -> openHotspotSettings()
+            QuickSettingTile.WIFI -> openWifiPanel()
+            QuickSettingTile.BLUETOOTH -> openBluetoothSettings()
+            QuickSettingTile.RINGER -> cycleRingerMode()
+            QuickSettingTile.AUTO_ROTATE -> toggleAutoRotate()
+            QuickSettingTile.BATTERY_SAVER -> openBatterySaverSettings()
+            QuickSettingTile.VOLUME -> openVolumePanel()
+        }
+        refreshState()
+    }
+
+    fun onTileLongClick(tile: QuickSettingTile) {
+        when (tile) {
+            QuickSettingTile.FLASHLIGHT -> toggleFlashlight()
+            QuickSettingTile.DND -> launchIntent(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+            QuickSettingTile.HOTSPOT -> openHotspotSettings()
+            QuickSettingTile.WIFI -> launchIntent(Intent(Settings.ACTION_WIFI_SETTINGS))
+            QuickSettingTile.BLUETOOTH -> openBluetoothSettings()
+            QuickSettingTile.RINGER -> launchIntent(Intent(Settings.ACTION_SOUND_SETTINGS))
+            QuickSettingTile.AUTO_ROTATE -> launchIntent(Intent(Settings.ACTION_DISPLAY_SETTINGS))
+            QuickSettingTile.BATTERY_SAVER -> openBatterySaverSettings()
+            QuickSettingTile.VOLUME -> launchIntent(Intent(Settings.ACTION_SOUND_SETTINGS))
+        }
+    }
+
+    private fun toggleFlashlight() {
+        val cm = cameraManager ?: return
+        val id = torchCameraId ?: findBackFlashCameraId().also { torchCameraId = it } ?: return
+        runCatching {
+            val next = !isTorchOn
+            cm.setTorchMode(id, next)
+            isTorchOn = next
+        }
+    }
+
+    private fun toggleDnd() {
+        val nm = notificationManager ?: return
+        if (!nm.isNotificationPolicyAccessGranted) {
+            launchIntent(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+            return
+        }
+        runCatching {
+            val currentlyActive = isDndActive()
+            nm.setInterruptionFilter(
+                if (currentlyActive) {
+                    NotificationManager.INTERRUPTION_FILTER_ALL
+                } else {
+                    NotificationManager.INTERRUPTION_FILTER_PRIORITY
+                }
+            )
+        }
+    }
+
+    private fun cycleRingerMode() {
+        val am = audioManager ?: return
+        runCatching {
+            val current = am.ringerMode
+            val canSilent = notificationManager?.isNotificationPolicyAccessGranted == true
+            val next = when (current) {
+                AudioManager.RINGER_MODE_NORMAL -> AudioManager.RINGER_MODE_VIBRATE
+                AudioManager.RINGER_MODE_VIBRATE -> if (canSilent) AudioManager.RINGER_MODE_SILENT else AudioManager.RINGER_MODE_NORMAL
+                else -> AudioManager.RINGER_MODE_NORMAL
+            }
+            am.ringerMode = next
+        }
+    }
+
+    private fun toggleAutoRotate() {
+        if (Settings.System.canWrite(appContext)) {
+            runCatching {
+                val next = if (isAutoRotateOn()) 0 else 1
+                Settings.System.putInt(
+                    appContext.contentResolver,
+                    Settings.System.ACCELEROMETER_ROTATION,
+                    next
+                )
+            }
+        } else {
+            val grantIntent = Intent(
+                Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                Uri.parse("package:${appContext.packageName}")
+            )
+            if (!launchIntent(grantIntent)) {
+                launchIntent(Intent(Settings.ACTION_DISPLAY_SETTINGS))
+            }
+        }
+    }
+
+    private fun openWifiPanel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            if (launchIntent(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY))) return
+            if (launchIntent(Intent(Settings.Panel.ACTION_WIFI))) return
+        }
+        launchIntent(Intent(Settings.ACTION_WIFI_SETTINGS))
+    }
+
+    private fun openHotspotSettings() {
+        val tetherIntent = Intent(Intent.ACTION_MAIN).apply {
+            component = ComponentName("com.android.settings", "com.android.settings.TetherSettings")
+        }
+        if (launchIntent(tetherIntent)) return
+        if (launchIntent(Intent(Settings.ACTION_WIRELESS_SETTINGS))) return
+        launchIntent(Intent(Settings.ACTION_SETTINGS))
+    }
+
+    private fun openBluetoothSettings() {
+        launchIntent(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+    }
+
+    private fun openBatterySaverSettings() {
+        if (launchIntent(Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS))) return
+        launchIntent(Intent(Settings.ACTION_SETTINGS))
+    }
+
+    private fun openVolumePanel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            if (launchIntent(Intent(Settings.Panel.ACTION_VOLUME))) return
+        }
+        runCatching {
+            audioManager?.adjustVolume(AudioManager.ADJUST_SAME, AudioManager.FLAG_SHOW_UI)
+        }
+    }
+
+    private fun isDndActive(): Boolean = runCatching {
+        val filter = notificationManager?.currentInterruptionFilter
+            ?: NotificationManager.INTERRUPTION_FILTER_ALL
+        filter != NotificationManager.INTERRUPTION_FILTER_ALL &&
+            filter != NotificationManager.INTERRUPTION_FILTER_UNKNOWN
+    }.getOrDefault(false)
+
+    private fun isWifiActive(): Boolean = runCatching {
+        val cm = connectivityManager
+        val activeNetwork = cm?.activeNetwork
+        val caps = activeNetwork?.let { cm.getNetworkCapabilities(it) }
+        if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) {
+            true
+        } else {
+            Settings.Global.getInt(appContext.contentResolver, Settings.Global.WIFI_ON, 0) != 0
+        }
+    }.getOrDefault(false)
+
+    private fun isBluetoothOn(): Boolean = runCatching {
+        Settings.Global.getInt(appContext.contentResolver, Settings.Global.BLUETOOTH_ON, 0) != 0
+    }.getOrDefault(false)
+
+    private fun isHotspotActive(): Boolean = runCatching {
+        val wm = wifiManager ?: return false
+        val method = wm.javaClass.getDeclaredMethod("isWifiApEnabled")
+        method.isAccessible = true
+        (method.invoke(wm) as? Boolean) == true
+    }.getOrDefault(false)
+
+    private fun isAutoRotateOn(): Boolean = runCatching {
+        Settings.System.getInt(appContext.contentResolver, Settings.System.ACCELEROMETER_ROTATION, 0) == 1
+    }.getOrDefault(false)
+
+    private fun isBatterySaverOn(): Boolean = runCatching {
+        powerManager?.isPowerSaveMode == true
+    }.getOrDefault(false)
+
+    private fun launchIntent(intent: Intent): Boolean = runCatching {
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        appContext.startActivity(intent)
+        true
+    }.getOrDefault(false)
+
+    fun close() {
+        if (!isRegistered) return
+        isRegistered = false
+        runCatching { cameraManager?.unregisterTorchCallback(torchCallback) }
+        runCatching { appContext.unregisterReceiver(stateReceiver) }
+    }
+}

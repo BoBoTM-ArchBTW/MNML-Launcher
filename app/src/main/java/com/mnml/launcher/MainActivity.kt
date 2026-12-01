@@ -390,6 +390,8 @@ private fun MnmlLauncherRoot(
                         onMediaNext = viewModel::mediaNext,
                         onDismissMedia = viewModel::dismissMedia,
                         onSwipingMediaChanged = { swiping -> isSwipingMediaCard = swiping },
+                        onQuickSettingClick = viewModel::onQuickSettingClick,
+                        onQuickSettingLongClick = viewModel::onQuickSettingLongClick,
                         onSetDefaultHome = viewModel::openDefaultHomeSettings,
                         onDismissHomeBanner = viewModel::dismissHomeBanner,
                         onScrubbingChanged = { scrubbing -> isScrubbingRail = scrubbing }
@@ -469,6 +471,7 @@ private fun MnmlLauncherRoot(
                     onOpenDefaultHome = viewModel::openDefaultHomeSettings,
                     onOpenFavoritesPicker = viewModel::openFavoritesPicker,
                     onOpenSearchTargetsPicker = viewModel::openSearchTargetsPicker,
+                    onOpenQuickSettingsPicker = viewModel::openQuickSettingsPicker,
                     onSelectWallpaper = viewModel::setSelectedWallpaperId,
                     onImportCustomWallpaper = viewModel::importCustomWallpaper,
                     onApplyWallpaper = viewModel::applyWallpaper,
@@ -485,10 +488,12 @@ private fun MnmlLauncherRoot(
                         calendarPermissionLauncher.launch(Manifest.permission.READ_CALENDAR)
                     },
                     onToggleCalendar = viewModel::toggleCalendarSelection,
+                    onHomeAppDisplayModeChange = viewModel::setHomeAppDisplayMode,
                     onIconStyleChange = viewModel::setIconStyle,
                     onAppFontChange = viewModel::setAppFont,
                     onAutoMonochromeUnthemedChange = viewModel::setAutoMonochromeUnthemed,
                     onCircularIconsChange = viewModel::setCircularIcons,
+                    onShowQuickSettingsChange = viewModel::setShowQuickSettingsOnHome,
                     onHideAlphabetChange = viewModel::setHideAlphabetOnHome,
                     onOpenAccessibilitySettings = viewModel::openAccessibilitySettings,
                     onOpenNotificationListenerSettings = viewModel::openNotificationListenerSettings,
@@ -522,7 +527,7 @@ private fun MnmlLauncherRoot(
                     },
                     onClockStyleChange = viewModel::setClockStyle,
                     onIconStyleChange = viewModel::setIconStyle,
-                    onShowAppIconsChange = viewModel::setShowAppIcons,
+                    onHomeAppDisplayModeChange = viewModel::setHomeAppDisplayMode,
                     onOpenDefaultHome = viewModel::openDefaultHomeSettings,
                     onOpenFavoritesPicker = viewModel::openFavoritesPicker,
                     onOpenNotificationListenerSettings = viewModel::openNotificationListenerSettings,
@@ -568,6 +573,20 @@ private fun MnmlLauncherRoot(
                     onToggleTarget = viewModel::toggleInAppSearchTarget,
                     onCommitOrder = viewModel::commitInAppSearchOrder,
                     onClose = viewModel::closeSearchTargetsPicker
+                )
+            }
+
+            // Quick Settings Circles Picker & Drag-and-Drop Reorder Screen
+            AnimatedVisibility(
+                visible = state.isQuickSettingsPickerOpen,
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(140))
+            ) {
+                com.mnml.launcher.ui.settings.QuickSettingsPickerScreen(
+                    selectedTiles = state.preferences.quickSettingTiles,
+                    onToggleTile = viewModel::toggleQuickSettingTile,
+                    onCommitOrder = viewModel::commitQuickSettingTilesOrder,
+                    onClose = viewModel::closeQuickSettingsPicker
                 )
             }
 
