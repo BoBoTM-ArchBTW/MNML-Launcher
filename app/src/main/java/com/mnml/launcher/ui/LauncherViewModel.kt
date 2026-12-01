@@ -369,10 +369,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { it.copy(isWeatherPopupOpen = false) }
     }
 
+    fun setSettingsPage(page: SettingsPage) {
+        _uiState.update { it.copy(settingsPage = page) }
+    }
+
     fun closeSettings() {
         _uiState.update {
             it.copy(
                 isSettingsOpen = false,
+                settingsPage = SettingsPage.MAIN,
                 citySearchQuery = "",
                 citySearchResults = emptyList()
             )
@@ -432,7 +437,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun openOnboardingPreview() {
-        _uiState.update { it.copy(isOnboardingPreviewOpen = true, isSettingsOpen = false) }
+        _uiState.update { it.copy(isOnboardingPreviewOpen = true, isSettingsOpen = false, settingsPage = SettingsPage.MAIN) }
+        viewModelScope.launch { prefsRepo.setOnboardingPage(0) }
+    }
+
+    fun setOnboardingPage(page: Int) {
+        viewModelScope.launch { prefsRepo.setOnboardingPage(page) }
     }
 
     fun completeOnboarding() {

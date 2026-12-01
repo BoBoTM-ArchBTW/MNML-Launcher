@@ -27,19 +27,23 @@ import kotlinx.coroutines.flow.asStateFlow
 enum class QuickSettingTile(
     val id: String,
     val labelEn: String,
-    val labelCs: String
+    val labelCs: String,
+    val hintEn: String,
+    val hintCs: String
 ) {
-    FLASHLIGHT("flashlight", "Flashlight", "Svítilna"),
-    DND("dnd", "Do Not Disturb", "Nerušit"),
-    HOTSPOT("hotspot", "Hotspot", "Hotspot"),
-    WIFI("wifi", "Wi-Fi", "Wi-Fi"),
-    BLUETOOTH("bluetooth", "Bluetooth", "Bluetooth"),
-    RINGER("ringer", "Silent / Vibrate", "Tichý / Vibrace"),
-    AUTO_ROTATE("auto_rotate", "Auto-Rotate", "Otáčení"),
-    BATTERY_SAVER("battery_saver", "Battery Saver", "Úspora baterie"),
-    VOLUME("volume", "Volume", "Hlasitost");
+    FLASHLIGHT("flashlight", "Flashlight", "Svítilna", "Instant toggle", "Přímý přepínač"),
+    DND("dnd", "Do Not Disturb", "Nerušit", "Instant toggle", "Přímý přepínač"),
+    RINGER("ringer", "Silent / Vibrate", "Tichý / Vibrace", "Instant toggle", "Přímý přepínač"),
+    AUTO_ROTATE("auto_rotate", "Auto-Rotate", "Otáčení", "Instant toggle", "Přímý přepínač"),
+    VOLUME("volume", "Volume", "Hlasitost", "In-place slider", "Plovoucí posuvník"),
+    WIFI("wifi", "Wi-Fi", "Wi-Fi", "Quick panel", "Plovoucí panel"),
+    HOTSPOT("hotspot", "Hotspot", "Hotspot", "Settings shortcut", "Zkratka do nastavení"),
+    BLUETOOTH("bluetooth", "Bluetooth", "Bluetooth", "Settings shortcut", "Zkratka do nastavení"),
+    BATTERY_SAVER("battery_saver", "Battery Saver", "Úspora baterie", "Settings shortcut", "Zkratka do nastavení");
 
     fun label(isCzech: Boolean): String = if (isCzech) labelCs else labelEn
+
+    fun hint(isCzech: Boolean): String = if (isCzech) hintCs else hintEn
 
     companion object {
         const val MAX_TILES = 5
@@ -47,7 +51,7 @@ enum class QuickSettingTile(
         val DEFAULT_TILES: List<QuickSettingTile> = listOf(
             FLASHLIGHT,
             DND,
-            HOTSPOT,
+            RINGER,
             WIFI
         )
 
@@ -293,11 +297,13 @@ class QuickSettingsController(context: Context) {
     }
 
     private fun openVolumePanel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            if (launchIntent(Intent(Settings.Panel.ACTION_VOLUME))) return
-        }
-        runCatching {
-            audioManager?.adjustVolume(AudioManager.ADJUST_SAME, AudioManager.FLAG_SHOW_UI)
+        val shown = runCatching {
+            val am = audioManager ?: return@runCatching false
+            am.adjustVolume(AudioManager.ADJUST_SAME, AudioManager.FLAG_SHOW_UI)
+            true
+        }.getOrDefault(false)
+        if (!shown && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            launchIntent(Intent(Settings.Panel.ACTION_VOLUME))
         }
     }
 

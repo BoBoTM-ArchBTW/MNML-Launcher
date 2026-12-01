@@ -142,10 +142,15 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
+            if (viewModel.uiState.value.showOnboarding) {
+                // Keep Onboarding open on its exact current slide when returning from Default Home / Permissions
+                return
+            }
             viewModel.showFavorites()
             viewModel.closeClockEditor()
             viewModel.closeSettings()
             viewModel.closeFavoritesPicker()
+            viewModel.closeQuickSettingsPicker()
             viewModel.closeWidgetPicker()
             viewModel.closeAppActions()
             homeResetEvents.tryEmit(Unit)
@@ -467,6 +472,7 @@ private fun MnmlLauncherRoot(
             ) {
                 SettingsScreen(
                     state = state,
+                    onSettingsPageChange = viewModel::setSettingsPage,
                     onClose = viewModel::closeSettings,
                     onOpenDefaultHome = viewModel::openDefaultHomeSettings,
                     onOpenFavoritesPicker = viewModel::openFavoritesPicker,
@@ -514,6 +520,7 @@ private fun MnmlLauncherRoot(
             ) {
                 OnboardingOverlay(
                     state = state,
+                    onPageChange = viewModel::setOnboardingPage,
                     onLanguageChange = viewModel::setLanguage,
                     onAppFontChange = viewModel::setAppFont,
                     onSelectWallpaper = viewModel::setSelectedWallpaperId,

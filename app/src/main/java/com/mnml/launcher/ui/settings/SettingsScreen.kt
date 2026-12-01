@@ -1,9 +1,7 @@
 package com.mnml.launcher.ui.settings
 
-import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -31,8 +29,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -44,9 +40,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
@@ -81,7 +76,6 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -90,7 +84,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -106,8 +99,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.mnml.launcher.data.apps.AppInfo
-import com.mnml.launcher.data.feedback.FeedbackHelper
-import com.mnml.launcher.data.feedback.FeedbackType
 import com.mnml.launcher.data.icons.IconStyle
 import com.mnml.launcher.data.prefs.AppFont
 import com.mnml.launcher.data.prefs.AppLanguage
@@ -125,29 +116,17 @@ import com.mnml.launcher.data.wallpaper.WallpaperCatalog
 import com.mnml.launcher.data.wallpaper.WallpaperTarget
 import com.mnml.launcher.data.weather.CitySearchResult
 import com.mnml.launcher.ui.LauncherUiState
+import com.mnml.launcher.ui.SettingsPage
 import com.mnml.launcher.ui.home.AppRowItem
 import com.mnml.launcher.ui.home.quickSettingIconFor
 import com.mnml.launcher.ui.theme.LocalAppFontFamily
 import com.mnml.launcher.ui.theme.LocalStrings
 import com.mnml.launcher.ui.theme.MnmlColors
 import com.mnml.launcher.ui.theme.fontFamilyFor
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-
-private enum class SettingsPage {
-    MAIN,
-    HOME_AND_GESTURES,
-    WALLPAPERS,
-    ICONS_AND_THEME,
-    WEATHER_AND_CALENDAR,
-    SYSTEM_AND_UPDATES,
-    FEEDBACK
-}
 
 /**
  * Pure B&W Minimal Categorized Settings inspired by Nothing OS & MNML Design Spec:
@@ -158,6 +137,7 @@ private enum class SettingsPage {
 @Composable
 fun SettingsScreen(
     state: LauncherUiState,
+    onSettingsPageChange: (SettingsPage) -> Unit,
     onClose: () -> Unit,
     onOpenDefaultHome: () -> Unit,
     onOpenFavoritesPicker: () -> Unit,
@@ -194,10 +174,10 @@ fun SettingsScreen(
 ) {
     val strings = LocalStrings.current
     val prefs = state.preferences
-    var currentPage by remember { mutableStateOf(SettingsPage.MAIN) }
+    val currentPage = state.settingsPage
 
     BackHandler(enabled = currentPage != SettingsPage.MAIN) {
-        currentPage = SettingsPage.MAIN
+        onSettingsPageChange(SettingsPage.MAIN)
     }
 
     val pageTitle = when (currentPage) {
@@ -207,7 +187,6 @@ fun SettingsScreen(
         SettingsPage.ICONS_AND_THEME -> strings.iconsAndStyleTitle
         SettingsPage.WEATHER_AND_CALENDAR -> strings.weatherAndCalendarTitle
         SettingsPage.SYSTEM_AND_UPDATES -> strings.languageAndUpdatesTitle
-        SettingsPage.FEEDBACK -> if (strings.isCzech) "Chyba nebo nápad" else "Bug & Feature Report"
     }
 
     Column(
@@ -230,9 +209,9 @@ fun SettingsScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (currentPage != SettingsPage.MAIN) {
-                IconButton(onClick = { currentPage = SettingsPage.MAIN }) {
+                IconButton(onClick = { onSettingsPageChange(SettingsPage.MAIN) }) {
                     Icon(
-                        imageVector = Icons.Rounded.ArrowBack,
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                         contentDescription = null,
                         tint = MnmlColors.PureWhite
                     )
@@ -276,7 +255,7 @@ fun SettingsScreen(
                     onOpenDefaultHome = onOpenDefaultHome,
                     onOpenFavoritesPicker = onOpenFavoritesPicker,
                     onOpenSearchTargetsPicker = onOpenSearchTargetsPicker,
-                    onNavigate = { currentPage = it }
+                    onNavigate = onSettingsPageChange
                 )
 
                 SettingsPage.HOME_AND_GESTURES -> HomeAndGesturesPage(
@@ -327,10 +306,6 @@ fun SettingsScreen(
                     onDownloadUpdate = onDownloadUpdate,
                     onInstallUpdate = onInstallUpdate,
                     onReplayOnboarding = onReplayOnboarding
-                )
-
-                SettingsPage.FEEDBACK -> FeedbackPage(
-                    currentVersionName = state.currentVersionName
                 )
             }
         }
@@ -473,7 +448,7 @@ private fun MainSettingsPage(
             }
         }
 
-        // Section 4: System, Updates & GitHub Feedback
+        // Section 4: System & Updates
         item {
             SettingsSectionLabel(strings.settingsSectionSystem)
             Spacer(modifier = Modifier.height(8.dp))
@@ -484,13 +459,6 @@ private fun MainSettingsPage(
                     subtitle = systemSubtitle,
                     showDotBadge = hasUpdateBadge,
                     onClick = { onNavigate(SettingsPage.SYSTEM_AND_UPDATES) }
-                )
-                GroupDivider()
-                SettingsNavRow(
-                    icon = Icons.Rounded.BugReport,
-                    title = if (strings.isCzech) "Nahlásit chybu / Nápad" else "Bug & Feature Report",
-                    subtitle = "GitHub Issues",
-                    onClick = { onNavigate(SettingsPage.FEEDBACK) }
                 )
             }
             Spacer(modifier = Modifier.height(24.dp))
@@ -1777,415 +1745,6 @@ private fun SystemAndUpdatesPage(
     }
 }
 
-@Composable
-private fun FeedbackPage(
-    currentVersionName: String
-) {
-    val strings = LocalStrings.current
-    val context = LocalContext.current
-    val appFontFamily = LocalAppFontFamily.current
-    val scope = rememberCoroutineScope()
-
-    var feedbackType by remember { mutableStateOf(FeedbackType.BUG) }
-    var title by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
-    var screenshotUri by remember { mutableStateOf<Uri?>(null) }
-    var isSubmitting by remember { mutableStateOf(false) }
-
-    val screenshotPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            screenshotUri = uri
-        }
-    }
-
-    val screenshotPreview by produceState<ImageBitmap?>(initialValue = null, screenshotUri) {
-        val uri = screenshotUri
-        if (uri == null) {
-            value = null
-            return@produceState
-        }
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                val source = ImageDecoder.createSource(context.contentResolver, uri)
-                ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-                    val maxDim = 900
-                    val w = info.size.width
-                    val h = info.size.height
-                    if (w > maxDim || h > maxDim) {
-                        val scale = maxDim.toFloat() / maxOf(w, h).toFloat()
-                        decoder.setTargetSize(
-                            (w * scale).toInt().coerceAtLeast(1),
-                            (h * scale).toInt().coerceAtLeast(1)
-                        )
-                    }
-                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                }.asImageBitmap()
-            }.getOrNull()
-        }
-    }
-
-    val deviceInfoLine = remember(currentVersionName) {
-        val model = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
-        "MNML v$currentVersionName · Android ${Build.VERSION.RELEASE} · $model"
-    }
-    val canSubmit = (title.isNotBlank() || description.isNotBlank()) && !isSubmitting
-
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .imePadding(),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        item {
-            Text(
-                text = if (strings.isCzech) {
-                    "Napiš co nefunguje nebo co bys chtěl přidat. Formulář předvyplní nové GitHub Issue přímo v repozitáři MNML Launcher."
-                } else {
-                    "Share a bug or suggest an improvement. This opens a pre-filled GitHub Issue directly in the MNML Launcher repository."
-                },
-                color = MnmlColors.MutedWhite,
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
-                modifier = Modifier.padding(horizontal = 4.dp)
-            )
-        }
-
-        // Report type selector
-        item {
-            SettingsSectionLabel(if (strings.isCzech) "Typ hlášení" else "Report type")
-            Spacer(modifier = Modifier.height(8.dp))
-            SettingsGroupCard(padding = 16.dp) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    SegmentedChip(
-                        label = if (strings.isCzech) "Chyba (Bug)" else "Bug Report",
-                        selected = feedbackType == FeedbackType.BUG,
-                        onClick = { feedbackType = FeedbackType.BUG },
-                        modifier = Modifier.weight(1f)
-                    )
-                    SegmentedChip(
-                        label = if (strings.isCzech) "Nápad (Feature)" else "Feature Request",
-                        selected = feedbackType == FeedbackType.FEATURE,
-                        onClick = { feedbackType = FeedbackType.FEATURE },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        }
-
-        // Title & description fields
-        item {
-            SettingsSectionLabel(if (strings.isCzech) "Podrobnosti" else "Details")
-            Spacer(modifier = Modifier.height(8.dp))
-            SettingsGroupCard(padding = 16.dp) {
-                Text(
-                    text = if (strings.isCzech) "Název" else "Title",
-                    color = MnmlColors.SoftWhite,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MnmlColors.ElevatedSurface)
-                        .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(14.dp))
-                        .padding(horizontal = 14.dp, vertical = 12.dp)
-                ) {
-                    if (title.isEmpty()) {
-                        Text(
-                            text = if (feedbackType == FeedbackType.BUG) {
-                                if (strings.isCzech) "Krátké shrnutí chyby..." else "Short summary of the bug..."
-                            } else {
-                                if (strings.isCzech) "Krátký název nápadu..." else "Short title for your idea..."
-                            },
-                            color = MnmlColors.MutedWhite,
-                            fontSize = 14.5.sp
-                        )
-                    }
-                    BasicTextField(
-                        value = title,
-                        onValueChange = { title = it },
-                        singleLine = true,
-                        cursorBrush = SolidColor(MnmlColors.PureWhite),
-                        textStyle = TextStyle(
-                            color = MnmlColors.PureWhite,
-                            fontSize = 14.5.sp,
-                            fontFamily = appFontFamily
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                Text(
-                    text = if (strings.isCzech) "Popis" else "Description",
-                    color = MnmlColors.SoftWhite,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 120.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MnmlColors.ElevatedSurface)
-                        .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(14.dp))
-                        .padding(horizontal = 14.dp, vertical = 12.dp)
-                ) {
-                    if (description.isEmpty()) {
-                        Text(
-                            text = if (feedbackType == FeedbackType.BUG) {
-                                if (strings.isCzech) {
-                                    "Co se stalo a jak chybu zopakovat?"
-                                } else {
-                                    "What happened and how can we reproduce it?"
-                                }
-                            } else {
-                                if (strings.isCzech) {
-                                    "Popiš funkci nebo vylepšení, které by se ti líbilo..."
-                                } else {
-                                    "Describe the feature or improvement you'd like to see..."
-                                }
-                            },
-                            color = MnmlColors.MutedWhite,
-                            fontSize = 14.5.sp,
-                            lineHeight = 20.sp
-                        )
-                    }
-                    BasicTextField(
-                        value = description,
-                        onValueChange = { description = it },
-                        cursorBrush = SolidColor(MnmlColors.PureWhite),
-                        textStyle = TextStyle(
-                            color = MnmlColors.PureWhite,
-                            fontSize = 14.5.sp,
-                            lineHeight = 20.sp,
-                            fontFamily = appFontFamily
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
-        }
-
-        // Optional screenshot attachment
-        item {
-            SettingsSectionLabel(if (strings.isCzech) "Screenshot (volitelné)" else "Screenshot (optional)")
-            Spacer(modifier = Modifier.height(8.dp))
-            SettingsGroupCard(padding = 16.dp) {
-                if (screenshotUri == null) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(MnmlColors.ElevatedSurface)
-                            .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(14.dp))
-                            .clickable {
-                                screenshotPicker.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
-                            }
-                            .padding(horizontal = 14.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Image,
-                            contentDescription = null,
-                            tint = MnmlColors.SoftWhite,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (strings.isCzech) "Přiložit screenshot z galerie" else "Attach screenshot from gallery",
-                                color = MnmlColors.PureWhite,
-                                fontSize = 14.5.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = if (strings.isCzech) {
-                                    "Při odeslání se zkopíruje do schránky pro snadné vložení do GitHub Issue"
-                                } else {
-                                    "Auto-copied to your clipboard on submit for 1-tap paste into GitHub"
-                                },
-                                color = MnmlColors.MutedWhite,
-                                fontSize = 12.sp,
-                                lineHeight = 16.sp
-                            )
-                        }
-                    }
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(180.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(MnmlColors.ElevatedSurface)
-                            .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(14.dp))
-                    ) {
-                        val bmp = screenshotPreview
-                        if (bmp != null) {
-                            Image(
-                                bitmap = bmp,
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else {
-                            CircularProgressIndicator(
-                                color = MnmlColors.PureWhite,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier
-                                    .size(24.dp)
-                                    .align(Alignment.Center)
-                            )
-                        }
-                        IconButton(
-                            onClick = { screenshotUri = null },
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(8.dp)
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.72f))
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = if (strings.isCzech) "Odebrat screenshot" else "Remove screenshot",
-                                tint = MnmlColors.PureWhite,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (strings.isCzech) {
-                                "Po otevření GitHubu stačí obrázek vložit (Vložit ze schránky)."
-                            } else {
-                                "Once GitHub opens, tap Paste to attach the copied screenshot."
-                            },
-                            color = MnmlColors.MutedWhite,
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = if (strings.isCzech) "Změnit" else "Change",
-                            color = MnmlColors.PureWhite,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable {
-                                    screenshotPicker.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                    )
-                                }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        )
-                    }
-                }
-            }
-        }
-
-        // Auto-included diagnostics & Submit CTA
-        item {
-            Text(
-                text = if (strings.isCzech) {
-                    "Automaticky přiloženo: $deviceInfoLine"
-                } else {
-                    "Auto-included: $deviceInfoLine"
-                },
-                color = MnmlColors.MutedWhite,
-                fontSize = 11.5.sp,
-                modifier = Modifier.padding(horizontal = 6.dp)
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(if (canSubmit) MnmlColors.PureWhite else MnmlColors.ElevatedSurface)
-                    .border(
-                        width = if (canSubmit) 0.dp else 0.75.dp,
-                        color = MnmlColors.SubtleBorder,
-                        shape = RoundedCornerShape(20.dp)
-                    )
-                    .clickable(enabled = canSubmit) {
-                        isSubmitting = true
-                        scope.launch {
-                            val attachedUri = screenshotUri
-                            var screenshotCopied = false
-                            if (attachedUri != null) {
-                                screenshotCopied = FeedbackHelper.copyScreenshotToClipboard(context, attachedUri)
-                                if (screenshotCopied) {
-                                    Toast.makeText(
-                                        context,
-                                        if (strings.isCzech) {
-                                            "Screenshot zkopírován — vlož ho do GitHub Issue"
-                                        } else {
-                                            "Screenshot copied — paste it into the GitHub Issue"
-                                        },
-                                        Toast.LENGTH_LONG
-                                    ).show()
-                                }
-                            }
-                            val url = FeedbackHelper.buildGitHubIssueUrl(
-                                type = feedbackType,
-                                title = title,
-                                description = description,
-                                appVersion = currentVersionName,
-                                hasScreenshot = screenshotCopied || attachedUri != null
-                            )
-                            val opened = FeedbackHelper.openGitHubIssueBrowser(context, url)
-                            if (!opened) {
-                                Toast.makeText(
-                                    context,
-                                    if (strings.isCzech) "Nepodařilo se otevřít prohlížeč" else "Could not open browser",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                            isSubmitting = false
-                        }
-                    }
-                    .padding(vertical = 15.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                if (isSubmitting) {
-                    CircularProgressIndicator(
-                        color = MnmlColors.OnLight,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(18.dp)
-                    )
-                } else {
-                    Text(
-                        text = if (strings.isCzech) "Odeslat na GitHub Issues" else "Submit to GitHub Issues",
-                        color = if (canSubmit) MnmlColors.OnLight else MnmlColors.MutedWhite,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(24.dp))
-        }
-    }
-}
-
 // --- Shared Unified B&W Minimal Settings Components ---
 
 @Composable
@@ -2418,6 +1977,7 @@ fun FavoritesPickerScreen(
     var draggingKey by remember { mutableStateOf<String?>(null) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var favRowHeightPx by remember { mutableFloatStateOf(150f) }
+    var searchQuery by remember { mutableStateOf("") }
     var localFavorites by remember { mutableStateOf(favoriteApps) }
     LaunchedEffect(favoriteApps) {
         if (draggingKey == null) {
@@ -2428,6 +1988,16 @@ fun FavoritesPickerScreen(
     val favoriteKeySet = remember(localFavorites) { localFavorites.map { it.key }.toSet() }
     val nonFavorites = remember(allApps, favoriteKeySet, hiddenKeys) {
         allApps.filter { it.key !in favoriteKeySet && it.key !in hiddenKeys }
+    }
+    val trimmedQuery = searchQuery.trim()
+    val isSearching = trimmedQuery.isNotEmpty()
+    val displayedFavorites = remember(localFavorites, trimmedQuery) {
+        if (trimmedQuery.isEmpty()) localFavorites
+        else localFavorites.filter { it.label.contains(trimmedQuery, ignoreCase = true) }
+    }
+    val displayedNonFavorites = remember(nonFavorites, trimmedQuery) {
+        if (trimmedQuery.isEmpty()) nonFavorites
+        else nonFavorites.filter { it.label.contains(trimmedQuery, ignoreCase = true) }
     }
     val latestOnCommit by rememberUpdatedState(onCommitFavoritesOrder)
 
@@ -2460,7 +2030,7 @@ fun FavoritesPickerScreen(
                         color = MnmlColors.MutedWhite,
                         fontSize = 12.sp
                     )
-                } else if (localFavorites.size > 1) {
+                } else if (localFavorites.size > 1 && !isSearching) {
                     Text(
                         text = strings.dragToReorderHint,
                         color = MnmlColors.MutedWhite,
@@ -2477,6 +2047,60 @@ fun FavoritesPickerScreen(
             }
         }
 
+        // Instant Search Bar for Favorites Picker
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 10.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(MnmlColors.CardSurface)
+                .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(16.dp))
+                .padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = null,
+                tint = MnmlColors.MutedWhite,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Box(modifier = Modifier.weight(1f)) {
+                if (searchQuery.isEmpty()) {
+                    Text(
+                        text = if (strings.isCzech) "Hledat aplikace..." else "Search apps...",
+                        color = MnmlColors.MutedWhite,
+                        fontSize = 14.5.sp
+                    )
+                }
+                BasicTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    singleLine = true,
+                    cursorBrush = SolidColor(MnmlColors.PureWhite),
+                    textStyle = TextStyle(
+                        color = MnmlColors.PureWhite,
+                        fontSize = 14.5.sp,
+                        fontFamily = LocalAppFontFamily.current
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            if (searchQuery.isNotEmpty()) {
+                Spacer(modifier = Modifier.width(6.dp))
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = null,
+                    tint = MnmlColors.MutedWhite,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .clickable { searchQuery = "" }
+                )
+            }
+        }
+
         val isAtFavoriteLimit = localFavorites.size >= com.mnml.launcher.data.apps.AppListLogic.MAX_FAVORITES
 
         LazyColumn(
@@ -2484,8 +2108,8 @@ fun FavoritesPickerScreen(
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            if (localFavorites.isNotEmpty()) {
-                items(items = localFavorites, key = { "fav_${it.key}" }) { app ->
+            if (displayedFavorites.isNotEmpty()) {
+                items(items = displayedFavorites, key = { "fav_${it.key}" }) { app ->
                     val isDragging = draggingKey == app.key
                     AppRowItem(
                         app = app,
@@ -2597,7 +2221,9 @@ fun FavoritesPickerScreen(
                         }
                     )
                 }
+            }
 
+            if (displayedFavorites.isNotEmpty() && displayedNonFavorites.isNotEmpty()) {
                 item(key = "fav_divider") {
                     HorizontalDivider(
                         color = MnmlColors.Divider,
@@ -2606,7 +2232,7 @@ fun FavoritesPickerScreen(
                 }
             }
 
-            items(items = nonFavorites, key = { "all_${it.key}" }) { app ->
+            items(items = displayedNonFavorites, key = { "all_${it.key}" }) { app ->
                 AppRowItem(
                     app = app,
                     iconCacheKey = iconCacheKey,
@@ -3060,13 +2686,19 @@ fun QuickSettingsPickerScreen(
                             )
                         }
                         Spacer(modifier = Modifier.width(13.dp))
-                        Text(
-                            text = tile.label(isCz),
-                            color = MnmlColors.PureWhite,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.weight(1f)
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = tile.label(isCz),
+                                color = MnmlColors.PureWhite,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = tile.hint(isCz),
+                                color = MnmlColors.MutedWhite,
+                                fontSize = 11.5.sp
+                            )
+                        }
                         Box(
                             modifier = Modifier
                                 .size(36.dp)
@@ -3180,12 +2812,18 @@ fun QuickSettingsPickerScreen(
                             )
                         }
                         Spacer(modifier = Modifier.width(13.dp))
-                        Text(
-                            text = tile.label(isCz),
-                            color = if (isFull) MnmlColors.MutedWhite.copy(alpha = 0.45f) else MnmlColors.SoftWhite,
-                            fontSize = 15.sp,
-                            modifier = Modifier.weight(1f)
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = tile.label(isCz),
+                                color = if (isFull) MnmlColors.MutedWhite.copy(alpha = 0.45f) else MnmlColors.SoftWhite,
+                                fontSize = 15.sp
+                            )
+                            Text(
+                                text = tile.hint(isCz),
+                                color = MnmlColors.MutedWhite.copy(alpha = if (isFull) 0.4f else 0.85f),
+                                fontSize = 11.5.sp
+                            )
+                        }
                         Icon(
                             imageVector = Icons.Rounded.Add,
                             contentDescription = null,

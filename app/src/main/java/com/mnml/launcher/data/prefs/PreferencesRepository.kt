@@ -67,6 +67,7 @@ class PreferencesRepository(private val context: Context) {
         val HAS_CUSTOM_IN_APP_SEARCH = booleanPreferencesKey("has_custom_in_app_search")
         val SELECTED_WALLPAPER_ID = stringPreferencesKey("selected_wallpaper_id")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
+        val ONBOARDING_PAGE = intPreferencesKey("onboarding_page")
 
         // Weather cache keys
         val CACHED_WEATHER_TEMP_C = doublePreferencesKey("cached_weather_temp_c")
@@ -181,7 +182,8 @@ class PreferencesRepository(private val context: Context) {
             inAppSearchOrder = inAppSearchOrder,
             hasCustomInAppSearch = prefs[Keys.HAS_CUSTOM_IN_APP_SEARCH] ?: false,
             selectedWallpaperId = prefs[Keys.SELECTED_WALLPAPER_ID]?.takeIf { it.isNotBlank() },
-            onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false
+            onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
+            onboardingPage = (prefs[Keys.ONBOARDING_PAGE] ?: 0).coerceIn(0, 4)
         )
     }
 
@@ -469,6 +471,15 @@ class PreferencesRepository(private val context: Context) {
     suspend fun setOnboardingCompleted(completed: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[Keys.ONBOARDING_COMPLETED] = completed
+            if (completed) {
+                prefs[Keys.ONBOARDING_PAGE] = 0
+            }
+        }
+    }
+
+    suspend fun setOnboardingPage(page: Int) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.ONBOARDING_PAGE] = page.coerceIn(0, 4)
         }
     }
 

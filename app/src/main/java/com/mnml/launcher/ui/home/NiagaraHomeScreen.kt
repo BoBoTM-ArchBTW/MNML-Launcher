@@ -510,7 +510,7 @@ private fun FavoritesHomeContent(
                     }
                 }
 
-                // Favorites / Pinned Notes (left) + Optional Right-Side Quick Settings Circles (right)
+                // Favorites / Pinned Notes (left) + Optional Right-Side Quick Settings Circles (bottom-aligned for 1-thumb reach)
                 item(key = "favorites_and_quick_settings") {
                     Row(
                         modifier = Modifier
@@ -520,7 +520,7 @@ private fun FavoritesHomeContent(
                                     measuredBodyDp = with(density) { size.height.toDp().value }
                                 }
                             },
-                        verticalAlignment = Alignment.Top
+                        verticalAlignment = Alignment.Bottom
                     ) {
                         Column(
                             modifier = Modifier.weight(1f),
@@ -584,7 +584,6 @@ private fun FavoritesHomeContent(
                             } else if (displayMode == HomeAppDisplayMode.ICONS_ONLY) {
                                 HomeIconsOnlyGrid(
                                     apps = state.favoriteApps,
-                                    columns = if (showQuickSettings) 2 else 4,
                                     iconCacheKey = prefs.iconCacheKey,
                                     circularIcons = prefs.circularIcons,
                                     getCachedIcon = getCachedIcon,
@@ -617,7 +616,7 @@ private fun FavoritesHomeContent(
                                 quickSettings = state.quickSettings,
                                 onTileClick = onQuickSettingClick,
                                 onTileLongClick = onQuickSettingLongClick,
-                                modifier = Modifier.padding(top = 4.dp)
+                                modifier = Modifier.padding(bottom = 8.dp)
                             )
                         }
                     }
@@ -631,7 +630,6 @@ private fun FavoritesHomeContent(
 @Composable
 private fun HomeIconsOnlyGrid(
     apps: List<AppInfo>,
-    columns: Int,
     iconCacheKey: String,
     circularIcons: Boolean,
     getCachedIcon: (String) -> ImageBitmap?,
@@ -639,15 +637,16 @@ private fun HomeIconsOnlyGrid(
     onAppClick: (AppInfo) -> Unit,
     onAppLongClick: (AppInfo) -> Unit
 ) {
-    val rows = remember(apps, columns) { apps.chunked(columns.coerceAtLeast(1)) }
-    val tileSize = if (columns <= 2) 60.dp else 56.dp
-    val iconSize = if (columns <= 2) 48.dp else 44.dp
-    val spacing = if (columns <= 2) 16.dp else 14.dp
-    val tileShape = if (circularIcons) CircleShape else RoundedCornerShape(18.dp)
+    // Dedicated spacious 2x4 grid (2 columns × up to 4 rows) of large crisp icons
+    val rows = remember(apps) { apps.chunked(2) }
+    val tileSize = 76.dp
+    val iconSize = 58.dp
+    val spacing = 18.dp
+    val tileShape = if (circularIcons) CircleShape else RoundedCornerShape(22.dp)
 
     Column(
         verticalArrangement = Arrangement.spacedBy(spacing),
-        modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)
+        modifier = Modifier.padding(top = 4.dp, bottom = 6.dp)
     ) {
         rows.forEach { rowApps ->
             Row(
@@ -679,7 +678,7 @@ private fun HomeIconsOnlyGrid(
                             }
                             .clip(tileShape)
                             .background(Color(0x18FFFFFF))
-                            .border(0.75.dp, Color(0x26FFFFFF), tileShape)
+                            .border(0.75.dp, Color(0x28FFFFFF), tileShape)
                             .combinedClickable(
                                 interactionSource = interactionSource,
                                 indication = null,
@@ -695,13 +694,13 @@ private fun HomeIconsOnlyGrid(
                                 contentDescription = app.label,
                                 modifier = Modifier
                                     .size(iconSize)
-                                    .clip(if (circularIcons) CircleShape else RoundedCornerShape(14.dp))
+                                    .clip(if (circularIcons) CircleShape else RoundedCornerShape(16.dp))
                             )
                         } else {
                             Text(
                                 text = app.sectionLetter.toString(),
                                 color = MnmlColors.PureWhite,
-                                fontSize = 20.sp,
+                                fontSize = 24.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }

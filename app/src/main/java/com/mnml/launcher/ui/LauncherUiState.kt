@@ -20,6 +20,15 @@ enum class HomeMode {
     ALPHABET
 }
 
+enum class SettingsPage {
+    MAIN,
+    HOME_AND_GESTURES,
+    WALLPAPERS,
+    ICONS_AND_THEME,
+    WEATHER_AND_CALENDAR,
+    SYSTEM_AND_UPDATES
+}
+
 @Immutable
 data class LauncherUiState(
     val allApps: List<AppInfo> = emptyList(),
@@ -33,6 +42,7 @@ data class LauncherUiState(
     val searchQuery: String = "",
     val searchResults: List<AppInfo> = emptyList(),
     val isSettingsOpen: Boolean = false,
+    val settingsPage: SettingsPage = SettingsPage.MAIN,
     val isClockEditorOpen: Boolean = false,
     val isWeatherPopupOpen: Boolean = false,
     val isFavoritesPickerOpen: Boolean = false,

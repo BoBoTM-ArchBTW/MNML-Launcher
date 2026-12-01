@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.DoNotDisturbOff
@@ -29,7 +30,6 @@ import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.ScreenLockRotation
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Vibration
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.Icon
@@ -67,7 +67,7 @@ fun quickSettingIconFor(
     }
     QuickSettingTile.AUTO_ROTATE -> if (isActive) Icons.Rounded.ScreenRotation else Icons.Rounded.ScreenLockRotation
     QuickSettingTile.BATTERY_SAVER -> Icons.Rounded.BatterySaver
-    QuickSettingTile.VOLUME -> Icons.Rounded.VolumeUp
+    QuickSettingTile.VOLUME -> Icons.AutoMirrored.Rounded.VolumeUp
 }
 
 /**

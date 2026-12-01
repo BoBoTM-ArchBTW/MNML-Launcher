@@ -115,6 +115,7 @@ private const val ONBOARDING_PAGE_COUNT = 5
 @Composable
 fun OnboardingOverlay(
     state: LauncherUiState,
+    onPageChange: (Int) -> Unit,
     onLanguageChange: (AppLanguage) -> Unit,
     onAppFontChange: (AppFont) -> Unit,
     onSelectWallpaper: (String?) -> Unit,
@@ -132,8 +133,15 @@ fun OnboardingOverlay(
 ) {
     val strings = LocalStrings.current
     val isCz = strings.isCzech
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { ONBOARDING_PAGE_COUNT })
+    val savedPage = state.preferences.onboardingPage.coerceIn(0, ONBOARDING_PAGE_COUNT - 1)
+    val pagerState = rememberPagerState(initialPage = savedPage, pageCount = { ONBOARDING_PAGE_COUNT })
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(pagerState.currentPage) {
+        if (pagerState.currentPage != savedPage) {
+            onPageChange(pagerState.currentPage)
+        }
+    }
 
     Column(
         modifier = modifier
