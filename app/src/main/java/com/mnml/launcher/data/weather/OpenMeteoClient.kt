@@ -24,7 +24,10 @@ object OpenMeteoClient {
     ): WeatherSnapshot {
         val urlStr = String.format(
             Locale.US,
-            "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f&current=temperature_2m,weather_code,is_day",
+            "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f" +
+                "&current=temperature_2m,apparent_temperature,weather_code,is_day" +
+                "&hourly=temperature_2m,weather_code,is_day,precipitation_probability" +
+                "&timeformat=unixtime&forecast_hours=14",
             latitude,
             longitude
         )
@@ -49,15 +52,67 @@ object OpenMeteoClient {
         val root = JSONObject(jsonBody)
         val current = root.getJSONObject("current")
         val tempC = current.getDouble("temperature_2m")
+        val apparentC = if (current.has("apparent_temperature") && !current.isNull("apparent_temperature")) {
+            current.optDouble("apparent_temperature").takeUnless { it.isNaN() }
+        } else {
+            null
+        }
         val code = current.getInt("weather_code")
         val isDay = current.optInt("is_day", 1) == 1
+
+        val parsedHourly = parseHourlyArray(root.optJSONObject("hourly"))
+        // Keep the next 12 upcoming hours (filtering out already-elapsed slots when real timestamps are present)
+        val upcomingHourly = parsedHourly
+            .filter { it.epochMillis >= nowMillis - 30L * 60L * 1000L }
+            .take(12)
+            .ifEmpty { parsedHourly.take(12) }
+
         return WeatherSnapshot(
             temperatureCelsius = tempC,
             weatherCode = code,
             isDay = isDay,
             locationLabel = locationLabel,
-            updatedAtMillis = nowMillis
+            updatedAtMillis = nowMillis,
+            provider = WeatherProvider.OPEN_METEO,
+            apparentTemperatureCelsius = apparentC,
+            hourlyForecast = upcomingHourly
         )
+    }
+
+    private fun parseHourlyArray(hourly: JSONObject?): List<HourlyForecastPoint> {
+        if (hourly == null) return emptyList()
+        val times = hourly.optJSONArray("time") ?: return emptyList()
+        val temps = hourly.optJSONArray("temperature_2m") ?: return emptyList()
+        val codes = hourly.optJSONArray("weather_code") ?: return emptyList()
+        val isDays = hourly.optJSONArray("is_day")
+        val precips = hourly.optJSONArray("precipitation_probability")
+        val count = minOf(times.length(), temps.length(), codes.length())
+        if (count <= 0) return emptyList()
+
+        return buildList(count) {
+            for (i in 0 until count) {
+                val epochSec = times.optLong(i, -1L)
+                if (epochSec <= 0L) continue
+                val t = temps.optDouble(i, Double.NaN)
+                if (t.isNaN()) continue
+                val c = codes.optInt(i, 3)
+                val day = (isDays?.optInt(i, 1) ?: 1) == 1
+                val precip = if (precips != null && !precips.isNull(i)) {
+                    precips.optInt(i, -1).takeIf { it in 0..100 }
+                } else {
+                    null
+                }
+                add(
+                    HourlyForecastPoint(
+                        epochMillis = epochSec * 1000L,
+                        temperatureCelsius = t,
+                        weatherCode = c,
+                        isDay = day,
+                        precipitationProbability = precip
+                    )
+                )
+            }
+        }
     }
 
     internal fun parseGeocodingJson(jsonBody: String): List<CitySearchResult> {

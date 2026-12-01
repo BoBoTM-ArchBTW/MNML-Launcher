@@ -34,6 +34,7 @@ data class LauncherUiState(
     val searchResults: List<AppInfo> = emptyList(),
     val isSettingsOpen: Boolean = false,
     val isClockEditorOpen: Boolean = false,
+    val isWeatherPopupOpen: Boolean = false,
     val isFavoritesPickerOpen: Boolean = false,
     val isSearchTargetsPickerOpen: Boolean = false,
     val isWidgetPickerOpen: Boolean = false,

@@ -334,11 +334,26 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun openClockEditor() {
-        _uiState.update { it.copy(isClockEditorOpen = true, isSearchOpen = false) }
+        _uiState.update { it.copy(isClockEditorOpen = true, isWeatherPopupOpen = false, isSearchOpen = false) }
     }
 
     fun closeClockEditor() {
         _uiState.update { it.copy(isClockEditorOpen = false) }
+    }
+
+    fun openWeatherPopup() {
+        _uiState.update { it.copy(isWeatherPopupOpen = true, isClockEditorOpen = false, isSearchOpen = false) }
+        val w = _uiState.value.weather
+        val needsFresh = w == null ||
+            w.hourlyForecast.isEmpty() ||
+            (System.currentTimeMillis() - w.updatedAtMillis) > 15L * 60L * 1000L
+        if (needsFresh) {
+            refreshWeather(force = true)
+        }
+    }
+
+    fun closeWeatherPopup() {
+        _uiState.update { it.copy(isWeatherPopupOpen = false) }
     }
 
     fun closeSettings() {
@@ -409,6 +424,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         return when {
             s.selectedAppForActions != null -> {
                 closeAppActions()
+                true
+            }
+            s.isWeatherPopupOpen -> {
+                closeWeatherPopup()
                 true
             }
             s.isClockEditorOpen -> {

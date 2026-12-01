@@ -72,4 +72,17 @@ class AppListLogicTest {
         val hiddenHit = AppListLogic.searchApps(apps, hiddenKeys = setOf("a5/a5.Main"), rawQuery = "secret")
         assertEquals(listOf("SecretTube"), hiddenHit.map { it.label })
     }
+
+    @Test
+    fun resolveFavoritesCapsAtEightApps() {
+        val apps = (1..12).map { i -> app("pkg$i", "App $i") }
+        val resolved = AppListLogic.resolveFavorites(
+            allApps = apps,
+            favoriteKeys = apps.map { it.key },
+            hiddenKeys = emptySet()
+        )
+        assertEquals(AppListLogic.MAX_FAVORITES, resolved.size)
+        assertEquals(8, resolved.size)
+        assertEquals("App 8", resolved.last().label)
+    }
 }

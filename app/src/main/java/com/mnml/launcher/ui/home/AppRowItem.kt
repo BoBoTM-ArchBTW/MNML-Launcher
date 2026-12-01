@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -52,6 +53,7 @@ fun AppRowItem(
     modifier: Modifier = Modifier,
     iconSize: Dp = 40.dp,
     showIcon: Boolean = true,
+    compactHitbox: Boolean = false,
     trailingBadge: String? = null,
     trailingContent: (@Composable () -> Unit)? = null
 ) {
@@ -74,86 +76,105 @@ fun AppRowItem(
         }
     }
 
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
+    val clickableRowModifier = Modifier
+        .then(
+            if (compactHitbox && trailingBadge == null && trailingContent == null) {
+                // Hitbox extends to ~half screen width or the end of longer app names,
+                // leaving the right side open for double-tap lock & long-press Settings!
+                Modifier.widthIn(min = 156.dp)
+            } else {
+                Modifier.fillMaxWidth()
             }
-            .clip(RoundedCornerShape(14.dp))
-            .combinedClickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick,
-                onLongClick = onLongClick
-            )
-            .padding(horizontal = 4.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically
+        )
+        .graphicsLayer {
+            scaleX = pressScale
+            scaleY = pressScale
+        }
+        .clip(RoundedCornerShape(14.dp))
+        .combinedClickable(
+            interactionSource = interactionSource,
+            indication = null,
+            onClick = onClick,
+            onLongClick = onLongClick
+        )
+        .padding(start = 4.dp, end = if (compactHitbox) 16.dp else 4.dp, top = 9.dp, bottom = 9.dp)
+
+    Box(
+        modifier = modifier.fillMaxWidth(),
+        contentAlignment = Alignment.CenterStart
     ) {
-        if (showIcon) {
-            Box(
-                modifier = Modifier
-                    .size(iconSize)
-                    .clip(iconShape),
-                contentAlignment = Alignment.Center
-            ) {
-                val bmp = iconBitmap
-                if (bmp != null) {
-                    Image(
-                        bitmap = bmp,
-                        contentDescription = app.label,
-                        modifier = Modifier.size(iconSize)
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .size(iconSize)
-                            .background(Color(0x33FFFFFF), iconShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = app.sectionLetter.toString(),
-                            color = MnmlColors.PureWhite,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Medium
+        Row(
+            modifier = clickableRowModifier,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (showIcon) {
+                Box(
+                    modifier = Modifier
+                        .size(iconSize)
+                        .clip(iconShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val bmp = iconBitmap
+                    if (bmp != null) {
+                        Image(
+                            bitmap = bmp,
+                            contentDescription = app.label,
+                            modifier = Modifier.size(iconSize)
                         )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(iconSize)
+                                .background(Color(0x33FFFFFF), iconShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = app.sectionLetter.toString(),
+                                color = MnmlColors.PureWhite,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
                     }
                 }
+
+                Spacer(modifier = Modifier.width(18.dp))
             }
 
-            Spacer(modifier = Modifier.width(18.dp))
-        }
-
-        Text(
-            text = app.label,
-            modifier = Modifier.weight(1f),
-            style = TextStyle(
-                color = MnmlColors.PureWhite,
-                fontSize = if (showIcon) 16.sp else 18.sp,
-                fontWeight = FontWeight.Normal,
-                letterSpacing = 0.1.sp,
-                shadow = WallpaperTextShadow
-            ),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-
-        if (trailingBadge != null) {
-            Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = trailingBadge,
-                color = MnmlColors.MutedWhite,
-                fontSize = 11.sp,
-                modifier = Modifier
-                    .background(Color(0x33FFFFFF), RoundedCornerShape(6.dp))
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                text = app.label,
+                modifier = if (compactHitbox && trailingBadge == null && trailingContent == null) {
+                    Modifier
+                } else {
+                    Modifier.weight(1f)
+                },
+                style = TextStyle(
+                    color = MnmlColors.PureWhite,
+                    fontSize = if (showIcon) 16.sp else 18.sp,
+                    fontWeight = FontWeight.Normal,
+                    letterSpacing = 0.1.sp,
+                    shadow = WallpaperTextShadow
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-        }
 
-        if (trailingContent != null) {
-            Spacer(modifier = Modifier.width(8.dp))
-            trailingContent()
+            if (trailingBadge != null) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = trailingBadge,
+                    color = MnmlColors.MutedWhite,
+                    fontSize = 11.sp,
+                    modifier = Modifier
+                        .background(Color(0x33FFFFFF), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+
+            if (trailingContent != null) {
+                Spacer(modifier = Modifier.width(8.dp))
+                trailingContent()
+            }
         }
     }
 }

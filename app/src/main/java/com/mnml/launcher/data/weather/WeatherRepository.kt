@@ -65,6 +65,7 @@ class WeatherRepository(
         val cached = prefsRepo.getCachedWeather()
         if (!force &&
             cached != null &&
+            cached.hourlyForecast.isNotEmpty() &&
             (now - cached.updatedAtMillis) < CACHE_TTL_MS
         ) {
             return@withContext WeatherFetchResult.Success(cached)

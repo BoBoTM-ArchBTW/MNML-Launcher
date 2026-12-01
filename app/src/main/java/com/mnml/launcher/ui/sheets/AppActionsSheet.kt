@@ -44,6 +44,7 @@ import com.mnml.launcher.ui.theme.MnmlColors
 fun AppActionsSheet(
     app: AppInfo,
     isFavorite: Boolean,
+    favoritesFull: Boolean = false,
     isHidden: Boolean,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
@@ -83,9 +84,18 @@ fun AppActionsSheet(
             HorizontalDivider(color = Color(0x1FFFFFFF))
             Spacer(modifier = Modifier.height(6.dp))
 
+            val canToggleFav = isFavorite || !favoritesFull
+            val favLabel = when {
+                isFavorite -> strings.removeFromFavorites
+                favoritesFull && strings.isCzech -> "Oblíbené jsou plné (8/8)"
+                favoritesFull -> "Favorites full (8/8)"
+                else -> strings.addToFavorites
+            }
             SheetActionRow(
                 icon = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
-                label = if (isFavorite) strings.removeFromFavorites else strings.addToFavorites,
+                label = favLabel,
+                tint = if (canToggleFav) MnmlColors.PureWhite else MnmlColors.MutedWhite,
+                enabled = canToggleFav,
                 onClick = {
                     onToggleFavorite()
                     onDismiss()
@@ -141,13 +151,14 @@ private fun SheetActionRow(
     icon: ImageVector,
     label: String,
     onClick: () -> Unit,
-    tint: Color = MnmlColors.PureWhite
+    tint: Color = MnmlColors.PureWhite,
+    enabled: Boolean = true
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

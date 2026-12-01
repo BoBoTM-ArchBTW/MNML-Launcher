@@ -374,7 +374,7 @@ private fun MnmlLauncherRoot(
                                     )
                                 }
                                 state.weatherNeedsManualCity -> viewModel.openSettings()
-                                else -> viewModel.refreshWeather(force = true)
+                                else -> viewModel.openWeatherPopup()
                             }
                         },
                         onEventClick = viewModel::openCalendarEvent,
@@ -567,6 +567,20 @@ private fun MnmlLauncherRoot(
                 )
             }
 
+            // 12-Hour Weather Forecast Popup (tap weather readout under Home clock)
+            if (state.isWeatherPopupOpen) {
+                com.mnml.launcher.ui.home.WeatherForecastDialog(
+                    weather = state.weather,
+                    temperatureUnit = state.preferences.temperatureUnit,
+                    use24HourClock = state.preferences.use24HourClock,
+                    isRefreshing = state.isWeatherRefreshing,
+                    errorMessage = state.weatherErrorMessage,
+                    onRefresh = { viewModel.refreshWeather(force = true) },
+                    onOpenSettings = viewModel::openSettings,
+                    onDismiss = viewModel::closeWeatherPopup
+                )
+            }
+
             // Long-press App Actions Bottom Sheet
             val selectedApp = state.selectedAppForActions
             if (selectedApp != null) {
@@ -577,6 +591,7 @@ private fun MnmlLauncherRoot(
                 AppActionsSheet(
                     app = selectedApp,
                     isFavorite = isFavorite,
+                    favoritesFull = state.favoriteApps.size >= com.mnml.launcher.data.apps.AppListLogic.MAX_FAVORITES,
                     isHidden = isHidden,
                     canMoveUp = isFavorite && favIndex > 0,
                     canMoveDown = isFavorite && favIndex in 0 until state.favoriteApps.lastIndex,

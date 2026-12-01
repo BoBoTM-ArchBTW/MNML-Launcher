@@ -22,14 +22,36 @@ enum class WeatherCondition {
 }
 
 @Immutable
+data class HourlyForecastPoint(
+    val epochMillis: Long,
+    val temperatureCelsius: Double,
+    val weatherCode: Int,
+    val isDay: Boolean,
+    val precipitationProbability: Int? = null
+) {
+    val condition: WeatherCondition
+        get() = WeatherCodeMapper.toCondition(weatherCode, isDay)
+
+    fun formattedTemperature(unit: TemperatureUnit): String {
+        val value = when (unit) {
+            TemperatureUnit.CELSIUS -> temperatureCelsius
+            TemperatureUnit.FAHRENHEIT -> temperatureCelsius * 9.0 / 5.0 + 32.0
+        }
+        return "${value.roundToInt()}°"
+    }
+}
+
+@Immutable
 data class WeatherSnapshot(
     val temperatureCelsius: Double,
     val weatherCode: Int,
     val isDay: Boolean,
     val locationLabel: String = "",
     val updatedAtMillis: Long = System.currentTimeMillis(),
-    val provider: WeatherProvider = WeatherProvider.YR_NO,
-    val conditionOverride: WeatherCondition? = null
+    val provider: WeatherProvider = WeatherProvider.OPEN_METEO,
+    val conditionOverride: WeatherCondition? = null,
+    val apparentTemperatureCelsius: Double? = null,
+    val hourlyForecast: List<HourlyForecastPoint> = emptyList()
 ) {
     val condition: WeatherCondition
         get() = conditionOverride ?: WeatherCodeMapper.toCondition(weatherCode, isDay)
@@ -40,6 +62,42 @@ data class WeatherSnapshot(
             TemperatureUnit.FAHRENHEIT -> temperatureCelsius * 9.0 / 5.0 + 32.0
         }
         return "${value.roundToInt()}°"
+    }
+
+    fun formattedApparentTemperature(unit: TemperatureUnit): String? {
+        val apparent = apparentTemperatureCelsius ?: return null
+        val value = when (unit) {
+            TemperatureUnit.CELSIUS -> apparent
+            TemperatureUnit.FAHRENHEIT -> apparent * 9.0 / 5.0 + 32.0
+        }
+        return "${value.roundToInt()}°"
+    }
+}
+
+object HourlyForecastCodec {
+    fun encode(items: List<HourlyForecastPoint>): String =
+        items.joinToString(";") { p ->
+            "${p.epochMillis},${p.temperatureCelsius},${p.weatherCode},${if (p.isDay) 1 else 0},${p.precipitationProbability ?: -1}"
+        }
+
+    fun decode(raw: String?): List<HourlyForecastPoint> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return raw.split(";").mapNotNull { entry ->
+            val parts = entry.split(",")
+            if (parts.size < 4) return@mapNotNull null
+            val epoch = parts[0].toLongOrNull() ?: return@mapNotNull null
+            val temp = parts[1].toDoubleOrNull() ?: return@mapNotNull null
+            val code = parts[2].toIntOrNull() ?: return@mapNotNull null
+            val isDay = parts[3] != "0"
+            val precip = parts.getOrNull(4)?.toIntOrNull()?.takeIf { it >= 0 }
+            HourlyForecastPoint(
+                epochMillis = epoch,
+                temperatureCelsius = temp,
+                weatherCode = code,
+                isDay = isDay,
+                precipitationProbability = precip
+            )
+        }
     }
 }
 

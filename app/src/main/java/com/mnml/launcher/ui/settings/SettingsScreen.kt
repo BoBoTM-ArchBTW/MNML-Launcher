@@ -1740,13 +1740,21 @@ fun FavoritesPickerScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column {
+                val maxFavs = com.mnml.launcher.data.apps.AppListLogic.MAX_FAVORITES
+                val isAtLimit = localFavorites.size >= maxFavs
                 Text(
-                    text = strings.favoritesSection,
+                    text = "${strings.favoritesSection} (${localFavorites.size}/$maxFavs)",
                     color = MnmlColors.PureWhite,
                     fontSize = 21.sp,
                     fontWeight = FontWeight.SemiBold
                 )
-                if (localFavorites.size > 1) {
+                if (isAtLimit) {
+                    Text(
+                        text = if (strings.isCzech) "Maximum $maxFavs oblíbených aplikací" else "Maximum $maxFavs favorite apps reached",
+                        color = MnmlColors.MutedWhite,
+                        fontSize = 12.sp
+                    )
+                } else if (localFavorites.size > 1) {
                     Text(
                         text = strings.dragToReorderHint,
                         color = MnmlColors.MutedWhite,
@@ -1762,6 +1770,8 @@ fun FavoritesPickerScreen(
                 )
             }
         }
+
+        val isAtFavoriteLimit = localFavorites.size >= com.mnml.launcher.data.apps.AppListLogic.MAX_FAVORITES
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -1897,10 +1907,16 @@ fun FavoritesPickerScreen(
                     circularIcons = circularIcons,
                     cachedIcon = getCachedIcon(app.key),
                     loadIcon = loadIcon,
-                    onClick = { onToggleFavorite(app) },
+                    onClick = {
+                        if (!isAtFavoriteLimit) {
+                            onToggleFavorite(app)
+                        }
+                    },
                     onLongClick = {},
                     iconSize = 36.dp,
-                    modifier = Modifier.animateItem(),
+                    modifier = Modifier
+                        .graphicsLayer { alpha = if (isAtFavoriteLimit) 0.38f else 1f }
+                        .animateItem(),
                     trailingContent = {
                         Icon(
                             imageVector = Icons.Rounded.StarOutline,

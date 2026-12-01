@@ -71,6 +71,8 @@ class PreferencesRepository(private val context: Context) {
         val CACHED_WEATHER_LOCATION = stringPreferencesKey("cached_weather_location")
         val CACHED_WEATHER_UPDATED_AT = longPreferencesKey("cached_weather_updated_at")
         val CACHED_WEATHER_PROVIDER = stringPreferencesKey("cached_weather_provider")
+        val CACHED_WEATHER_APPARENT_C = doublePreferencesKey("cached_weather_apparent_c")
+        val CACHED_WEATHER_HOURLY = stringPreferencesKey("cached_weather_hourly")
     }
 
     private companion object {
@@ -167,14 +169,16 @@ class PreferencesRepository(private val context: Context) {
         val updatedAt = prefs[Keys.CACHED_WEATHER_UPDATED_AT] ?: return@map null
         val provider = prefs[Keys.CACHED_WEATHER_PROVIDER]
             ?.let { runCatching { WeatherProvider.valueOf(it) }.getOrNull() }
-            ?: WeatherProvider.YR_NO
+            ?: WeatherProvider.OPEN_METEO
         WeatherSnapshot(
             temperatureCelsius = tempC,
             weatherCode = code,
             isDay = prefs[Keys.CACHED_WEATHER_IS_DAY] ?: true,
             locationLabel = prefs[Keys.CACHED_WEATHER_LOCATION].orEmpty(),
             updatedAtMillis = updatedAt,
-            provider = provider
+            provider = provider,
+            apparentTemperatureCelsius = prefs[Keys.CACHED_WEATHER_APPARENT_C],
+            hourlyForecast = com.mnml.launcher.data.weather.HourlyForecastCodec.decode(prefs[Keys.CACHED_WEATHER_HOURLY])
         )
     }
 
@@ -188,6 +192,14 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.CACHED_WEATHER_LOCATION] = snapshot.locationLabel
             prefs[Keys.CACHED_WEATHER_UPDATED_AT] = snapshot.updatedAtMillis
             prefs[Keys.CACHED_WEATHER_PROVIDER] = snapshot.provider.name
+            val apparent = snapshot.apparentTemperatureCelsius
+            if (apparent != null) {
+                prefs[Keys.CACHED_WEATHER_APPARENT_C] = apparent
+            } else {
+                prefs.remove(Keys.CACHED_WEATHER_APPARENT_C)
+            }
+            prefs[Keys.CACHED_WEATHER_HOURLY] =
+                com.mnml.launcher.data.weather.HourlyForecastCodec.encode(snapshot.hourlyForecast)
         }
     }
 
@@ -200,10 +212,12 @@ class PreferencesRepository(private val context: Context) {
                 .toMutableList()
             if (appKey in current) {
                 current.remove(appKey)
-            } else {
+            } else if (current.size < com.mnml.launcher.data.apps.AppListLogic.MAX_FAVORITES) {
                 current.add(appKey)
             }
-            prefs[Keys.FAVORITES_ORDERED] = current.joinToString(LIST_SEPARATOR)
+            prefs[Keys.FAVORITES_ORDERED] = current
+                .take(com.mnml.launcher.data.apps.AppListLogic.MAX_FAVORITES)
+                .joinToString(LIST_SEPARATOR)
         }
     }
 
@@ -244,7 +258,10 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun saveFavoritesOrder(orderedKeys: List<String>) {
         context.dataStore.edit { prefs ->
-            prefs[Keys.FAVORITES_ORDERED] = orderedKeys.filter { it.isNotBlank() }.joinToString(LIST_SEPARATOR)
+            prefs[Keys.FAVORITES_ORDERED] = orderedKeys
+                .filter { it.isNotBlank() }
+                .take(com.mnml.launcher.data.apps.AppListLogic.MAX_FAVORITES)
+                .joinToString(LIST_SEPARATOR)
         }
     }
 

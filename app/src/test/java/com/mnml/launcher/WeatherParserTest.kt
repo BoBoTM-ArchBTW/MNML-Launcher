@@ -73,4 +73,48 @@ class WeatherParserTest {
         assertEquals("Prague, Czechia", cities[0].displayName)
         assertEquals("Brno, South Moravian, Czechia", cities[1].displayName)
     }
+
+    @Test
+    fun parseForecastJsonExtracts12HourlySlotsAndCodecRoundTrips() {
+        val baseSec = 1_764_500_400L
+        val times = (0 until 14).joinToString(",") { (baseSec + it * 3600L).toString() }
+        val temps = (0 until 14).joinToString(",") { (5.0 + it).toString() }
+        val codes = (0 until 14).joinToString(",") { if (it % 2 == 0) "0" else "61" }
+        val isDays = (0 until 14).joinToString(",") { if (it < 6) "1" else "0" }
+        val precips = (0 until 14).joinToString(",") { (it * 5).toString() }
+
+        val json = """
+            {
+              "current": {
+                "temperature_2m": 5.2,
+                "apparent_temperature": 2.8,
+                "weather_code": 0,
+                "is_day": 1
+              },
+              "hourly": {
+                "time": [$times],
+                "temperature_2m": [$temps],
+                "weather_code": [$codes],
+                "is_day": [$isDays],
+                "precipitation_probability": [$precips]
+              }
+            }
+        """.trimIndent()
+
+        val snapshot = OpenMeteoClient.parseForecastJson(
+            jsonBody = json,
+            locationLabel = "Prague",
+            nowMillis = baseSec * 1000L
+        )
+
+        assertEquals(12, snapshot.hourlyForecast.size)
+        assertEquals("3°", snapshot.formattedApparentTemperature(TemperatureUnit.CELSIUS))
+        assertEquals(0, snapshot.hourlyForecast[0].precipitationProbability)
+        assertEquals(5, snapshot.hourlyForecast[1].precipitationProbability)
+        assertEquals(WeatherCondition.RAIN, snapshot.hourlyForecast[1].condition)
+
+        val encoded = com.mnml.launcher.data.weather.HourlyForecastCodec.encode(snapshot.hourlyForecast)
+        val decoded = com.mnml.launcher.data.weather.HourlyForecastCodec.decode(encoded)
+        assertEquals(snapshot.hourlyForecast, decoded)
+    }
 }

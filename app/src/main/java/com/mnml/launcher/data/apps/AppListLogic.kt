@@ -9,6 +9,8 @@ import java.util.Locale
  */
 object AppListLogic {
 
+    const val MAX_FAVORITES = 8
+
     private val DIACRITICS_REGEX = "\\p{InCombiningDiacriticalMarks}+".toRegex()
 
     /**
@@ -30,7 +32,8 @@ object AppListLogic {
     }
 
     /**
-     * Builds ordered list of favorite apps from persisted keys, skipping any uninstalled/hidden apps.
+     * Builds ordered list of favorite apps from persisted keys (capped at [MAX_FAVORITES]),
+     * skipping any uninstalled/hidden apps.
      */
     fun resolveFavorites(
         allApps: List<AppInfo>,
@@ -41,7 +44,7 @@ object AppListLogic {
         val byKey = allApps.associateBy { it.key }
         return favoriteKeys.mapNotNull { key ->
             if (key in hiddenKeys) null else byKey[key]
-        }
+        }.take(MAX_FAVORITES)
     }
 
     /**

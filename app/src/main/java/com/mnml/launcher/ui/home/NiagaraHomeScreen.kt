@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -573,6 +574,7 @@ private fun FavoritesHomeContent(
                             loadIcon = loadIcon,
                             iconSize = prefs.iconSizeDp.dp,
                             showIcon = prefs.showAppIcons,
+                            compactHitbox = true,
                             onClick = { onAppClick(app) },
                             onLongClick = { onAppLongClick(app) },
                             modifier = Modifier
@@ -612,58 +614,63 @@ private fun PinnedHomeShortcutRow(
     modifier: Modifier = Modifier
 ) {
     val shape = if (circularIcons) CircleShape else RoundedCornerShape(12.dp)
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically
+    Box(
+        modifier = modifier.fillMaxWidth(),
+        contentAlignment = Alignment.CenterStart
     ) {
-        if (showIcon) {
-            Box(
-                modifier = Modifier
-                    .size(iconSize)
-                    .clip(shape)
-                    .background(Color(0xE61A1A1F))
-                    .border(0.75.dp, MnmlColors.SubtleBorder, shape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = label,
-                    tint = MnmlColors.PureWhite,
-                    modifier = Modifier.size(iconSize * 0.52f)
+        Row(
+            modifier = Modifier
+                .widthIn(min = 156.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .clickable(onClick = onClick)
+                .padding(start = 4.dp, end = 16.dp, top = 9.dp, bottom = 9.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (showIcon) {
+                Box(
+                    modifier = Modifier
+                        .size(iconSize)
+                        .clip(shape)
+                        .background(Color(0xE61A1A1F))
+                        .border(0.75.dp, MnmlColors.SubtleBorder, shape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = label,
+                        tint = MnmlColors.PureWhite,
+                        modifier = Modifier.size(iconSize * 0.52f)
+                    )
+                }
+                Spacer(modifier = Modifier.width(18.dp))
+            }
+
+            Text(
+                text = label,
+                style = TextStyle(
+                    color = MnmlColors.PureWhite,
+                    fontSize = if (showIcon) 16.sp else 18.sp,
+                    fontWeight = FontWeight.Normal,
+                    letterSpacing = 0.1.sp,
+                    shadow = WallpaperTextShadow
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            if (badge != null) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = badge,
+                    color = MnmlColors.SoftWhite,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color(0x33FFFFFF))
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
                 )
             }
-            Spacer(modifier = Modifier.width(18.dp))
-        }
-
-        Text(
-            text = label,
-            modifier = Modifier.weight(1f),
-            style = TextStyle(
-                color = MnmlColors.PureWhite,
-                fontSize = if (showIcon) 16.sp else 18.sp,
-                fontWeight = FontWeight.Normal,
-                letterSpacing = 0.1.sp,
-                shadow = WallpaperTextShadow
-            ),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-
-        if (badge != null) {
-            Text(
-                text = badge,
-                color = MnmlColors.SoftWhite,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(Color(0x33FFFFFF))
-                    .padding(horizontal = 8.dp, vertical = 2.dp)
-            )
         }
     }
 }
