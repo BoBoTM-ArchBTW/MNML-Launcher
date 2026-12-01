@@ -951,6 +951,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { prefsRepo.setLanguage(language) }
     }
 
+    fun setAppFont(font: com.mnml.launcher.data.prefs.AppFont) {
+        viewModelScope.launch { prefsRepo.setAppFont(font) }
+    }
+
     fun setIconStyle(style: IconStyle) {
         viewModelScope.launch { prefsRepo.setIconStyle(style) }
     }
@@ -965,6 +969,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun setSelectedWallpaperId(wallpaperId: String?) {
         viewModelScope.launch { prefsRepo.setSelectedWallpaperId(wallpaperId) }
+    }
+
+    fun importCustomWallpaper(uri: android.net.Uri, onImported: (String?) -> Unit) {
+        viewModelScope.launch {
+            val id = com.mnml.launcher.data.wallpaper.WallpaperCatalog.importCustomWallpaper(
+                context = getApplication(),
+                uri = uri
+            )
+            onImported(id)
+        }
     }
 
     fun applyWallpaper(

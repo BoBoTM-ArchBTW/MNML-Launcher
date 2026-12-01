@@ -149,6 +149,7 @@ fun AppRowItem(
                     Modifier.weight(1f)
                 },
                 style = TextStyle(
+                    fontFamily = com.mnml.launcher.ui.theme.LocalAppFontFamily.current,
                     color = MnmlColors.PureWhite,
                     fontSize = if (showIcon) 16.sp else 18.sp,
                     fontWeight = FontWeight.Normal,

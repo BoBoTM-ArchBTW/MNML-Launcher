@@ -1,6 +1,13 @@
 package com.mnml.launcher.ui.settings
 
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -24,6 +31,8 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -37,6 +46,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
@@ -44,6 +54,7 @@ import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -69,6 +80,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -77,6 +89,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -92,7 +105,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.mnml.launcher.data.apps.AppInfo
+import com.mnml.launcher.data.feedback.FeedbackHelper
+import com.mnml.launcher.data.feedback.FeedbackType
 import com.mnml.launcher.data.icons.IconStyle
+import com.mnml.launcher.data.prefs.AppFont
 import com.mnml.launcher.data.prefs.AppLanguage
 import com.mnml.launcher.data.prefs.TemperatureUnit
 import com.mnml.launcher.data.prefs.UpdateChannel
@@ -107,8 +123,13 @@ import com.mnml.launcher.data.wallpaper.WallpaperTarget
 import com.mnml.launcher.data.weather.CitySearchResult
 import com.mnml.launcher.ui.LauncherUiState
 import com.mnml.launcher.ui.home.AppRowItem
+import com.mnml.launcher.ui.theme.LocalAppFontFamily
 import com.mnml.launcher.ui.theme.LocalStrings
 import com.mnml.launcher.ui.theme.MnmlColors
+import com.mnml.launcher.ui.theme.fontFamilyFor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -120,14 +141,15 @@ private enum class SettingsPage {
     WALLPAPERS,
     ICONS_AND_THEME,
     WEATHER_AND_CALENDAR,
-    SYSTEM_AND_UPDATES
+    SYSTEM_AND_UPDATES,
+    FEEDBACK
 }
 
 /**
  * Pure B&W Minimal Categorized Settings inspired by Nothing OS & MNML Design Spec:
  * - True OLED black canvas (#000000) with crisp monochrome grouped navigation cards
- * - Dedicated sub-pages for Home & Gestures, 20 Curated Wallpapers, Icons & Theme,
- *   Weather & Calendar, and System & Updates (with Stable/Beta channel toggle)
+ * - Dedicated sub-pages for Home & Gestures, 20 Curated + Custom Photo Wallpapers,
+ *   Icons & Fonts, Weather & Calendar, System & Updates, and GitHub Bug/Feature Report
  */
 @Composable
 fun SettingsScreen(
@@ -137,6 +159,7 @@ fun SettingsScreen(
     onOpenFavoritesPicker: () -> Unit,
     onOpenSearchTargetsPicker: () -> Unit,
     onSelectWallpaper: (String?) -> Unit,
+    onImportCustomWallpaper: (Uri, (String?) -> Unit) -> Unit,
     onApplyWallpaper: (wallpaperId: String, target: WallpaperTarget, onComplete: (Boolean) -> Unit) -> Unit,
     onUnhideApp: (AppInfo) -> Unit,
     onSelectAutoWeather: () -> Unit,
@@ -148,6 +171,7 @@ fun SettingsScreen(
     onRequestCalendarPermission: () -> Unit,
     onToggleCalendar: (Long) -> Unit,
     onIconStyleChange: (IconStyle) -> Unit,
+    onAppFontChange: (AppFont) -> Unit,
     onAutoMonochromeUnthemedChange: (Boolean) -> Unit,
     onCircularIconsChange: (Boolean) -> Unit,
     onHideAlphabetChange: (Boolean) -> Unit,
@@ -176,6 +200,7 @@ fun SettingsScreen(
         SettingsPage.ICONS_AND_THEME -> strings.iconsAndStyleTitle
         SettingsPage.WEATHER_AND_CALENDAR -> strings.weatherAndCalendarTitle
         SettingsPage.SYSTEM_AND_UPDATES -> strings.languageAndUpdatesTitle
+        SettingsPage.FEEDBACK -> if (strings.isCzech) "Chyba nebo nápad" else "Bug & Feature Report"
     }
 
     Column(
@@ -260,12 +285,14 @@ fun SettingsScreen(
                 SettingsPage.WALLPAPERS -> WallpapersPage(
                     selectedWallpaperId = prefs.selectedWallpaperId,
                     onSelectSystemWallpaper = { onSelectWallpaper(null) },
+                    onImportCustomWallpaper = onImportCustomWallpaper,
                     onApplyWallpaper = onApplyWallpaper
                 )
 
                 SettingsPage.ICONS_AND_THEME -> IconsAndThemePage(
                     state = state,
                     onIconStyleChange = onIconStyleChange,
+                    onAppFontChange = onAppFontChange,
                     onAutoMonochromeUnthemedChange = onAutoMonochromeUnthemedChange,
                     onCircularIconsChange = onCircularIconsChange
                 )
@@ -291,6 +318,10 @@ fun SettingsScreen(
                     onInstallUpdate = onInstallUpdate,
                     onReplayOnboarding = onReplayOnboarding
                 )
+
+                SettingsPage.FEEDBACK -> FeedbackPage(
+                    currentVersionName = state.currentVersionName
+                )
             }
         }
     }
@@ -315,16 +346,25 @@ private fun MainSettingsPage(
         ).size
     }
 
-    val iconSubtitle = when (val style = prefs.iconStyle) {
+    val iconBaseSubtitle = when (val style = prefs.iconStyle) {
         IconStyle.Monochrome -> strings.iconStyleMonochrome
         IconStyle.System -> strings.iconStyleSystem
         is IconStyle.IconPack -> state.installedIconPacks
             .firstOrNull { it.packageName == style.packageName }?.label ?: style.packageName
     }
+    val iconSubtitle = if (prefs.appFont != AppFont.SYSTEM) {
+        "$iconBaseSubtitle · ${prefs.appFont.displayName}"
+    } else {
+        iconBaseSubtitle
+    }
 
-    val wallpaperSubtitle = WallpaperCatalog.findById(prefs.selectedWallpaperId)?.let {
-        "MNML #${it.displayNumber}"
-    } ?: strings.systemWallpaperLabel
+    val wallpaperSubtitle = when {
+        WallpaperCatalog.isCustomWallpaper(prefs.selectedWallpaperId) ->
+            if (strings.isCzech) "Vlastní fotka" else "Custom photo"
+        else -> WallpaperCatalog.findById(prefs.selectedWallpaperId)?.let {
+            "MNML #${it.displayNumber}"
+        } ?: strings.systemWallpaperLabel
+    }
 
     val weatherSubtitle = buildString {
         append("Open-Meteo")
@@ -364,7 +404,7 @@ private fun MainSettingsPage(
                 SettingsNavRow(
                     icon = Icons.Rounded.Star,
                     title = strings.favoritesSection,
-                    subtitle = "${state.favoriteApps.size}",
+                    subtitle = "${state.favoriteApps.size}/${com.mnml.launcher.data.apps.AppListLogic.MAX_FAVORITES}",
                     onClick = onOpenFavoritesPicker
                 )
                 GroupDivider()
@@ -388,7 +428,7 @@ private fun MainSettingsPage(
             }
         }
 
-        // Section 2: Customisation (Wallpapers + Icons & Theme)
+        // Section 2: Customisation (Wallpapers + Icons & Fonts)
         item {
             SettingsSectionLabel(strings.settingsSectionCustomisation)
             Spacer(modifier = Modifier.height(8.dp))
@@ -423,7 +463,7 @@ private fun MainSettingsPage(
             }
         }
 
-        // Section 4: System & Updates
+        // Section 4: System, Updates & GitHub Feedback
         item {
             SettingsSectionLabel(strings.settingsSectionSystem)
             Spacer(modifier = Modifier.height(8.dp))
@@ -434,6 +474,13 @@ private fun MainSettingsPage(
                     subtitle = systemSubtitle,
                     showDotBadge = hasUpdateBadge,
                     onClick = { onNavigate(SettingsPage.SYSTEM_AND_UPDATES) }
+                )
+                GroupDivider()
+                SettingsNavRow(
+                    icon = Icons.Rounded.BugReport,
+                    title = if (strings.isCzech) "Nahlásit chybu / Nápad" else "Bug & Feature Report",
+                    subtitle = "GitHub Issues",
+                    onClick = { onNavigate(SettingsPage.FEEDBACK) }
                 )
             }
             Spacer(modifier = Modifier.height(24.dp))
@@ -581,22 +628,53 @@ private fun HomeAndGesturesPage(
 private fun WallpapersPage(
     selectedWallpaperId: String?,
     onSelectSystemWallpaper: () -> Unit,
+    onImportCustomWallpaper: (Uri, (String?) -> Unit) -> Unit,
     onApplyWallpaper: (wallpaperId: String, target: WallpaperTarget, onComplete: (Boolean) -> Unit) -> Unit
 ) {
     val strings = LocalStrings.current
     val context = LocalContext.current
     val rows = remember { WallpaperCatalog.ALL.chunked(3) }
-    var pendingWallpaper by remember { mutableStateOf<BundledWallpaper?>(null) }
+
+    var pendingWallpaperId by remember { mutableStateOf<String?>(null) }
+    var pendingWallpaperLabel by remember { mutableStateOf("") }
+    var isImporting by remember { mutableStateOf(false) }
     var isApplying by remember { mutableStateOf(false) }
+
+    val customThumb by produceState(
+        initialValue = null as ImageBitmap?,
+        key1 = selectedWallpaperId
+    ) {
+        value = if (WallpaperCatalog.isCustomWallpaper(selectedWallpaperId)) {
+            WallpaperCatalog.loadCustomThumbnail(context, selectedWallpaperId)
+        } else {
+            null
+        }
+    }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            isImporting = true
+            onImportCustomWallpaper(uri) { importedId ->
+                isImporting = false
+                if (importedId != null) {
+                    pendingWallpaperId = importedId
+                    pendingWallpaperLabel = if (strings.isCzech) "Vlastní fotka" else "Custom photo"
+                }
+            }
+        }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // System Wallpaper option
+        // System Wallpaper + Custom Photo Picker card
         item {
             val isSystemSelected = selectedWallpaperId == null
+            val isCustomSelected = WallpaperCatalog.isCustomWallpaper(selectedWallpaperId)
             SettingsGroupCard {
                 Row(
                     modifier = Modifier
@@ -628,6 +706,75 @@ private fun WallpapersPage(
                         )
                     }
                 }
+
+                GroupDivider()
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = !isImporting) {
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val cThumb = customThumb
+                    if (cThumb != null) {
+                        Image(
+                            bitmap = cThumb,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(RoundedCornerShape(7.dp))
+                                .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(7.dp))
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.PhotoLibrary,
+                            contentDescription = null,
+                            tint = MnmlColors.PureWhite,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (strings.isCzech) "Vybrat vlastní tapetu z fotek" else "Choose photo from gallery",
+                            color = MnmlColors.PureWhite,
+                            fontSize = 15.sp,
+                            fontWeight = if (isCustomSelected) FontWeight.SemiBold else FontWeight.Normal
+                        )
+                        Text(
+                            text = if (strings.isCzech) "Domovská i zamykací obrazovka" else "Apply to Home or Lock screen",
+                            color = MnmlColors.MutedWhite,
+                            fontSize = 12.sp
+                        )
+                    }
+                    if (isImporting) {
+                        CircularProgressIndicator(
+                            strokeWidth = 2.dp,
+                            color = MnmlColors.PureWhite,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    } else if (isCustomSelected) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = MnmlColors.PureWhite,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = MnmlColors.MutedWhite,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
             }
         }
 
@@ -644,7 +791,10 @@ private fun WallpapersPage(
                     WallpaperThumbTile(
                         wallpaper = wp,
                         selected = selectedWallpaperId == wp.id,
-                        onClick = { pendingWallpaper = wp },
+                        onClick = {
+                            pendingWallpaperId = wp.id
+                            pendingWallpaperLabel = "#${wp.displayNumber}"
+                        },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -657,19 +807,21 @@ private fun WallpapersPage(
         item { Spacer(modifier = Modifier.height(20.dp)) }
     }
 
-    val targetWp = pendingWallpaper
-    if (targetWp != null) {
+    val targetWpId = pendingWallpaperId
+    if (targetWpId != null) {
         val previewBmp by produceState(
-            initialValue = WallpaperCatalog.getCachedThumbnail(targetWp.id),
-            key1 = targetWp.id
+            initialValue = WallpaperCatalog.getCachedThumbnail(targetWpId),
+            key1 = targetWpId
         ) {
-            if (value == null) {
-                value = WallpaperCatalog.loadThumbnail(context, targetWp)
+            value = if (WallpaperCatalog.isCustomWallpaper(targetWpId)) {
+                WallpaperCatalog.loadCustomThumbnail(context, targetWpId)
+            } else {
+                WallpaperCatalog.findById(targetWpId)?.let { WallpaperCatalog.loadThumbnail(context, it) }
             }
         }
 
         androidx.compose.ui.window.Dialog(
-            onDismissRequest = { if (!isApplying) pendingWallpaper = null }
+            onDismissRequest = { if (!isApplying) pendingWallpaperId = null }
         ) {
             Column(
                 modifier = Modifier
@@ -681,7 +833,7 @@ private fun WallpapersPage(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    text = "${strings.applyWallpaperTitle} · #${targetWp.displayNumber}",
+                    text = "${strings.applyWallpaperTitle} · $pendingWallpaperLabel",
                     color = MnmlColors.PureWhite,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold
@@ -720,9 +872,9 @@ private fun WallpapersPage(
                 } else {
                     fun triggerApply(target: WallpaperTarget) {
                         isApplying = true
-                        onApplyWallpaper(targetWp.id, target) { success ->
+                        onApplyWallpaper(targetWpId, target) { success ->
                             isApplying = false
-                            pendingWallpaper = null
+                            pendingWallpaperId = null
                             if (success) {
                                 android.widget.Toast.makeText(
                                     context,
@@ -760,7 +912,7 @@ private fun WallpapersPage(
                         fontSize = 13.sp,
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
-                            .clickable { pendingWallpaper = null }
+                            .clickable { pendingWallpaperId = null }
                             .padding(horizontal = 16.dp, vertical = 8.dp)
                     )
                 }
@@ -847,6 +999,7 @@ private fun WallpaperThumbTile(
 private fun IconsAndThemePage(
     state: LauncherUiState,
     onIconStyleChange: (IconStyle) -> Unit,
+    onAppFontChange: (AppFont) -> Unit,
     onAutoMonochromeUnthemedChange: (Boolean) -> Unit,
     onCircularIconsChange: (Boolean) -> Unit
 ) {
@@ -858,6 +1011,59 @@ private fun IconsAndThemePage(
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
+        // Typography / Font Picker with live preview in each font family
+        item {
+            SettingsSectionLabel(if (strings.isCzech) "Písmo" else "Typography")
+            Spacer(modifier = Modifier.height(8.dp))
+            SettingsGroupCard(padding = 12.dp) {
+                AppFont.entries.forEachIndexed { idx, font ->
+                    if (idx > 0) Spacer(modifier = Modifier.height(6.dp))
+                    val selected = prefs.appFont == font
+                    val previewFamily = remember(font) { fontFamilyFor(font) }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (selected) Color(0x1EFFFFFF) else MnmlColors.ElevatedSurface)
+                            .border(
+                                width = if (selected) 1.dp else 0.dp,
+                                color = if (selected) Color(0x44FFFFFF) else Color.Transparent,
+                                shape = RoundedCornerShape(14.dp)
+                            )
+                            .clickable { onAppFontChange(font) }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (font == AppFont.SYSTEM && strings.isCzech) "Systémové" else font.displayName,
+                                fontFamily = previewFamily,
+                                color = MnmlColors.PureWhite,
+                                fontSize = 15.5.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                            )
+                            Text(
+                                text = "12:34 · Abc Příliš žluťoučký",
+                                fontFamily = previewFamily,
+                                color = MnmlColors.MutedWhite,
+                                fontSize = 12.sp
+                            )
+                        }
+                        if (selected) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = MnmlColors.PureWhite,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             SettingsSectionLabel(strings.iconsSection)
             Spacer(modifier = Modifier.height(8.dp))
@@ -924,6 +1130,7 @@ private fun IconsAndThemePage(
                     }
                 }
             }
+            Spacer(modifier = Modifier.height(24.dp))
         }
     }
 }
@@ -1474,6 +1681,415 @@ private fun SystemAndUpdatesPage(
                     subtitle = if (strings.isCzech) "Gesta, abeceda a rychlé nastavení" else "Gestures, alphabet wave & quick setup",
                     onClick = onReplayOnboarding
                 )
+            }
+            Spacer(modifier = Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun FeedbackPage(
+    currentVersionName: String
+) {
+    val strings = LocalStrings.current
+    val context = LocalContext.current
+    val appFontFamily = LocalAppFontFamily.current
+    val scope = rememberCoroutineScope()
+
+    var feedbackType by remember { mutableStateOf(FeedbackType.BUG) }
+    var title by remember { mutableStateOf("") }
+    var description by remember { mutableStateOf("") }
+    var screenshotUri by remember { mutableStateOf<Uri?>(null) }
+    var isSubmitting by remember { mutableStateOf(false) }
+
+    val screenshotPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            screenshotUri = uri
+        }
+    }
+
+    val screenshotPreview by produceState<ImageBitmap?>(initialValue = null, screenshotUri) {
+        val uri = screenshotUri
+        if (uri == null) {
+            value = null
+            return@produceState
+        }
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val source = ImageDecoder.createSource(context.contentResolver, uri)
+                ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                    val maxDim = 900
+                    val w = info.size.width
+                    val h = info.size.height
+                    if (w > maxDim || h > maxDim) {
+                        val scale = maxDim.toFloat() / maxOf(w, h).toFloat()
+                        decoder.setTargetSize(
+                            (w * scale).toInt().coerceAtLeast(1),
+                            (h * scale).toInt().coerceAtLeast(1)
+                        )
+                    }
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                }.asImageBitmap()
+            }.getOrNull()
+        }
+    }
+
+    val deviceInfoLine = remember(currentVersionName) {
+        val model = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
+        "MNML v$currentVersionName · Android ${Build.VERSION.RELEASE} · $model"
+    }
+    val canSubmit = (title.isNotBlank() || description.isNotBlank()) && !isSubmitting
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .imePadding(),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        item {
+            Text(
+                text = if (strings.isCzech) {
+                    "Napiš co nefunguje nebo co bys chtěl přidat. Formulář předvyplní nové GitHub Issue přímo v repozitáři MNML Launcher."
+                } else {
+                    "Share a bug or suggest an improvement. This opens a pre-filled GitHub Issue directly in the MNML Launcher repository."
+                },
+                color = MnmlColors.MutedWhite,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+        }
+
+        // Report type selector
+        item {
+            SettingsSectionLabel(if (strings.isCzech) "Typ hlášení" else "Report type")
+            Spacer(modifier = Modifier.height(8.dp))
+            SettingsGroupCard(padding = 16.dp) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SegmentedChip(
+                        label = if (strings.isCzech) "Chyba (Bug)" else "Bug Report",
+                        selected = feedbackType == FeedbackType.BUG,
+                        onClick = { feedbackType = FeedbackType.BUG },
+                        modifier = Modifier.weight(1f)
+                    )
+                    SegmentedChip(
+                        label = if (strings.isCzech) "Nápad (Feature)" else "Feature Request",
+                        selected = feedbackType == FeedbackType.FEATURE,
+                        onClick = { feedbackType = FeedbackType.FEATURE },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        // Title & description fields
+        item {
+            SettingsSectionLabel(if (strings.isCzech) "Podrobnosti" else "Details")
+            Spacer(modifier = Modifier.height(8.dp))
+            SettingsGroupCard(padding = 16.dp) {
+                Text(
+                    text = if (strings.isCzech) "Název" else "Title",
+                    color = MnmlColors.SoftWhite,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MnmlColors.ElevatedSurface)
+                        .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                ) {
+                    if (title.isEmpty()) {
+                        Text(
+                            text = if (feedbackType == FeedbackType.BUG) {
+                                if (strings.isCzech) "Krátké shrnutí chyby..." else "Short summary of the bug..."
+                            } else {
+                                if (strings.isCzech) "Krátký název nápadu..." else "Short title for your idea..."
+                            },
+                            color = MnmlColors.MutedWhite,
+                            fontSize = 14.5.sp
+                        )
+                    }
+                    BasicTextField(
+                        value = title,
+                        onValueChange = { title = it },
+                        singleLine = true,
+                        cursorBrush = SolidColor(MnmlColors.PureWhite),
+                        textStyle = TextStyle(
+                            color = MnmlColors.PureWhite,
+                            fontSize = 14.5.sp,
+                            fontFamily = appFontFamily
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Text(
+                    text = if (strings.isCzech) "Popis" else "Description",
+                    color = MnmlColors.SoftWhite,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 120.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MnmlColors.ElevatedSurface)
+                        .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                ) {
+                    if (description.isEmpty()) {
+                        Text(
+                            text = if (feedbackType == FeedbackType.BUG) {
+                                if (strings.isCzech) {
+                                    "Co se stalo a jak chybu zopakovat?"
+                                } else {
+                                    "What happened and how can we reproduce it?"
+                                }
+                            } else {
+                                if (strings.isCzech) {
+                                    "Popiš funkci nebo vylepšení, které by se ti líbilo..."
+                                } else {
+                                    "Describe the feature or improvement you'd like to see..."
+                                }
+                            },
+                            color = MnmlColors.MutedWhite,
+                            fontSize = 14.5.sp,
+                            lineHeight = 20.sp
+                        )
+                    }
+                    BasicTextField(
+                        value = description,
+                        onValueChange = { description = it },
+                        cursorBrush = SolidColor(MnmlColors.PureWhite),
+                        textStyle = TextStyle(
+                            color = MnmlColors.PureWhite,
+                            fontSize = 14.5.sp,
+                            lineHeight = 20.sp,
+                            fontFamily = appFontFamily
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+
+        // Optional screenshot attachment
+        item {
+            SettingsSectionLabel(if (strings.isCzech) "Screenshot (volitelné)" else "Screenshot (optional)")
+            Spacer(modifier = Modifier.height(8.dp))
+            SettingsGroupCard(padding = 16.dp) {
+                if (screenshotUri == null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MnmlColors.ElevatedSurface)
+                            .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(14.dp))
+                            .clickable {
+                                screenshotPicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            }
+                            .padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Image,
+                            contentDescription = null,
+                            tint = MnmlColors.SoftWhite,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (strings.isCzech) "Přiložit screenshot z galerie" else "Attach screenshot from gallery",
+                                color = MnmlColors.PureWhite,
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = if (strings.isCzech) {
+                                    "Při odeslání se zkopíruje do schránky pro snadné vložení do GitHub Issue"
+                                } else {
+                                    "Auto-copied to your clipboard on submit for 1-tap paste into GitHub"
+                                },
+                                color = MnmlColors.MutedWhite,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp
+                            )
+                        }
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(180.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MnmlColors.ElevatedSurface)
+                            .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(14.dp))
+                    ) {
+                        val bmp = screenshotPreview
+                        if (bmp != null) {
+                            Image(
+                                bitmap = bmp,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            CircularProgressIndicator(
+                                color = MnmlColors.PureWhite,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .align(Alignment.Center)
+                            )
+                        }
+                        IconButton(
+                            onClick = { screenshotUri = null },
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(8.dp)
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.72f))
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = if (strings.isCzech) "Odebrat screenshot" else "Remove screenshot",
+                                tint = MnmlColors.PureWhite,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (strings.isCzech) {
+                                "Po otevření GitHubu stačí obrázek vložit (Vložit ze schránky)."
+                            } else {
+                                "Once GitHub opens, tap Paste to attach the copied screenshot."
+                            },
+                            color = MnmlColors.MutedWhite,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (strings.isCzech) "Změnit" else "Change",
+                            color = MnmlColors.PureWhite,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    screenshotPicker.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Auto-included diagnostics & Submit CTA
+        item {
+            Text(
+                text = if (strings.isCzech) {
+                    "Automaticky přiloženo: $deviceInfoLine"
+                } else {
+                    "Auto-included: $deviceInfoLine"
+                },
+                color = MnmlColors.MutedWhite,
+                fontSize = 11.5.sp,
+                modifier = Modifier.padding(horizontal = 6.dp)
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(if (canSubmit) MnmlColors.PureWhite else MnmlColors.ElevatedSurface)
+                    .border(
+                        width = if (canSubmit) 0.dp else 0.75.dp,
+                        color = MnmlColors.SubtleBorder,
+                        shape = RoundedCornerShape(20.dp)
+                    )
+                    .clickable(enabled = canSubmit) {
+                        isSubmitting = true
+                        scope.launch {
+                            val attachedUri = screenshotUri
+                            var screenshotCopied = false
+                            if (attachedUri != null) {
+                                screenshotCopied = FeedbackHelper.copyScreenshotToClipboard(context, attachedUri)
+                                if (screenshotCopied) {
+                                    Toast.makeText(
+                                        context,
+                                        if (strings.isCzech) {
+                                            "Screenshot zkopírován — vlož ho do GitHub Issue"
+                                        } else {
+                                            "Screenshot copied — paste it into the GitHub Issue"
+                                        },
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                            }
+                            val url = FeedbackHelper.buildGitHubIssueUrl(
+                                type = feedbackType,
+                                title = title,
+                                description = description,
+                                appVersion = currentVersionName,
+                                hasScreenshot = screenshotCopied || attachedUri != null
+                            )
+                            val opened = FeedbackHelper.openGitHubIssueBrowser(context, url)
+                            if (!opened) {
+                                Toast.makeText(
+                                    context,
+                                    if (strings.isCzech) "Nepodařilo se otevřít prohlížeč" else "Could not open browser",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                            isSubmitting = false
+                        }
+                    }
+                    .padding(vertical = 15.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                if (isSubmitting) {
+                    CircularProgressIndicator(
+                        color = MnmlColors.OnLight,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(18.dp)
+                    )
+                } else {
+                    Text(
+                        text = if (strings.isCzech) "Odeslat na GitHub Issues" else "Submit to GitHub Issues",
+                        color = if (canSubmit) MnmlColors.OnLight else MnmlColors.MutedWhite,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
             Spacer(modifier = Modifier.height(24.dp))
         }

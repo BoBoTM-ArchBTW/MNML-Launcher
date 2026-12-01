@@ -112,6 +112,8 @@ fun AtAGlanceHeader(
         horizontalAlignment = colAlignment
     ) {
         // Styled Clock (tap = Clock app, long-press = Live Clock Editor)
+        val appFont = com.mnml.launcher.ui.theme.LocalAppFontFamily.current
+
         Box(
             modifier = Modifier
                 .clip(RoundedCornerShape(12.dp))
@@ -126,6 +128,7 @@ fun AtAGlanceHeader(
                     Text(
                         text = timeText,
                         style = TextStyle(
+                            fontFamily = appFont,
                             color = MnmlColors.PureWhite,
                             fontSize = (58f * clockScale).sp,
                             fontWeight = FontWeight.Light,
@@ -140,6 +143,7 @@ fun AtAGlanceHeader(
                     Text(
                         text = timeText,
                         style = TextStyle(
+                            fontFamily = appFont,
                             color = MnmlColors.PureWhite,
                             fontSize = (62f * clockScale).sp,
                             fontWeight = FontWeight.Bold,
@@ -156,6 +160,7 @@ fun AtAGlanceHeader(
                         Text(
                             text = hourText,
                             style = TextStyle(
+                                fontFamily = appFont,
                                 color = MnmlColors.PureWhite,
                                 fontSize = stackedSize,
                                 lineHeight = (58f * clockScale).sp,
@@ -168,6 +173,7 @@ fun AtAGlanceHeader(
                         Text(
                             text = minuteText,
                             style = TextStyle(
+                                fontFamily = appFont,
                                 color = MnmlColors.SoftWhite,
                                 fontSize = stackedSize,
                                 lineHeight = (58f * clockScale).sp,
@@ -212,6 +218,7 @@ fun AtAGlanceHeader(
                     .clickable(onClick = onDateClick)
                     .padding(vertical = 3.dp),
                 style = TextStyle(
+                    fontFamily = appFont,
                     color = MnmlColors.SoftWhite,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Normal,
@@ -224,6 +231,7 @@ fun AtAGlanceHeader(
                     Text(
                         text = "  ·  ",
                         style = TextStyle(
+                            fontFamily = appFont,
                             color = MnmlColors.MutedWhite,
                             fontSize = 15.sp,
                             shadow = WallpaperTextShadow
@@ -246,6 +254,7 @@ fun AtAGlanceHeader(
                         Text(
                             text = weather.formattedTemperature(temperatureUnit),
                             style = TextStyle(
+                                fontFamily = appFont,
                                 color = MnmlColors.SoftWhite,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Normal,
@@ -257,6 +266,7 @@ fun AtAGlanceHeader(
                     Text(
                         text = "  ·  ",
                         style = TextStyle(
+                            fontFamily = appFont,
                             color = MnmlColors.MutedWhite,
                             fontSize = 15.sp,
                             shadow = WallpaperTextShadow
@@ -279,6 +289,7 @@ fun AtAGlanceHeader(
                         Text(
                             text = strings.setWeather,
                             style = TextStyle(
+                                fontFamily = appFont,
                                 color = MnmlColors.MutedWhite,
                                 fontSize = 14.sp,
                                 shadow = WallpaperTextShadow
@@ -323,6 +334,7 @@ fun AtAGlanceHeader(
                     Text(
                         text = "$timePrefix · ${nextEvent.title}",
                         style = TextStyle(
+                            fontFamily = appFont,
                             color = MnmlColors.SoftWhite,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Normal,
@@ -352,8 +364,9 @@ fun AtAGlanceHeader(
                     Text(
                         text = strings.connectCalendar,
                         style = TextStyle(
+                            fontFamily = appFont,
                             color = MnmlColors.MutedWhite,
-                            fontSize = 13.sp,
+                            fontSize = 13.5.sp,
                             shadow = WallpaperTextShadow
                         )
                     )

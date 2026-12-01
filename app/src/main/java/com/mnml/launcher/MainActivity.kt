@@ -299,7 +299,10 @@ private fun MnmlLauncherRoot(
         }
     }
 
-    MnmlTheme(language = state.preferences.language) {
+    MnmlTheme(
+        language = state.preferences.language,
+        appFont = state.preferences.appFont
+    ) {
         Box(modifier = Modifier.fillMaxSize()) {
             // Optional bundled MNML wallpaper (null = transparent system wallpaper)
             customWallpaperBitmap?.let { bmp ->
@@ -467,6 +470,7 @@ private fun MnmlLauncherRoot(
                     onOpenFavoritesPicker = viewModel::openFavoritesPicker,
                     onOpenSearchTargetsPicker = viewModel::openSearchTargetsPicker,
                     onSelectWallpaper = viewModel::setSelectedWallpaperId,
+                    onImportCustomWallpaper = viewModel::importCustomWallpaper,
                     onApplyWallpaper = viewModel::applyWallpaper,
                     onUnhideApp = { app -> viewModel.setAppHidden(app, false) },
                     onSelectAutoWeather = viewModel::setWeatherModeAuto,
@@ -482,6 +486,7 @@ private fun MnmlLauncherRoot(
                     },
                     onToggleCalendar = viewModel::toggleCalendarSelection,
                     onIconStyleChange = viewModel::setIconStyle,
+                    onAppFontChange = viewModel::setAppFont,
                     onAutoMonochromeUnthemedChange = viewModel::setAutoMonochromeUnthemed,
                     onCircularIconsChange = viewModel::setCircularIcons,
                     onHideAlphabetChange = viewModel::setHideAlphabetOnHome,

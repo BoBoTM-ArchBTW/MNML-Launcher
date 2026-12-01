@@ -54,6 +54,7 @@ class PreferencesRepository(private val context: Context) {
         val WALLPAPER_SCRIM_ALPHA = floatPreferencesKey("wallpaper_scrim_alpha")
         val DISMISSED_HOME_BANNER = booleanPreferencesKey("dismissed_home_banner")
         val LANGUAGE = stringPreferencesKey("language")
+        val APP_FONT = stringPreferencesKey("app_font")
         val ICON_STYLE = stringPreferencesKey("icon_style")
         val AUTO_MONOCHROME_UNTHEMED = booleanPreferencesKey("auto_monochrome_unthemed")
         val CIRCULAR_ICONS = booleanPreferencesKey("circular_icons")
@@ -112,6 +113,10 @@ class PreferencesRepository(private val context: Context) {
             ?.let { runCatching { AppLanguage.valueOf(it) }.getOrNull() }
             ?: AppLanguage.ENGLISH
 
+        val appFont = prefs[Keys.APP_FONT]
+            ?.let { runCatching { AppFont.valueOf(it) }.getOrNull() }
+            ?: AppFont.SYSTEM
+
         val updateChannel = prefs[Keys.UPDATE_CHANNEL]
             ?.let { runCatching { UpdateChannel.valueOf(it) }.getOrNull() }
             ?: UpdateChannel.STABLE
@@ -151,6 +156,7 @@ class PreferencesRepository(private val context: Context) {
             wallpaperScrimAlpha = (prefs[Keys.WALLPAPER_SCRIM_ALPHA] ?: 0.14f).coerceIn(0f, 0.5f),
             dismissedHomeBanner = prefs[Keys.DISMISSED_HOME_BANNER] ?: false,
             language = language,
+            appFont = appFont,
             iconStyle = iconStyle,
             autoMonochromeUnthemed = prefs[Keys.AUTO_MONOCHROME_UNTHEMED] ?: true,
             circularIcons = prefs[Keys.CIRCULAR_ICONS] ?: true,
@@ -417,6 +423,12 @@ class PreferencesRepository(private val context: Context) {
     suspend fun setOnboardingCompleted(completed: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[Keys.ONBOARDING_COMPLETED] = completed
+        }
+    }
+
+    suspend fun setAppFont(font: AppFont) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.APP_FONT] = font.name
         }
     }
 }

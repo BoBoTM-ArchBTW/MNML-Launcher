@@ -1,5 +1,12 @@
 package com.mnml.launcher.ui.home
 
+import android.content.Context
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.view.HapticFeedbackConstants
+import android.view.View
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -27,21 +34,47 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.mnml.launcher.ui.theme.LocalAppFontFamily
 import com.mnml.launcher.ui.theme.MnmlColors
 import com.mnml.launcher.ui.theme.WallpaperTextShadow
 import kotlin.math.abs
 import kotlin.math.exp
+
+private fun performCrispLetterTick(context: Context, view: View) {
+    val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+    } else {
+        @Suppress("DEPRECATION")
+        context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+    }
+    if (vibrator != null && vibrator.hasVibrator()) {
+        val vibrated = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                vibrator.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK))
+            } else {
+                vibrator.vibrate(VibrationEffect.createOneShot(10L, 65))
+            }
+            true
+        }.getOrDefault(false)
+        if (vibrated) return
+    }
+    @Suppress("DEPRECATION")
+    view.performHapticFeedback(
+        HapticFeedbackConstants.CLOCK_TICK,
+        HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING
+    )
+}
 
 private sealed interface RailEntry {
     val symbol: String
@@ -96,7 +129,7 @@ object AlphabetWaveMath {
  * - Both right & left edges with opposite-rail auto-hide while scrubbing
  * - Dynamic horizontal pull: wave starts at 104dp and moves further inward as your finger
  *   moves away from the edge, stopping cleanly before the opposite edge
- * - Optional hide-when-idle mode and HorizontalPager swipe yielding
+ * - Crisp tactile micro-vibration on every letter transition
  */
 @Composable
 fun AlphabetRail(
@@ -112,8 +145,10 @@ fun AlphabetRail(
     onScrubbingChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val haptic = LocalHapticFeedback.current
+    val context = LocalContext.current
+    val view = LocalView.current
     val density = LocalDensity.current
+    val appFont = LocalAppFontFamily.current
     val screenWidthDp = LocalConfiguration.current.screenWidthDp.dp
 
     val entries = remember(letters) {
@@ -201,7 +236,7 @@ fun AlphabetRail(
                                 // Quick tap on the rail (when not hidden & not a horizontal swipe)
                                 if (!engaged && !abortedToPager && !hideWhenIdle && !isLeftSide) {
                                     change.consume()
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    performCrispLetterTick(context, view)
                                     if (entries.getOrNull(lastIdx) is RailEntry.Search) {
                                         onSelectSearch()
                                     } else {
@@ -233,7 +268,7 @@ fun AlphabetRail(
                                     lastDragYPx = change.position.y
                                     lastIdx = indexForY(change.position.y)
                                     draggedIndex = lastIdx
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    performCrispLetterTick(context, view)
                                     dispatchEntry(lastIdx)
                                     change.consume()
                                 }
@@ -252,7 +287,7 @@ fun AlphabetRail(
                                 if (newIdx != lastIdx) {
                                     lastIdx = newIdx
                                     draggedIndex = newIdx
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    performCrispLetterTick(context, view)
                                     dispatchEntry(newIdx)
                                 }
                             }
@@ -310,6 +345,7 @@ fun AlphabetRail(
                     Text(
                         text = entry.symbol,
                         style = TextStyle(
+                            fontFamily = appFont,
                             color = if (isSelectedIdle || isExactDragged || wave.shiftFraction > 0.55f) {
                                 MnmlColors.PureWhite.copy(alpha = wave.alpha)
                             } else {

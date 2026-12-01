@@ -648,6 +648,7 @@ private fun PinnedHomeShortcutRow(
             Text(
                 text = label,
                 style = TextStyle(
+                    fontFamily = com.mnml.launcher.ui.theme.LocalAppFontFamily.current,
                     color = MnmlColors.PureWhite,
                     fontSize = if (showIcon) 16.sp else 18.sp,
                     fontWeight = FontWeight.Normal,
@@ -745,6 +746,7 @@ private fun AlphabetAppsContent(
                         text = item.letter.toString(),
                         modifier = Modifier.padding(top = 18.dp, bottom = 6.dp, start = 6.dp),
                         style = TextStyle(
+                            fontFamily = com.mnml.launcher.ui.theme.LocalAppFontFamily.current,
                             color = MnmlColors.PureWhite,
                             fontSize = 24.sp,
                             fontWeight = FontWeight.Medium,

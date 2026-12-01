@@ -32,6 +32,16 @@ enum class UpdateChannel {
     BETA
 }
 
+enum class AppFont(val displayName: String) {
+    SYSTEM("System"),
+    INTER("Inter"),
+    SPACE_GROTESK("Space Grotesk"),
+    OUTFIT("Outfit"),
+    DM_SANS("DM Sans"),
+    JETBRAINS_MONO("JetBrains Mono"),
+    DOTO("Doto (Dot Matrix)")
+}
+
 @Immutable
 data class LauncherPreferences(
     val favoriteApps: List<String> = emptyList(),
@@ -58,6 +68,7 @@ data class LauncherPreferences(
     val wallpaperScrimAlpha: Float = 0.14f,
     val dismissedHomeBanner: Boolean = false,
     val language: AppLanguage = AppLanguage.ENGLISH,
+    val appFont: AppFont = AppFont.SYSTEM,
     val iconStyle: IconStyle = IconStyle.Monochrome,
     val autoMonochromeUnthemed: Boolean = true,
     val circularIcons: Boolean = true,
