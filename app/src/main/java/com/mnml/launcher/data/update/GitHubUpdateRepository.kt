@@ -21,21 +21,97 @@ import java.net.URL
 import kotlin.coroutines.coroutineContext
 
 /**
- * Queries GitHub Releases API for `BoBoTM-ArchBTW/MNML-Launcher`, supports both Stable and Beta
- * (prerelease) channels, downloads the latest signed `.apk` with live progress reporting, and
- * triggers Android's system package installer via [FileProvider].
+ * Checks GitHub Releases for `BoBoTM-ArchBTW/MNML-Launcher`, supporting both Stable and Beta
+ * (prerelease) channels.
+ *
+ * Uses GitHub's public `releases.atom` feed + `raw.githubusercontent.com` as the primary source
+ * so users on shared 5G/CGNAT IPs never hit `api.github.com`'s 60 req/hr unauthenticated HTTP 403
+ * rate limit, with `api.github.com` kept as an automatic secondary fallback.
  */
 class GitHubUpdateRepository(private val context: Context) {
 
     companion object {
         const val REPO_OWNER = "BoBoTM-ArchBTW"
         const val REPO_NAME = "MNML-Launcher"
+        const val RELEASES_ATOM_URL =
+            "https://github.com/$REPO_OWNER/$REPO_NAME/releases.atom"
         const val RELEASES_LIST_URL =
             "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases?per_page=15"
 
         private const val CONNECT_TIMEOUT_MS = 10_000
         private const val READ_TIMEOUT_MS = 20_000
         private const val BUFFER_SIZE = 16 * 1024
+
+        private val ATOM_ENTRY_REGEX = Regex("<entry>(.*?)</entry>", setOf(RegexOption.DOT_MATCHES_ALL))
+        private val ATOM_TAG_LINK_REGEX = Regex("""href="[^"]*/releases/tag/([^"&?]+)"""")
+        private val ATOM_CONTENT_REGEX = Regex("""<content[^>]*>(.*?)</content>""", setOf(RegexOption.DOT_MATCHES_ALL))
+        private val HTML_TAG_REGEX = Regex("<[^>]+>")
+
+        internal data class AtomReleaseCandidate(
+            val tagName: String,
+            val versionName: String,
+            val isPrerelease: Boolean,
+            val htmlUrl: String,
+            val apkFileName: String,
+            val apkDownloadUrl: String,
+            val fallbackNotes: String
+        )
+
+        internal fun parseReleasesAtom(
+            atomXml: String,
+            channel: UpdateChannel
+        ): List<AtomReleaseCandidate> {
+            val includePre = channel == UpdateChannel.BETA
+            val seenTags = HashSet<String>()
+            val candidates = ArrayList<AtomReleaseCandidate>()
+
+            for (match in ATOM_ENTRY_REGEX.findAll(atomXml)) {
+                val entryXml = match.groupValues[1]
+                val rawTag = ATOM_TAG_LINK_REGEX.find(entryXml)?.groupValues?.getOrNull(1)?.trim()
+                    ?: continue
+                val tagName = decodeBasicXmlEntities(rawTag)
+                if (tagName.isBlank() || !seenTags.add(tagName)) continue
+
+                val versionName = VersionComparator.normalizeTag(tagName)
+                if (versionName.isBlank()) continue
+                val isPre = versionName.contains('-')
+                if (isPre && !includePre) continue
+
+                val rawContent = ATOM_CONTENT_REGEX.find(entryXml)?.groupValues?.getOrNull(1).orEmpty()
+                val decodedHtml = decodeBasicXmlEntities(rawContent)
+                val plainNotes = decodedHtml
+                    .replace(Regex("(?i)<li[^>]*>"), "\n- ")
+                    .replace(Regex("(?i)</(p|div|li|br|h[1-6])\\s*/?>"), "\n")
+                    .replace(HTML_TAG_REGEX, "")
+                    .lines()
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .joinToString("\n")
+
+                val apkFileName = "MNML-$tagName.apk"
+                candidates += AtomReleaseCandidate(
+                    tagName = tagName,
+                    versionName = versionName,
+                    isPrerelease = isPre,
+                    htmlUrl = "https://github.com/$REPO_OWNER/$REPO_NAME/releases/tag/$tagName",
+                    apkFileName = apkFileName,
+                    apkDownloadUrl = "https://github.com/$REPO_OWNER/$REPO_NAME/releases/download/$tagName/$apkFileName",
+                    fallbackNotes = plainNotes
+                )
+            }
+
+            return candidates.sortedWith { a, b ->
+                VersionComparator.compare(b.versionName, a.versionName)
+            }
+        }
+
+        private fun decodeBasicXmlEntities(input: String): String = input
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("&apos;", "'")
+            .replace("&amp;", "&")
 
         internal fun parseReleaseJson(
             jsonBody: String,
@@ -104,28 +180,118 @@ class GitHubUpdateRepository(private val context: Context) {
 
     suspend fun fetchLatestRelease(channel: UpdateChannel = UpdateChannel.STABLE): ReleaseInfo? =
         withContext(Dispatchers.IO) {
-            val connection = (URL(RELEASES_LIST_URL).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
-                instanceFollowRedirects = true
-                setRequestProperty("Accept", "application/vnd.github+json")
-                setRequestProperty("User-Agent", "MNML-Launcher")
+            val atomResult = runCatching { fetchLatestReleaseViaAtom(channel) }
+            if (atomResult.isSuccess) {
+                val fromAtom = atomResult.getOrNull()
+                if (fromAtom != null) return@withContext fromAtom
             }
-            try {
-                val code = connection.responseCode
-                if (code == HttpURLConnection.HTTP_NOT_FOUND) {
-                    return@withContext null
-                }
-                if (code !in 200..299) {
-                    throw IllegalStateException("GitHub API HTTP $code")
-                }
-                val body = BufferedReader(InputStreamReader(connection.inputStream)).use { it.readText() }
-                parseReleasesListJson(body, channel)
-            } finally {
-                connection.disconnect()
+            // Secondary fallback to GitHub REST API if Atom feed didn't yield an APK asset
+            fetchLatestReleaseViaApi(channel)
+        }
+
+    private fun fetchLatestReleaseViaAtom(channel: UpdateChannel): ReleaseInfo? {
+        val connection = (URL(RELEASES_ATOM_URL).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = CONNECT_TIMEOUT_MS
+            readTimeout = READ_TIMEOUT_MS
+            instanceFollowRedirects = true
+            setRequestProperty("Accept", "application/atom+xml, application/xml, text/xml")
+            setRequestProperty("User-Agent", "MNML-Launcher")
+        }
+        val xml = try {
+            val code = connection.responseCode
+            if (code !in 200..299) {
+                throw IllegalStateException("GitHub Feed HTTP $code")
+            }
+            BufferedReader(InputStreamReader(connection.inputStream)).use { it.readText() }
+        } finally {
+            connection.disconnect()
+        }
+
+        val candidates = parseReleasesAtom(xml, channel)
+        for (candidate in candidates.take(4)) {
+            val apkSize = probeApkAssetSize(candidate.apkDownloadUrl)
+            if (apkSize != null) {
+                val notes = fetchRawReleaseNotes(candidate.tagName)
+                    ?.takeIf { it.isNotBlank() }
+                    ?: candidate.fallbackNotes
+                return ReleaseInfo(
+                    tagName = candidate.tagName,
+                    versionName = candidate.versionName,
+                    releaseNotes = notes,
+                    apkDownloadUrl = candidate.apkDownloadUrl,
+                    apkFileName = candidate.apkFileName,
+                    apkSizeBytes = apkSize,
+                    htmlUrl = candidate.htmlUrl,
+                    isPrerelease = candidate.isPrerelease
+                )
             }
         }
+        return null
+    }
+
+    /**
+     * Issues a lightweight HEAD request following redirects to confirm the release APK asset
+     * actually exists (so tags still building in GitHub Actions are skipped) and returns its size.
+     */
+    private fun probeApkAssetSize(apkUrl: String): Long? = runCatching {
+        val conn = openFollowingRedirects(apkUrl, method = "HEAD")
+        try {
+            val code = conn.responseCode
+            if (code in 200..299) {
+                conn.contentLengthLong.coerceAtLeast(0L)
+            } else {
+                null
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }.getOrNull()
+
+    private fun fetchRawReleaseNotes(tagName: String): String? = runCatching {
+        val notesUrl =
+            "https://raw.githubusercontent.com/$REPO_OWNER/$REPO_NAME/$tagName/release-notes/$tagName.md"
+        val conn = (URL(notesUrl).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 6_000
+            readTimeout = 8_000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "MNML-Launcher")
+        }
+        try {
+            if (conn.responseCode in 200..299) {
+                BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText().trim() }
+            } else {
+                null
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }.getOrNull()
+
+    private fun fetchLatestReleaseViaApi(channel: UpdateChannel): ReleaseInfo? {
+        val connection = (URL(RELEASES_LIST_URL).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = CONNECT_TIMEOUT_MS
+            readTimeout = READ_TIMEOUT_MS
+            instanceFollowRedirects = true
+            setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("User-Agent", "MNML-Launcher")
+        }
+        return try {
+            val code = connection.responseCode
+            if (code == HttpURLConnection.HTTP_NOT_FOUND) {
+                return null
+            }
+            if (code !in 200..299) {
+                throw IllegalStateException("GitHub API HTTP $code")
+            }
+            val body = BufferedReader(InputStreamReader(connection.inputStream)).use { it.readText() }
+            parseReleasesListJson(body, channel)
+        } finally {
+            connection.disconnect()
+        }
+    }
 
     suspend fun downloadApk(
         release: ReleaseInfo,
@@ -143,7 +309,7 @@ class GitHubUpdateRepository(private val context: Context) {
         val tempFile = File(updatesDir, "${release.apkFileName}.part")
         if (tempFile.exists()) tempFile.delete()
 
-        val connection = openFollowingRedirects(release.apkDownloadUrl)
+        val connection = openFollowingRedirects(release.apkDownloadUrl, method = "GET")
         try {
             val code = connection.responseCode
             if (code !in 200..299) {
@@ -224,11 +390,15 @@ class GitHubUpdateRepository(private val context: Context) {
         }.getOrDefault(false)
     }
 
-    private fun openFollowingRedirects(startUrl: String, maxRedirects: Int = 5): HttpURLConnection {
+    private fun openFollowingRedirects(
+        startUrl: String,
+        method: String = "GET",
+        maxRedirects: Int = 5
+    ): HttpURLConnection {
         var currentUrl = startUrl
         repeat(maxRedirects) {
             val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
+                requestMethod = method
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
                 instanceFollowRedirects = false
@@ -254,6 +424,6 @@ class GitHubUpdateRepository(private val context: Context) {
                 return conn
             }
         }
-        throw IllegalStateException("Too many redirects while downloading APK")
+        throw IllegalStateException("Too many redirects while contacting GitHub")
     }
 }

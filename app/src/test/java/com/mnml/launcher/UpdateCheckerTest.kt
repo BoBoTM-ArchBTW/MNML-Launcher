@@ -135,4 +135,42 @@ class UpdateCheckerTest {
         assertEquals("v0.9.0-beta.1", beta!!.tagName)
         assertTrue(beta.isPrerelease)
     }
+
+    @Test
+    fun parseReleasesAtomHandlesChannelsAndSorting() {
+        val sampleAtom = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <feed xmlns="http://www.w3.org/2005/Atom">
+              <entry>
+                <link rel="alternate" type="text/html" href="https://github.com/BoBoTM-ArchBTW/MNML-Launcher/releases/tag/v1.3.0-beta.2"/>
+                <content type="html">&lt;p&gt;[EN]&lt;/p&gt;&lt;ul&gt;&lt;li&gt;No rate limits&lt;/li&gt;&lt;/ul&gt;</content>
+              </entry>
+              <entry>
+                <link rel="alternate" type="text/html" href="https://github.com/BoBoTM-ArchBTW/MNML-Launcher/releases/tag/v1.2.0"/>
+                <content type="html">&lt;p&gt;Stable release&lt;/p&gt;</content>
+              </entry>
+            </feed>
+        """.trimIndent()
+
+        val beta = GitHubUpdateRepository.parseReleasesAtom(
+            sampleAtom,
+            com.mnml.launcher.data.prefs.UpdateChannel.BETA
+        )
+        val stable = GitHubUpdateRepository.parseReleasesAtom(
+            sampleAtom,
+            com.mnml.launcher.data.prefs.UpdateChannel.STABLE
+        )
+
+        assertEquals(2, beta.size)
+        assertEquals("v1.3.0-beta.2", beta.first().tagName)
+        assertEquals(
+            "https://github.com/BoBoTM-ArchBTW/MNML-Launcher/releases/download/v1.3.0-beta.2/MNML-v1.3.0-beta.2.apk",
+            beta.first().apkDownloadUrl
+        )
+        assertTrue(beta.first().isPrerelease)
+
+        assertEquals(1, stable.size)
+        assertEquals("v1.2.0", stable.first().tagName)
+        assertFalse(stable.first().isPrerelease)
+    }
 }
