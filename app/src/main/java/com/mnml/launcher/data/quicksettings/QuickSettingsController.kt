@@ -1,5 +1,6 @@
 package com.mnml.launcher.data.quicksettings
 
+import android.Manifest
 import android.app.NotificationManager
 import android.bluetooth.BluetoothAdapter
 import android.content.BroadcastReceiver
@@ -7,6 +8,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
@@ -14,12 +16,14 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.net.wifi.WifiManager
+import android.nfc.NfcAdapter
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.runtime.Immutable
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -41,7 +45,9 @@ enum class QuickSettingTile(
     RINGER("ringer", "Silent / Vibrate", "Tichý / Vibrace", "Instant toggle", "Přímý přepínač"),
     AUTO_ROTATE("auto_rotate", "Auto-Rotate", "Otáčení", "Instant toggle", "Přímý přepínač"),
     VOLUME("volume", "Volume", "Hlasitost", "In-place slider", "Plovoucí posuvník"),
+    WALLET("wallet", "Wallet", "Peněženka", "Quick shortcut", "Rychlá zkratka"),
     WIFI("wifi", "Wi-Fi", "Wi-Fi", "Quick panel", "Plovoucí panel"),
+    NFC("nfc", "NFC", "NFC", "Quick panel", "Plovoucí panel"),
     HOTSPOT("hotspot", "Hotspot", "Hotspot", "Settings shortcut", "Zkratka do nastavení"),
     BLUETOOTH("bluetooth", "Bluetooth", "Bluetooth", "Settings shortcut", "Zkratka do nastavení"),
     BATTERY_SAVER("battery_saver", "Battery Saver", "Úspora baterie", "Settings shortcut", "Zkratka do nastavení");
@@ -101,6 +107,9 @@ class QuickSettingsController(
     private val connectivityManager = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
     private val powerManager = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
     private val wifiManager = appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+    private val nfcAdapter: NfcAdapter? by lazy {
+        runCatching { NfcAdapter.getDefaultAdapter(appContext) }.getOrNull()
+    }
 
     private val isWifiApEnabledMethod: Method? by lazy {
         runCatching {
@@ -159,6 +168,7 @@ class QuickSettingsController(
                 addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
                 addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
                 addAction(WifiManager.WIFI_STATE_CHANGED_ACTION)
+                addAction(NfcAdapter.ACTION_ADAPTER_STATE_CHANGED)
                 @Suppress("DEPRECATION")
                 addAction(ConnectivityManager.CONNECTIVITY_ACTION)
             }
@@ -221,6 +231,7 @@ class QuickSettingsController(
             if (ringer != AudioManager.RINGER_MODE_NORMAL) active += QuickSettingTile.RINGER
             if (isAutoRotateOn()) active += QuickSettingTile.AUTO_ROTATE
             if (isBatterySaverOn()) active += QuickSettingTile.BATTERY_SAVER
+            if (isNfcOn()) active += QuickSettingTile.NFC
 
             _state.value = QuickSettingsUiState(
                 activeTiles = active,
@@ -235,10 +246,12 @@ class QuickSettingsController(
             QuickSettingTile.DND -> toggleDnd()
             QuickSettingTile.HOTSPOT -> openHotspotSettings()
             QuickSettingTile.WIFI -> openWifiPanel()
+            QuickSettingTile.NFC -> openNfcPanel()
+            QuickSettingTile.WALLET -> openWallet()
             QuickSettingTile.BLUETOOTH -> openBluetoothSettings()
             QuickSettingTile.RINGER -> cycleRingerMode()
             QuickSettingTile.AUTO_ROTATE -> toggleAutoRotate()
-            QuickSettingTile.BATTERY_SAVER -> openBatterySaverSettings()
+            QuickSettingTile.BATTERY_SAVER -> toggleOrOpenBatterySaver()
             QuickSettingTile.VOLUME -> openVolumePanel()
         }
         if (tile != QuickSettingTile.FLASHLIGHT) {
@@ -252,6 +265,8 @@ class QuickSettingsController(
             QuickSettingTile.DND -> launchIntent(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
             QuickSettingTile.HOTSPOT -> openHotspotSettings()
             QuickSettingTile.WIFI -> launchIntent(Intent(Settings.ACTION_WIFI_SETTINGS))
+            QuickSettingTile.NFC -> launchIntent(Intent(Settings.ACTION_NFC_SETTINGS))
+            QuickSettingTile.WALLET -> launchIntent(Intent(Settings.ACTION_NFC_PAYMENT_SETTINGS))
             QuickSettingTile.BLUETOOTH -> openBluetoothSettings()
             QuickSettingTile.RINGER -> launchIntent(Intent(Settings.ACTION_SOUND_SETTINGS))
             QuickSettingTile.AUTO_ROTATE -> launchIntent(Intent(Settings.ACTION_DISPLAY_SETTINGS))
@@ -326,12 +341,50 @@ class QuickSettingsController(
         }
     }
 
+    private fun toggleOrOpenBatterySaver() {
+        val hasSecureWrite = ContextCompat.checkSelfPermission(
+            appContext,
+            Manifest.permission.WRITE_SECURE_SETTINGS
+        ) == PackageManager.PERMISSION_GRANTED
+        if (hasSecureWrite) {
+            val toggled = runCatching {
+                val next = if (isBatterySaverOn()) 0 else 1
+                Settings.Global.putInt(appContext.contentResolver, "low_power", next)
+            }.getOrDefault(false)
+            if (toggled) return
+        }
+        openBatterySaverSettings()
+    }
+
     private fun openWifiPanel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             if (launchIntent(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY))) return
             if (launchIntent(Intent(Settings.Panel.ACTION_WIFI))) return
         }
         launchIntent(Intent(Settings.ACTION_WIFI_SETTINGS))
+    }
+
+    private fun openNfcPanel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            if (launchIntent(Intent(Settings.Panel.ACTION_NFC))) return
+        }
+        if (launchIntent(Intent(Settings.ACTION_NFC_SETTINGS))) return
+        launchIntent(Intent(Settings.ACTION_WIRELESS_SETTINGS))
+    }
+
+    private fun openWallet() {
+        val pm = appContext.packageManager
+        val walletPackages = listOf(
+            "com.google.android.apps.walletnfcrel",
+            "com.google.android.apps.nbu.paisa.user",
+            "com.samsung.android.spay"
+        )
+        for (pkg in walletPackages) {
+            val intent = runCatching { pm.getLaunchIntentForPackage(pkg) }.getOrNull()
+            if (intent != null && launchIntent(intent)) return
+        }
+        if (launchIntent(Intent(Settings.ACTION_NFC_PAYMENT_SETTINGS))) return
+        launchIntent(Intent(Settings.ACTION_NFC_SETTINGS))
     }
 
     private fun openHotspotSettings() {
@@ -397,6 +450,10 @@ class QuickSettingsController(
 
     private fun isBatterySaverOn(): Boolean = runCatching {
         powerManager?.isPowerSaveMode == true
+    }.getOrDefault(false)
+
+    private fun isNfcOn(): Boolean = runCatching {
+        nfcAdapter?.isEnabled == true
     }.getOrDefault(false)
 
     private fun launchIntent(intent: Intent): Boolean = runCatching {

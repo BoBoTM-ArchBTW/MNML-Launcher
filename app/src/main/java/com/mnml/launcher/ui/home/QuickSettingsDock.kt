@@ -19,12 +19,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.DoNotDisturbOff
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
 import androidx.compose.material.icons.rounded.FlashlightOff
 import androidx.compose.material.icons.rounded.FlashlightOn
+import androidx.compose.material.icons.rounded.Nfc
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.ScreenLockRotation
@@ -59,6 +61,8 @@ fun quickSettingIconFor(
     QuickSettingTile.DND -> if (isActive) Icons.Rounded.DoNotDisturbOn else Icons.Rounded.DoNotDisturbOff
     QuickSettingTile.HOTSPOT -> Icons.Rounded.WifiTethering
     QuickSettingTile.WIFI -> Icons.Rounded.Wifi
+    QuickSettingTile.NFC -> Icons.Rounded.Nfc
+    QuickSettingTile.WALLET -> Icons.Rounded.AccountBalanceWallet
     QuickSettingTile.BLUETOOTH -> Icons.Rounded.Bluetooth
     QuickSettingTile.RINGER -> when (ringerMode) {
         AudioManager.RINGER_MODE_VIBRATE -> Icons.Rounded.Vibration

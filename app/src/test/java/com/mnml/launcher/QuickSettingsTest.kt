@@ -31,4 +31,12 @@ class QuickSettingsTest {
             QuickSettingTile.decodeList(encoded)
         )
     }
+
+    @Test
+    fun walletAndNfcTilesEncodeAndDecodeCleanly() {
+        val tiles = listOf(QuickSettingTile.WALLET, QuickSettingTile.NFC, QuickSettingTile.BATTERY_SAVER)
+        val encoded = QuickSettingTile.encodeList(tiles)
+        assertEquals("wallet,nfc,battery_saver", encoded)
+        assertEquals(tiles, QuickSettingTile.decodeList(encoded))
+    }
 }
