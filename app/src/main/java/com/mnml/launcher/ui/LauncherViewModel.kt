@@ -98,6 +98,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 _uiState.update { it.copy(quickSettings = qs) }
             }
         }
+        viewModelScope.launch {
+            quickSettingsController.shizukuStatus.collect { status ->
+                _uiState.update { it.copy(shizukuStatus = status) }
+            }
+        }
     }
 
     private fun observeIconPacks() {
@@ -231,6 +236,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             val isA11yEnabled = MnmlAccessibilityService.isEnabled()
             val isMediaEnabled = MnmlMediaController.isListenerEnabled(app)
             val isWriteSettingsEnabled = runCatching { Settings.System.canWrite(app) }.getOrDefault(false)
+            val shizukuStatus = quickSettingsController.refreshShizukuStatus()
             val hasCalendarPerm = calendarRepo.hasCalendarPermission()
 
             if (isStarted) {
@@ -247,6 +253,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     isAccessibilityLockEnabled = isA11yEnabled,
                     isMediaListenerEnabled = isMediaEnabled,
                     isWriteSettingsEnabled = isWriteSettingsEnabled,
+                    shizukuStatus = shizukuStatus,
                     calendarNeedsPermission = !hasCalendarPerm
                 )
             }
@@ -845,6 +852,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun openWriteSettingsPermission() {
         quickSettingsController.openWriteSettingsPermission()
+    }
+
+    fun onShizukuRowClick() {
+        quickSettingsController.requestShizukuOrOpenApp()
     }
 
     fun launchApp(app: AppInfo) {

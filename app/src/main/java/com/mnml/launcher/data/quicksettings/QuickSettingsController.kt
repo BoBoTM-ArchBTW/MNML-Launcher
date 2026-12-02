@@ -34,6 +34,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.lang.reflect.Method
 import java.lang.reflect.Proxy
+import java.net.Inet4Address
+import java.net.NetworkInterface
 import java.util.concurrent.Executor
 
 enum class QuickSettingTile(
@@ -49,11 +51,11 @@ enum class QuickSettingTile(
     AUTO_ROTATE("auto_rotate", "Auto-Rotate", "Otáčení", "Instant toggle", "Přímý přepínač"),
     VOLUME("volume", "Volume", "Hlasitost", "In-place slider", "Plovoucí posuvník"),
     WALLET("wallet", "Wallet", "Peněženka", "Quick shortcut", "Rychlá zkratka"),
-    WIFI("wifi", "Wi-Fi", "Wi-Fi", "Quick panel", "Plovoucí panel"),
-    NFC("nfc", "NFC", "NFC", "Quick panel", "Plovoucí panel"),
-    HOTSPOT("hotspot", "Hotspot", "Hotspot", "Toggle (Modify settings)", "Přepínač (Upravit nastavení)"),
-    BLUETOOTH("bluetooth", "Bluetooth", "Bluetooth", "Settings shortcut", "Zkratka do nastavení"),
-    BATTERY_SAVER("battery_saver", "Battery Saver", "Úspora baterie", "Settings shortcut", "Zkratka do nastavení");
+    WIFI("wifi", "Wi-Fi", "Wi-Fi", "1-tap (Shizuku) or panel", "1-tap (Shizuku) nebo panel"),
+    NFC("nfc", "NFC", "NFC", "1-tap (Shizuku) or panel", "1-tap (Shizuku) nebo panel"),
+    HOTSPOT("hotspot", "Hotspot", "Hotspot", "1-tap (Shizuku) or settings", "1-tap (Shizuku) nebo nastavení"),
+    BLUETOOTH("bluetooth", "Bluetooth", "Bluetooth", "1-tap (Shizuku) or settings", "1-tap (Shizuku) nebo nastavení"),
+    BATTERY_SAVER("battery_saver", "Battery Saver", "Úspora baterie", "1-tap (Shizuku) or settings", "1-tap (Shizuku) nebo nastavení");
 
     fun label(isCzech: Boolean): String = if (isCzech) labelCs else labelEn
 
@@ -122,11 +124,17 @@ class QuickSettingsController(
         }.getOrNull()
     }
 
+    private val shizukuBridge = ShizukuBridge(appContext)
+    val shizukuStatus: StateFlow<ShizukuStatus> = shizukuBridge.status
+
     @Volatile
     private var torchCameraId: String? = null
 
     @Volatile
     private var isTorchOn: Boolean = false
+
+    @Volatile
+    private var lastKnownHotspotOn: Boolean? = null
 
     private var isReceiverRegistered: Boolean = false
     private var isTorchCallbackRegistered: Boolean = false
@@ -146,6 +154,12 @@ class QuickSettingsController(
 
     private val stateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == "android.net.wifi.WIFI_AP_STATE_CHANGED") {
+                when (intent.getIntExtra("wifi_state", -1)) {
+                    12, 13 -> lastKnownHotspotOn = true
+                    10, 11 -> lastKnownHotspotOn = false
+                }
+            }
             refreshState()
         }
     }
@@ -163,6 +177,7 @@ class QuickSettingsController(
     }.getOrNull()
 
     fun startListening(observeTorch: Boolean) {
+        shizukuBridge.startListening()
         if (!isReceiverRegistered) {
             isReceiverRegistered = true
             val filter = IntentFilter().apply {
@@ -211,6 +226,7 @@ class QuickSettingsController(
     fun stopListening() {
         refreshJob?.cancel()
         refreshJob = null
+        shizukuBridge.stopListening()
         if (isTorchCallbackRegistered) {
             isTorchCallbackRegistered = false
             runCatching { cameraManager?.unregisterTorchCallback(torchCallback) }
@@ -221,13 +237,19 @@ class QuickSettingsController(
         }
     }
 
+    fun refreshShizukuStatus(): ShizukuStatus = shizukuBridge.refreshStatus()
+
+    fun requestShizukuOrOpenApp() {
+        shizukuBridge.requestPermissionOrOpenApp()
+    }
+
     fun refreshState() {
         refreshJob?.cancel()
         refreshJob = scope.launch(Dispatchers.Default) {
             val active = mutableSetOf<QuickSettingTile>()
             if (isTorchOn) active += QuickSettingTile.FLASHLIGHT
             if (isDndActive()) active += QuickSettingTile.DND
-            if (isHotspotActive()) active += QuickSettingTile.HOTSPOT
+            if (readHotspotActiveAsync(bindShizukuIfNeeded = false)) active += QuickSettingTile.HOTSPOT
             if (isWifiActive()) active += QuickSettingTile.WIFI
             if (isBluetoothOn()) active += QuickSettingTile.BLUETOOTH
             val ringer = runCatching { audioManager?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL }
@@ -249,16 +271,16 @@ class QuickSettingsController(
             QuickSettingTile.FLASHLIGHT -> toggleFlashlight()
             QuickSettingTile.DND -> toggleDnd()
             QuickSettingTile.HOTSPOT -> toggleHotspot()
-            QuickSettingTile.WIFI -> openWifiPanel()
-            QuickSettingTile.NFC -> openNfcPanel()
+            QuickSettingTile.WIFI -> toggleOrOpenWifi()
+            QuickSettingTile.NFC -> toggleOrOpenNfc()
             QuickSettingTile.WALLET -> openWallet()
-            QuickSettingTile.BLUETOOTH -> openBluetoothSettings()
+            QuickSettingTile.BLUETOOTH -> toggleOrOpenBluetooth()
             QuickSettingTile.RINGER -> cycleRingerMode()
             QuickSettingTile.AUTO_ROTATE -> toggleAutoRotate()
             QuickSettingTile.BATTERY_SAVER -> toggleOrOpenBatterySaver()
             QuickSettingTile.VOLUME -> openVolumePanel()
         }
-        if (tile != QuickSettingTile.FLASHLIGHT && tile != QuickSettingTile.HOTSPOT) {
+        if (tile == QuickSettingTile.DND || tile == QuickSettingTile.RINGER || tile == QuickSettingTile.AUTO_ROTATE) {
             refreshState()
         }
     }
@@ -285,6 +307,19 @@ class QuickSettingsController(
             Uri.parse("package:${appContext.packageName}")
         )
         return launchIntent(grantIntent)
+    }
+
+    private suspend fun awaitStateChange(
+        expected: Boolean,
+        timeoutMs: Long = 1_100L,
+        readState: suspend () -> Boolean
+    ): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (readState() == expected) return true
+            delay(110L)
+        }
+        return readState() == expected
     }
 
     private fun toggleFlashlight() {
@@ -349,26 +384,106 @@ class QuickSettingsController(
         }
     }
 
-    private fun toggleHotspot() {
-        if (!Settings.System.canWrite(appContext)) {
-            if (!openWriteSettingsPermission()) {
-                openHotspotSettings()
-            }
+    private fun toggleOrOpenWifi() {
+        if (!shizukuBridge.isAuthorized()) {
+            openWifiPanel()
             return
         }
         scope.launch(Dispatchers.Default) {
-            val currentlyOn = isHotspotActive()
-            val invoked = if (currentlyOn) {
-                stopHotspotDirect()
-            } else {
-                startHotspotDirect()
+            val targetOn = !isWifiActive()
+            val arg = if (targetOn) "enabled" else "disabled"
+            val svcArg = if (targetOn) "enable" else "disable"
+            shizukuBridge.execShell("cmd wifi set-wifi-enabled $arg")
+            var changed = awaitStateChange(targetOn, timeoutMs = 1_100L) { isWifiActive() }
+            if (!changed) {
+                shizukuBridge.execShell("svc wifi $svcArg")
+                changed = awaitStateChange(targetOn, timeoutMs = 900L) { isWifiActive() }
             }
-            if (!invoked) {
-                openHotspotSettings()
-            } else {
-                delay(450L)
-                refreshState()
+            refreshState()
+            if (!changed) {
+                openWifiPanel()
             }
+        }
+    }
+
+    private fun toggleOrOpenBluetooth() {
+        if (!shizukuBridge.isAuthorized()) {
+            openBluetoothSettings()
+            return
+        }
+        scope.launch(Dispatchers.Default) {
+            val targetOn = !isBluetoothOn()
+            val arg = if (targetOn) "enable" else "disable"
+            shizukuBridge.execShell("cmd bluetooth_manager $arg")
+            var changed = awaitStateChange(targetOn, timeoutMs = 1_200L) { isBluetoothOn() }
+            if (!changed) {
+                shizukuBridge.execShell("svc bluetooth $arg")
+                changed = awaitStateChange(targetOn, timeoutMs = 900L) { isBluetoothOn() }
+            }
+            refreshState()
+            if (!changed) {
+                openBluetoothSettings()
+            }
+        }
+    }
+
+    private fun toggleOrOpenNfc() {
+        if (!shizukuBridge.isAuthorized()) {
+            openNfcPanel()
+            return
+        }
+        scope.launch(Dispatchers.Default) {
+            val targetOn = !isNfcOn()
+            val cmdArg = if (targetOn) "enable-nfc" else "disable-nfc"
+            val svcArg = if (targetOn) "enable" else "disable"
+            shizukuBridge.execShell("cmd nfc $cmdArg")
+            var changed = awaitStateChange(targetOn, timeoutMs = 900L) { isNfcOn() }
+            if (!changed) {
+                shizukuBridge.execShell("svc nfc $svcArg")
+                changed = awaitStateChange(targetOn, timeoutMs = 900L) { isNfcOn() }
+            }
+            refreshState()
+            if (!changed) {
+                openNfcPanel()
+            }
+        }
+    }
+
+    private fun toggleHotspot() {
+        scope.launch(Dispatchers.Default) {
+            val shizukuReady = shizukuBridge.isAuthorized()
+            val currentlyOn = readHotspotActiveAsync(bindShizukuIfNeeded = shizukuReady)
+            val targetOn = !currentlyOn
+
+            if (shizukuReady) {
+                val resultCode = shizukuBridge.toggleHotspot(targetOn)
+                val waitMs = if (resultCode == 0) 3_500L else 1_600L
+                val changed = awaitStateChange(targetOn, timeoutMs = waitMs) {
+                    readHotspotActiveAsync(bindShizukuIfNeeded = true)
+                }
+                if (changed || resultCode == 0) {
+                    if (changed) {
+                        lastKnownHotspotOn = targetOn
+                    }
+                    refreshState()
+                    return@launch
+                }
+            }
+
+            if (Settings.System.canWrite(appContext)) {
+                val invoked = if (currentlyOn) {
+                    stopHotspotDirect()
+                } else {
+                    startHotspotDirect()
+                }
+                if (invoked) {
+                    val changed = awaitStateChange(targetOn, timeoutMs = 1_500L) { isHotspotActive() }
+                    refreshState()
+                    if (changed) return@launch
+                }
+            }
+
+            openHotspotSettings()
         }
     }
 
@@ -384,18 +499,13 @@ class QuickSettingsController(
                         callbackInterface.classLoader,
                         arrayOf(callbackInterface)
                     ) { _, method, _ ->
-                        when (method.name) {
-                            "onTetheringStarted" -> refreshState()
-                            "onTetheringFailed" -> {
-                                refreshState()
-                                openHotspotSettings()
-                            }
+                        if (method.name == "onTetheringStarted") {
+                            refreshState()
                         }
                         null
                     }
                     val directExecutor = Executor { runnable -> runnable.run() }
 
-                    // Preferred Android 11–15 signature: startTethering(TetheringRequest, Executor, StartTetheringCallback)
                     val startedWithRequest = runCatching {
                         val reqClass = Class.forName("android.net.TetheringManager\$TetheringRequest")
                         val builderClass = Class.forName("android.net.TetheringManager\$TetheringRequest\$Builder")
@@ -417,7 +527,6 @@ class QuickSettingsController(
                     }.getOrDefault(false)
                     if (startedWithRequest) return true
 
-                    // Alternate Android 11–15 signature: startTethering(int, Executor, StartTetheringCallback)
                     val startedWithType = runCatching {
                         val startMethod = tm.javaClass.getMethod(
                             "startTethering",
@@ -463,9 +572,32 @@ class QuickSettingsController(
                 val next = if (isBatterySaverOn()) 0 else 1
                 Settings.Global.putInt(appContext.contentResolver, "low_power", next)
             }.getOrDefault(false)
-            if (toggled) return
+            if (toggled) {
+                refreshState()
+                return
+            }
         }
-        openBatterySaverSettings()
+        if (!shizukuBridge.isAuthorized()) {
+            openBatterySaverSettings()
+            return
+        }
+        scope.launch(Dispatchers.Default) {
+            val targetOn = !isBatterySaverOn()
+            val modeArg = if (targetOn) "1" else "0"
+            shizukuBridge.execShell("cmd power set-mode $modeArg")
+            var changed = awaitStateChange(targetOn, timeoutMs = 800L) { isBatterySaverOn() }
+            if (!changed) {
+                shizukuBridge.execShell("settings put global low_power $modeArg")
+                changed = awaitStateChange(targetOn, timeoutMs = 800L) { isBatterySaverOn() }
+            }
+            if (changed) {
+                shizukuBridge.ensureWriteSecureSettingsGranted()
+            }
+            refreshState()
+            if (!changed) {
+                openBatterySaverSettings()
+            }
+        }
     }
 
     private fun openWifiPanel() {
@@ -550,11 +682,47 @@ class QuickSettingsController(
         Settings.Global.getInt(appContext.contentResolver, Settings.Global.BLUETOOTH_ON, 0) != 0
     }.getOrDefault(false)
 
-    private fun isHotspotActive(): Boolean = runCatching {
-        val wm = wifiManager ?: return false
-        val method = isWifiApEnabledMethod ?: return false
-        (method.invoke(wm) as? Boolean) == true
-    }.getOrDefault(false)
+    private suspend fun readHotspotActiveAsync(bindShizukuIfNeeded: Boolean): Boolean {
+        if (shizukuBridge.isAuthorized() && (bindShizukuIfNeeded || shizukuBridge.isServiceBound())) {
+            val shizukuState = shizukuBridge.isHotspotEnabled(bindIfNeeded = bindShizukuIfNeeded)
+            if (shizukuState != null) {
+                lastKnownHotspotOn = shizukuState
+                return shizukuState
+            }
+        }
+        return isHotspotActive()
+    }
+
+    private fun isHotspotActive(): Boolean {
+        val fromWifiManager = runCatching {
+            val wm = wifiManager ?: return@runCatching null
+            val method = isWifiApEnabledMethod ?: return@runCatching null
+            method.invoke(wm) as? Boolean
+        }.getOrNull()
+        if (fromWifiManager != null) {
+            lastKnownHotspotOn = fromWifiManager
+            return fromWifiManager
+        }
+
+        lastKnownHotspotOn?.let { return it }
+
+        return runCatching {
+            val interfaces = NetworkInterface.getNetworkInterfaces() ?: return@runCatching false
+            while (interfaces.hasMoreElements()) {
+                val nif = interfaces.nextElement()
+                val name = nif.name?.lowercase() ?: continue
+                val looksLikeSoftAp = name == "ap0" ||
+                    name == "swlan0" ||
+                    name == "softap0" ||
+                    name.startsWith("ap_br_")
+                if (looksLikeSoftAp && nif.isUp && !nif.isLoopback) {
+                    val hasIpv4 = nif.inetAddresses.asSequence().any { it is Inet4Address && !it.isLoopbackAddress }
+                    if (hasIpv4) return@runCatching true
+                }
+            }
+            false
+        }.getOrDefault(false)
+    }
 
     private fun isAutoRotateOn(): Boolean = runCatching {
         Settings.System.getInt(appContext.contentResolver, Settings.System.ACCELEROMETER_ROTATION, 0) == 1

@@ -73,6 +73,8 @@ data class LauncherUiState(
     val isDefaultHome: Boolean = true,
     val isAccessibilityLockEnabled: Boolean = false,
     val isWriteSettingsEnabled: Boolean = false,
+    val shizukuStatus: com.mnml.launcher.data.quicksettings.ShizukuStatus =
+        com.mnml.launcher.data.quicksettings.ShizukuStatus.NOT_INSTALLED,
     val preferencesLoaded: Boolean = false,
     val isOnboardingPreviewOpen: Boolean = false,
     val nowMillis: Long = System.currentTimeMillis(),
