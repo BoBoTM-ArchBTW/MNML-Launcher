@@ -2,7 +2,6 @@ package com.mnml.launcher.data.prefs
 
 import androidx.compose.runtime.Immutable
 import com.mnml.launcher.data.icons.IconStyle
-import com.mnml.launcher.data.weather.WeatherProvider
 import com.mnml.launcher.data.widgets.PlacedWidget
 
 enum class WeatherMode {
@@ -54,7 +53,6 @@ data class LauncherPreferences(
     val hiddenApps: Set<String> = emptySet(),
     val selectedCalendarIds: Set<Long> = emptySet(),
     val weatherMode: WeatherMode = WeatherMode.AUTO_GPS,
-    val weatherProvider: WeatherProvider = WeatherProvider.OPEN_METEO,
     val manualCityName: String = "",
     val manualLat: Double? = null,
     val manualLon: Double? = null,
@@ -73,9 +71,7 @@ data class LauncherPreferences(
         com.mnml.launcher.data.quicksettings.QuickSettingTile.DEFAULT_TILES,
     val showWeather: Boolean = true,
     val showCalendar: Boolean = true,
-    val pinNotesOnHome: Boolean = false,
     val hideAlphabetOnHome: Boolean = false,
-    val wallpaperScrimAlpha: Float = 0.14f,
     val dismissedHomeBanner: Boolean = false,
     val language: AppLanguage = AppLanguage.ENGLISH,
     val appFont: AppFont = AppFont.SYSTEM,

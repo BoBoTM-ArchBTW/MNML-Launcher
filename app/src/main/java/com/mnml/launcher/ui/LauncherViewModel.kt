@@ -23,6 +23,8 @@ import com.mnml.launcher.data.prefs.PreferencesRepository
 import com.mnml.launcher.data.prefs.TemperatureUnit
 import com.mnml.launcher.data.prefs.UpdateChannel
 import com.mnml.launcher.data.prefs.WeatherMode
+import com.mnml.launcher.data.quicksettings.QuickSettingTile
+import com.mnml.launcher.data.quicksettings.QuickSettingsController
 import com.mnml.launcher.data.search.InAppSearchCatalog
 import com.mnml.launcher.data.search.SearchTarget
 import com.mnml.launcher.data.system.MnmlAccessibilityService
@@ -33,7 +35,6 @@ import com.mnml.launcher.data.update.UpdateStatus
 import com.mnml.launcher.data.update.VersionComparator
 import com.mnml.launcher.data.weather.CitySearchResult
 import com.mnml.launcher.data.weather.WeatherFetchResult
-import com.mnml.launcher.data.weather.WeatherProvider
 import com.mnml.launcher.data.weather.WeatherRepository
 import com.mnml.launcher.data.widgets.LauncherWidgetManager
 import com.mnml.launcher.data.widgets.PlacedWidget
@@ -56,15 +57,18 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val calendarRepo = CalendarRepository(application)
     private val notesRepo = NotesRepository(application)
     private val updateRepo = GitHubUpdateRepository(application)
-    private val quickSettingsController =
-        com.mnml.launcher.data.quicksettings.QuickSettingsController(application)
+    private val quickSettingsController = QuickSettingsController(application, viewModelScope)
     val widgetManager = LauncherWidgetManager(application)
 
-    private val _uiState = MutableStateFlow(
-        LauncherUiState(isDefaultHome = appRepo.isDefaultHomeApp())
-    )
+    private val _uiState = MutableStateFlow(LauncherUiState(isDefaultHome = true))
     val uiState: StateFlow<LauncherUiState> = _uiState.asStateFlow()
 
+    @Volatile
+    private var isStarted: Boolean = false
+    private var lastCalendarKey: Pair<Boolean, Set<Long>>? = null
+    private var lastWeatherKey: String? = null
+
+    private var dynamicStatusJob: Job? = null
     private var citySearchJob: Job? = null
     private var weatherJob: Job? = null
     private var updateJob: Job? = null
@@ -126,8 +130,25 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     )
                 }
 
-                refreshCalendar(prefs.selectedCalendarIds)
-                refreshWeather(prefs = prefs, force = false)
+                if (isStarted) {
+                    syncQuickSettingsListeners(prefs)
+                }
+
+                val calKey = prefs.showCalendar to prefs.selectedCalendarIds
+                if (calKey != lastCalendarKey) {
+                    lastCalendarKey = calKey
+                    if (prefs.showCalendar) {
+                        refreshCalendar(prefs.selectedCalendarIds)
+                    }
+                }
+
+                val weatherKey = "${prefs.showWeather}|${prefs.weatherMode}|${prefs.manualLat}|${prefs.manualLon}"
+                if (weatherKey != lastWeatherKey) {
+                    lastWeatherKey = weatherKey
+                    if (prefs.showWeather) {
+                        refreshWeather(prefs = prefs, force = false)
+                    }
+                }
             }
         }
     }
@@ -153,18 +174,40 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private fun observeCalendarProvider() {
         viewModelScope.launch {
             calendarRepo.observeCalendarChanges().collectLatest {
-                refreshCalendar(_uiState.value.preferences.selectedCalendarIds)
+                val prefs = _uiState.value.preferences
+                if (prefs.showCalendar) {
+                    refreshCalendar(prefs.selectedCalendarIds)
+                }
             }
         }
     }
 
+    private fun syncQuickSettingsListeners(prefs: LauncherPreferences) {
+        if (isStarted && prefs.showQuickSettingsOnHome) {
+            val observeTorch = QuickSettingTile.FLASHLIGHT in prefs.quickSettingTiles
+            quickSettingsController.startListening(observeTorch = observeTorch)
+        } else {
+            quickSettingsController.stopListening()
+        }
+    }
+
     fun onStart() {
+        isStarted = true
         widgetManager.startListening()
-        MnmlMediaController.startObserving(getApplication())
+        syncQuickSettingsListeners(_uiState.value.preferences)
+        viewModelScope.launch(Dispatchers.Default) {
+            if (isStarted) {
+                MnmlMediaController.startObserving(getApplication())
+            }
+        }
     }
 
     fun onStop() {
+        isStarted = false
+        dynamicStatusJob?.cancel()
         widgetManager.stopListening()
+        quickSettingsController.stopListening()
+        MnmlMediaController.stopObserving()
     }
 
     fun onResume() {
@@ -173,24 +216,45 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun onTimeTick() {
         _uiState.update { it.copy(nowMillis = System.currentTimeMillis()) }
-        refreshCalendar(_uiState.value.preferences.selectedCalendarIds)
+        val prefs = _uiState.value.preferences
+        if (prefs.showCalendar) {
+            refreshCalendar(prefs.selectedCalendarIds)
+        }
     }
 
     fun refreshDynamicStatus() {
-        val prefs = _uiState.value.preferences
-        MnmlMediaController.refreshSessions(getApplication())
-        quickSettingsController.refreshState()
-        _uiState.update {
-            it.copy(
-                nowMillis = System.currentTimeMillis(),
-                isDefaultHome = appRepo.isDefaultHomeApp(),
-                isAccessibilityLockEnabled = MnmlAccessibilityService.isEnabled(),
-                isMediaListenerEnabled = MnmlMediaController.isListenerEnabled(getApplication()),
-                calendarNeedsPermission = !calendarRepo.hasCalendarPermission()
-            )
+        dynamicStatusJob?.cancel()
+        dynamicStatusJob = viewModelScope.launch(Dispatchers.Default) {
+            val app = getApplication<Application>()
+            val prefs = _uiState.value.preferences
+            val isDefaultHome = appRepo.isDefaultHomeApp()
+            val isA11yEnabled = MnmlAccessibilityService.isEnabled()
+            val isMediaEnabled = MnmlMediaController.isListenerEnabled(app)
+            val hasCalendarPerm = calendarRepo.hasCalendarPermission()
+
+            if (isStarted) {
+                MnmlMediaController.refreshSessions(app)
+                if (prefs.showQuickSettingsOnHome) {
+                    quickSettingsController.refreshState()
+                }
+            }
+
+            _uiState.update {
+                it.copy(
+                    nowMillis = System.currentTimeMillis(),
+                    isDefaultHome = isDefaultHome,
+                    isAccessibilityLockEnabled = isA11yEnabled,
+                    isMediaListenerEnabled = isMediaEnabled,
+                    calendarNeedsPermission = !hasCalendarPerm
+                )
+            }
+            if (prefs.showCalendar) {
+                refreshCalendar(prefs.selectedCalendarIds)
+            }
+            if (prefs.showWeather) {
+                refreshWeather(prefs = prefs, force = false)
+            }
         }
-        refreshCalendar(prefs.selectedCalendarIds)
-        refreshWeather(prefs = prefs, force = false)
     }
 
     fun onPermissionsUpdated() {
@@ -720,35 +784,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun reorderInAppSearchTarget(fromId: String, toId: String) {
-        if (fromId == toId) return
-        viewModelScope.launch {
-            val state = _uiState.value
-            val current = InAppSearchCatalog.resolveConfiguredTargets(
-                allApps = state.allApps,
-                customOrder = state.preferences.inAppSearchOrder,
-                hasCustomConfig = state.preferences.hasCustomInAppSearch
-            ).map { it.id }.toMutableList()
-            val fromIdx = current.indexOf(fromId)
-            val toIdx = current.indexOf(toId)
-            if (fromIdx == -1 || toIdx == -1 || fromIdx == toIdx) return@launch
-            val moved = current.removeAt(fromIdx)
-            current.add(toIdx, moved)
-            prefsRepo.saveInAppSearchOrder(current)
-        }
-    }
-
     fun commitInAppSearchOrder(orderedIds: List<String>) {
         viewModelScope.launch { prefsRepo.saveInAppSearchOrder(orderedIds) }
-    }
-
-    fun togglePinNotesOnHome() {
-        val current = _uiState.value.preferences.pinNotesOnHome
-        viewModelScope.launch { prefsRepo.setPinNotesOnHome(!current) }
-    }
-
-    fun setPinNotesOnHome(pinned: Boolean) {
-        viewModelScope.launch { prefsRepo.setPinNotesOnHome(pinned) }
     }
 
     // --- Media Player Controls ---
@@ -854,10 +891,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { prefsRepo.moveFavorite(app.key, delta) }
     }
 
-    fun reorderFavorites(fromKey: String, toKey: String) {
-        viewModelScope.launch { prefsRepo.reorderFavorites(fromKey, toKey) }
-    }
-
     fun commitFavoritesOrder(orderedKeys: List<String>) {
         viewModelScope.launch { prefsRepo.saveFavoritesOrder(orderedKeys) }
     }
@@ -883,14 +916,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             prefsRepo.setWeatherModeAuto()
             val updated = _uiState.value.preferences.copy(weatherMode = WeatherMode.AUTO_GPS)
-            refreshWeather(updated, force = true)
-        }
-    }
-
-    fun setWeatherProvider(provider: WeatherProvider) {
-        viewModelScope.launch {
-            prefsRepo.setWeatherProvider(provider)
-            val updated = _uiState.value.preferences.copy(weatherProvider = provider)
             refreshWeather(updated, force = true)
         }
     }
@@ -950,22 +975,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { prefsRepo.setClockCentered(centered) }
     }
 
-    fun setHomeTopOffsetDp(dp: Float) {
-        viewModelScope.launch { prefsRepo.setHomeTopOffsetDp(dp) }
-    }
-
-    fun setIconSizeDp(dp: Float) {
-        viewModelScope.launch { prefsRepo.setIconSizeDp(dp) }
-    }
-
-    fun setAppRowSpacingDp(dp: Float) {
-        viewModelScope.launch { prefsRepo.setAppRowSpacingDp(dp) }
-    }
-
-    fun setShowAppIcons(show: Boolean) {
-        viewModelScope.launch { prefsRepo.setShowAppIcons(show) }
-    }
-
     fun setHomeAppDisplayMode(mode: com.mnml.launcher.data.prefs.HomeAppDisplayMode) {
         viewModelScope.launch { prefsRepo.setHomeAppDisplayMode(mode) }
     }
@@ -974,27 +983,27 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { prefsRepo.setShowQuickSettingsOnHome(show) }
     }
 
-    fun toggleQuickSettingTile(tile: com.mnml.launcher.data.quicksettings.QuickSettingTile) {
+    fun toggleQuickSettingTile(tile: QuickSettingTile) {
         viewModelScope.launch {
             val current = _uiState.value.preferences.quickSettingTiles.toMutableList()
             if (tile in current) {
                 if (current.size > 1) current.remove(tile)
-            } else if (current.size < com.mnml.launcher.data.quicksettings.QuickSettingTile.MAX_TILES) {
+            } else if (current.size < QuickSettingTile.MAX_TILES) {
                 current.add(tile)
             }
             prefsRepo.saveQuickSettingTiles(current)
         }
     }
 
-    fun commitQuickSettingTilesOrder(tiles: List<com.mnml.launcher.data.quicksettings.QuickSettingTile>) {
+    fun commitQuickSettingTilesOrder(tiles: List<QuickSettingTile>) {
         viewModelScope.launch { prefsRepo.saveQuickSettingTiles(tiles) }
     }
 
-    fun onQuickSettingClick(tile: com.mnml.launcher.data.quicksettings.QuickSettingTile) {
+    fun onQuickSettingClick(tile: QuickSettingTile) {
         quickSettingsController.onTileClick(tile)
     }
 
-    fun onQuickSettingLongClick(tile: com.mnml.launcher.data.quicksettings.QuickSettingTile) {
+    fun onQuickSettingLongClick(tile: QuickSettingTile) {
         quickSettingsController.onTileLongClick(tile)
     }
 
@@ -1004,10 +1013,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun setShowCalendar(show: Boolean) {
         viewModelScope.launch { prefsRepo.setShowCalendar(show) }
-    }
-
-    fun setWallpaperScrimAlpha(alpha: Float) {
-        viewModelScope.launch { prefsRepo.setWallpaperScrimAlpha(alpha) }
     }
 
     fun dismissHomeBanner() {

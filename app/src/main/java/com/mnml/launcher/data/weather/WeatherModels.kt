@@ -4,11 +4,6 @@ import androidx.compose.runtime.Immutable
 import com.mnml.launcher.data.prefs.TemperatureUnit
 import kotlin.math.roundToInt
 
-enum class WeatherProvider {
-    YR_NO,
-    OPEN_METEO
-}
-
 enum class WeatherCondition {
     CLEAR_DAY,
     CLEAR_NIGHT,
@@ -72,14 +67,12 @@ data class WeatherSnapshot(
     val isDay: Boolean,
     val locationLabel: String = "",
     val updatedAtMillis: Long = System.currentTimeMillis(),
-    val provider: WeatherProvider = WeatherProvider.OPEN_METEO,
-    val conditionOverride: WeatherCondition? = null,
     val apparentTemperatureCelsius: Double? = null,
     val hourlyForecast: List<HourlyForecastPoint> = emptyList(),
     val dailyForecast: List<DailyForecastPoint> = emptyList()
 ) {
     val condition: WeatherCondition
-        get() = conditionOverride ?: WeatherCodeMapper.toCondition(weatherCode, isDay)
+        get() = WeatherCodeMapper.toCondition(weatherCode, isDay)
 
     fun formattedTemperature(unit: TemperatureUnit): String {
         val value = when (unit) {
@@ -180,26 +173,6 @@ object WeatherCodeMapper {
         71, 73, 75, 77, 85, 86 -> WeatherCondition.SNOW
         95, 96, 99 -> WeatherCondition.STORM
         else -> WeatherCondition.CLOUDY
-    }
-
-    /**
-     * Maps MET Norway (Yr.no) symbol_code (e.g. "clearsky_day", "partlycloudy_night",
-     * "lightrainshowers_day", "heavyrainandthunder") to [WeatherCondition] + WMO code equivalent.
-     */
-    fun fromYrSymbol(symbolCode: String): Pair<WeatherCondition, Int> {
-        val s = symbolCode.lowercase()
-        val isNight = s.endsWith("_night")
-        return when {
-            "thunder" in s -> WeatherCondition.STORM to 95
-            "snow" in s || "sleet" in s -> WeatherCondition.SNOW to 73
-            "fog" in s -> WeatherCondition.FOG to 45
-            "lightrain" in s -> WeatherCondition.DRIZZLE to 51
-            "rain" in s -> WeatherCondition.RAIN to 61
-            "clearsky" in s -> (if (isNight) WeatherCondition.CLEAR_NIGHT else WeatherCondition.CLEAR_DAY) to 0
-            "fair" in s || "partlycloudy" in s -> WeatherCondition.PARTLY_CLOUDY to 2
-            "cloudy" in s -> WeatherCondition.CLOUDY to 3
-            else -> WeatherCondition.CLOUDY to 3
-        }
     }
 
     fun englishDescription(condition: WeatherCondition): String = when (condition) {

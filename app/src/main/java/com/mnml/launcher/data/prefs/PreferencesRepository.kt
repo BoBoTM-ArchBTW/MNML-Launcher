@@ -13,7 +13,6 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.mnml.launcher.data.icons.IconStyle
-import com.mnml.launcher.data.weather.WeatherProvider
 import com.mnml.launcher.data.weather.WeatherSnapshot
 import com.mnml.launcher.data.widgets.PlacedWidget
 import com.mnml.launcher.data.widgets.WidgetCodec
@@ -25,7 +24,7 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
 
 /**
  * Async Jetpack DataStore repository for favorites, hidden apps, calendar filter,
- * weather settings/cache, clock/home layout, icon packs, pinned notes, and placed widgets.
+ * weather settings/cache, clock/home layout, icon packs, and placed widgets.
  */
 class PreferencesRepository(private val context: Context) {
 
@@ -34,7 +33,6 @@ class PreferencesRepository(private val context: Context) {
         val HIDDEN_APPS = stringSetPreferencesKey("hidden_apps")
         val SELECTED_CALENDAR_IDS = stringSetPreferencesKey("selected_calendar_ids")
         val WEATHER_MODE = stringPreferencesKey("weather_mode")
-        val WEATHER_PROVIDER = stringPreferencesKey("weather_provider")
         val MANUAL_CITY_NAME = stringPreferencesKey("manual_city_name")
         val MANUAL_LAT = doublePreferencesKey("manual_lat")
         val MANUAL_LON = doublePreferencesKey("manual_lon")
@@ -52,9 +50,7 @@ class PreferencesRepository(private val context: Context) {
         val QUICK_SETTING_TILES = stringPreferencesKey("quick_setting_tiles")
         val SHOW_WEATHER = booleanPreferencesKey("show_weather")
         val SHOW_CALENDAR = booleanPreferencesKey("show_calendar")
-        val PIN_NOTES_ON_HOME = booleanPreferencesKey("pin_notes_on_home")
         val HIDE_ALPHABET_ON_HOME = booleanPreferencesKey("hide_alphabet_on_home")
-        val WALLPAPER_SCRIM_ALPHA = floatPreferencesKey("wallpaper_scrim_alpha")
         val DISMISSED_HOME_BANNER = booleanPreferencesKey("dismissed_home_banner")
         val LANGUAGE = stringPreferencesKey("language")
         val APP_FONT = stringPreferencesKey("app_font")
@@ -75,7 +71,6 @@ class PreferencesRepository(private val context: Context) {
         val CACHED_WEATHER_IS_DAY = booleanPreferencesKey("cached_weather_is_day")
         val CACHED_WEATHER_LOCATION = stringPreferencesKey("cached_weather_location")
         val CACHED_WEATHER_UPDATED_AT = longPreferencesKey("cached_weather_updated_at")
-        val CACHED_WEATHER_PROVIDER = stringPreferencesKey("cached_weather_provider")
         val CACHED_WEATHER_APPARENT_C = doublePreferencesKey("cached_weather_apparent_c")
         val CACHED_WEATHER_HOURLY = stringPreferencesKey("cached_weather_hourly")
         val CACHED_WEATHER_DAILY = stringPreferencesKey("cached_weather_daily")
@@ -101,10 +96,6 @@ class PreferencesRepository(private val context: Context) {
         val weatherMode = prefs[Keys.WEATHER_MODE]
             ?.let { runCatching { WeatherMode.valueOf(it) }.getOrNull() }
             ?: WeatherMode.AUTO_GPS
-
-        val weatherProvider = prefs[Keys.WEATHER_PROVIDER]
-            ?.let { runCatching { WeatherProvider.valueOf(it) }.getOrNull() }
-            ?: WeatherProvider.OPEN_METEO
 
         val tempUnit = prefs[Keys.TEMPERATURE_UNIT]
             ?.let { runCatching { TemperatureUnit.valueOf(it) }.getOrNull() }
@@ -150,7 +141,6 @@ class PreferencesRepository(private val context: Context) {
             hiddenApps = prefs[Keys.HIDDEN_APPS].orEmpty(),
             selectedCalendarIds = calIds,
             weatherMode = weatherMode,
-            weatherProvider = weatherProvider,
             manualCityName = prefs[Keys.MANUAL_CITY_NAME].orEmpty(),
             manualLat = prefs[Keys.MANUAL_LAT],
             manualLon = prefs[Keys.MANUAL_LON],
@@ -168,9 +158,7 @@ class PreferencesRepository(private val context: Context) {
             quickSettingTiles = quickSettingTiles,
             showWeather = prefs[Keys.SHOW_WEATHER] ?: true,
             showCalendar = prefs[Keys.SHOW_CALENDAR] ?: true,
-            pinNotesOnHome = prefs[Keys.PIN_NOTES_ON_HOME] ?: false,
             hideAlphabetOnHome = prefs[Keys.HIDE_ALPHABET_ON_HOME] ?: false,
-            wallpaperScrimAlpha = (prefs[Keys.WALLPAPER_SCRIM_ALPHA] ?: 0.14f).coerceIn(0f, 0.5f),
             dismissedHomeBanner = prefs[Keys.DISMISSED_HOME_BANNER] ?: false,
             language = language,
             appFont = appFont,
@@ -191,16 +179,12 @@ class PreferencesRepository(private val context: Context) {
         val tempC = prefs[Keys.CACHED_WEATHER_TEMP_C] ?: return@map null
         val code = prefs[Keys.CACHED_WEATHER_CODE] ?: return@map null
         val updatedAt = prefs[Keys.CACHED_WEATHER_UPDATED_AT] ?: return@map null
-        val provider = prefs[Keys.CACHED_WEATHER_PROVIDER]
-            ?.let { runCatching { WeatherProvider.valueOf(it) }.getOrNull() }
-            ?: WeatherProvider.OPEN_METEO
         WeatherSnapshot(
             temperatureCelsius = tempC,
             weatherCode = code,
             isDay = prefs[Keys.CACHED_WEATHER_IS_DAY] ?: true,
             locationLabel = prefs[Keys.CACHED_WEATHER_LOCATION].orEmpty(),
             updatedAtMillis = updatedAt,
-            provider = provider,
             apparentTemperatureCelsius = prefs[Keys.CACHED_WEATHER_APPARENT_C],
             hourlyForecast = com.mnml.launcher.data.weather.HourlyForecastCodec.decode(prefs[Keys.CACHED_WEATHER_HOURLY]),
             dailyForecast = com.mnml.launcher.data.weather.DailyForecastCodec.decode(prefs[Keys.CACHED_WEATHER_DAILY])
@@ -216,7 +200,6 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.CACHED_WEATHER_IS_DAY] = snapshot.isDay
             prefs[Keys.CACHED_WEATHER_LOCATION] = snapshot.locationLabel
             prefs[Keys.CACHED_WEATHER_UPDATED_AT] = snapshot.updatedAtMillis
-            prefs[Keys.CACHED_WEATHER_PROVIDER] = snapshot.provider.name
             val apparent = snapshot.apparentTemperatureCelsius
             if (apparent != null) {
                 prefs[Keys.CACHED_WEATHER_APPARENT_C] = apparent
@@ -266,23 +249,6 @@ class PreferencesRepository(private val context: Context) {
         }
     }
 
-    suspend fun reorderFavorites(fromKey: String, toKey: String) {
-        if (fromKey == toKey) return
-        context.dataStore.edit { prefs ->
-            val current = prefs[Keys.FAVORITES_ORDERED]
-                .orEmpty()
-                .split(LIST_SEPARATOR)
-                .filter { it.isNotBlank() }
-                .toMutableList()
-            val fromIdx = current.indexOf(fromKey)
-            val toIdx = current.indexOf(toKey)
-            if (fromIdx == -1 || toIdx == -1 || fromIdx == toIdx) return@edit
-            val item = current.removeAt(fromIdx)
-            current.add(toIdx, item)
-            prefs[Keys.FAVORITES_ORDERED] = current.joinToString(LIST_SEPARATOR)
-        }
-    }
-
     suspend fun saveFavoritesOrder(orderedKeys: List<String>) {
         context.dataStore.edit { prefs ->
             prefs[Keys.FAVORITES_ORDERED] = orderedKeys
@@ -325,12 +291,6 @@ class PreferencesRepository(private val context: Context) {
         }
     }
 
-    suspend fun setWeatherProvider(provider: WeatherProvider) {
-        context.dataStore.edit { prefs ->
-            prefs[Keys.WEATHER_PROVIDER] = provider.name
-        }
-    }
-
     suspend fun setManualCity(name: String, lat: Double, lon: Double) {
         context.dataStore.edit { prefs ->
             prefs[Keys.WEATHER_MODE] = WeatherMode.MANUAL_CITY.name
@@ -360,29 +320,6 @@ class PreferencesRepository(private val context: Context) {
         context.dataStore.edit { prefs -> prefs[Keys.CLOCK_CENTERED] = centered }
     }
 
-    suspend fun setHomeTopOffsetDp(dp: Float) {
-        context.dataStore.edit { prefs -> prefs[Keys.HOME_TOP_OFFSET_DP] = dp.coerceIn(36f, 220f) }
-    }
-
-    suspend fun setIconSizeDp(dp: Float) {
-        context.dataStore.edit { prefs -> prefs[Keys.ICON_SIZE_DP] = dp.coerceIn(30f, 54f) }
-    }
-
-    suspend fun setAppRowSpacingDp(dp: Float) {
-        context.dataStore.edit { prefs -> prefs[Keys.APP_ROW_SPACING_DP] = dp.coerceIn(0f, 16f) }
-    }
-
-    suspend fun setShowAppIcons(show: Boolean) {
-        context.dataStore.edit { prefs ->
-            prefs[Keys.SHOW_APP_ICONS] = show
-            prefs[Keys.HOME_APP_DISPLAY_MODE] = if (show) {
-                HomeAppDisplayMode.ICON_AND_TEXT.name
-            } else {
-                HomeAppDisplayMode.TEXT_ONLY.name
-            }
-        }
-    }
-
     suspend fun setHomeAppDisplayMode(mode: HomeAppDisplayMode) {
         context.dataStore.edit { prefs ->
             prefs[Keys.HOME_APP_DISPLAY_MODE] = mode.name
@@ -409,14 +346,6 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setShowCalendar(show: Boolean) {
         context.dataStore.edit { prefs -> prefs[Keys.SHOW_CALENDAR] = show }
-    }
-
-    suspend fun setPinNotesOnHome(pinned: Boolean) {
-        context.dataStore.edit { prefs -> prefs[Keys.PIN_NOTES_ON_HOME] = pinned }
-    }
-
-    suspend fun setWallpaperScrimAlpha(alpha: Float) {
-        context.dataStore.edit { prefs -> prefs[Keys.WALLPAPER_SCRIM_ALPHA] = alpha.coerceIn(0f, 0.5f) }
     }
 
     suspend fun setDismissedHomeBanner(dismissed: Boolean) {

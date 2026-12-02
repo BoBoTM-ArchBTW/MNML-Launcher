@@ -30,9 +30,8 @@ sealed interface WeatherFetchResult {
 }
 
 /**
- * Coordinates weather fetching via Yr.no (MET Norway, default) or Open-Meteo with
- * automatic fallback, fresh Android LocationManager resolution, reverse geocoding,
- * and DataStore caching (20-minute TTL).
+ * Coordinates weather fetching via Open-Meteo with fresh Android LocationManager resolution,
+ * reverse geocoding, and DataStore caching (20-minute TTL).
  */
 class WeatherRepository(
     private val context: Context,
@@ -96,7 +95,6 @@ class WeatherRepository(
 
         val fetched = runCatching {
             OpenMeteoClient.fetchCurrentWeather(coords.first, coords.second, coords.third, now)
-                .copy(provider = WeatherProvider.OPEN_METEO)
         }
 
         return@withContext fetched.fold(

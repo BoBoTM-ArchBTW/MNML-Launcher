@@ -76,7 +76,6 @@ object OpenMeteoClient {
             isDay = isDay,
             locationLabel = locationLabel,
             updatedAtMillis = nowMillis,
-            provider = WeatherProvider.OPEN_METEO,
             apparentTemperatureCelsius = apparentC,
             hourlyForecast = upcomingHourly,
             dailyForecast = parsedDaily

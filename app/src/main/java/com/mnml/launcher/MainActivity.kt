@@ -251,14 +251,19 @@ private fun MnmlLauncherRoot(
         state.isSettingsOpen ||
         state.isFavoritesPickerOpen ||
         state.isSearchTargetsPickerOpen ||
+        state.isQuickSettingsPickerOpen ||
         state.isWidgetPickerOpen
+
+    var wasOnNotes by remember { mutableStateOf(false) }
 
     // Automatically hide keyboard & clear focus whenever user swipes away from Notes page
     LaunchedEffect(pagerState.currentPage, pagerState.isScrollInProgress) {
-        if (pagerState.currentPage != 2 || pagerState.isScrollInProgress) {
+        val onNotes = pagerState.currentPage == 2 && !pagerState.isScrollInProgress
+        if (wasOnNotes && !onNotes) {
             focusManager.clearFocus(force = true)
             keyboardController?.hide()
         }
+        wasOnNotes = onNotes
     }
 
     val pagerAlpha by animateFloatAsState(
@@ -323,7 +328,7 @@ private fun MnmlLauncherRoot(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = state.preferences.wallpaperScrimAlpha))
+                    .background(Color.Black.copy(alpha = 0.14f))
             )
 
             HorizontalPager(

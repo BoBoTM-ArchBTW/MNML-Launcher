@@ -11,11 +11,11 @@ class MnmlMediaNotificationListener : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
-        MnmlMediaController.startObserving(applicationContext)
+        MnmlMediaController.onServiceConnected(applicationContext)
     }
 
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
-        MnmlMediaController.stopObserving()
+        MnmlMediaController.onServiceDisconnected()
     }
 }

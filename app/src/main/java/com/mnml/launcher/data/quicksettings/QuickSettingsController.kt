@@ -20,9 +20,14 @@ import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.runtime.Immutable
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import java.lang.reflect.Method
 
 enum class QuickSettingTile(
     val id: String,
@@ -79,11 +84,14 @@ data class QuickSettingsUiState(
 
 /**
  * Manages live state and 1-tap toggle/panel actions for the Home screen right-edge Quick Settings circles.
- * Direct toggles work for Flashlight, Do Not Disturb, Ringer/Vibrate, and Auto-Rotate; restricted system
- * toggles (Wi-Fi, Hotspot, Bluetooth, Battery Saver, Volume) launch Android's floating Settings Panel
- * or direct system settings page cleanly.
+ * Listeners (including CameraManager torch callback and system broadcast receivers) are strictly scoped
+ * to foreground lifecycle via [startListening] / [stopListening] so zero camera or broadcast hooks remain
+ * active during screen-off / Always-On Display transitions. All state reads run off the main thread.
  */
-class QuickSettingsController(context: Context) {
+class QuickSettingsController(
+    context: Context,
+    private val scope: CoroutineScope
+) {
 
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -94,9 +102,23 @@ class QuickSettingsController(context: Context) {
     private val powerManager = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
     private val wifiManager = appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
 
+    private val isWifiApEnabledMethod: Method? by lazy {
+        runCatching {
+            wifiManager?.javaClass?.getDeclaredMethod("isWifiApEnabled")?.apply {
+                isAccessible = true
+            }
+        }.getOrNull()
+    }
+
+    @Volatile
     private var torchCameraId: String? = null
+
+    @Volatile
     private var isTorchOn: Boolean = false
-    private var isRegistered: Boolean = false
+
+    private var isReceiverRegistered: Boolean = false
+    private var isTorchCallbackRegistered: Boolean = false
+    private var refreshJob: Job? = null
 
     private val _state = MutableStateFlow(QuickSettingsUiState())
     val state: StateFlow<QuickSettingsUiState> = _state.asStateFlow()
@@ -116,12 +138,6 @@ class QuickSettingsController(context: Context) {
         }
     }
 
-    init {
-        torchCameraId = findBackFlashCameraId()
-        registerListeners()
-        refreshState()
-    }
-
     private fun findBackFlashCameraId(): String? = runCatching {
         val cm = cameraManager ?: return null
         cm.cameraIdList.firstOrNull { id ->
@@ -134,48 +150,83 @@ class QuickSettingsController(context: Context) {
         }
     }.getOrNull()
 
-    private fun registerListeners() {
-        if (isRegistered) return
-        isRegistered = true
-        runCatching {
-            cameraManager?.registerTorchCallback(torchCallback, mainHandler)
-        }
-        val filter = IntentFilter().apply {
-            addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
-            addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
-            addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
-            addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
-            addAction(WifiManager.WIFI_STATE_CHANGED_ACTION)
-            @Suppress("DEPRECATION")
-            addAction(ConnectivityManager.CONNECTIVITY_ACTION)
-        }
-        runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                appContext.registerReceiver(stateReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-            } else {
-                @Suppress("UnspecifiedRegisterReceiverFlag")
-                appContext.registerReceiver(stateReceiver, filter)
+    fun startListening(observeTorch: Boolean) {
+        if (!isReceiverRegistered) {
+            isReceiverRegistered = true
+            val filter = IntentFilter().apply {
+                addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
+                addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
+                addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+                addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
+                addAction(WifiManager.WIFI_STATE_CHANGED_ACTION)
+                @Suppress("DEPRECATION")
+                addAction(ConnectivityManager.CONNECTIVITY_ACTION)
             }
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    appContext.registerReceiver(stateReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+                } else {
+                    @Suppress("UnspecifiedRegisterReceiverFlag")
+                    appContext.registerReceiver(stateReceiver, filter)
+                }
+            }
+        }
+        updateTorchObservation(observeTorch)
+        refreshState()
+    }
+
+    fun updateTorchObservation(observeTorch: Boolean) {
+        if (observeTorch && !isTorchCallbackRegistered) {
+            isTorchCallbackRegistered = true
+            scope.launch(Dispatchers.Default) {
+                if (torchCameraId == null) {
+                    torchCameraId = findBackFlashCameraId()
+                }
+                if (isTorchCallbackRegistered) {
+                    runCatching {
+                        cameraManager?.registerTorchCallback(torchCallback, mainHandler)
+                    }
+                }
+            }
+        } else if (!observeTorch && isTorchCallbackRegistered) {
+            isTorchCallbackRegistered = false
+            runCatching { cameraManager?.unregisterTorchCallback(torchCallback) }
+        }
+    }
+
+    fun stopListening() {
+        refreshJob?.cancel()
+        refreshJob = null
+        if (isTorchCallbackRegistered) {
+            isTorchCallbackRegistered = false
+            runCatching { cameraManager?.unregisterTorchCallback(torchCallback) }
+        }
+        if (isReceiverRegistered) {
+            isReceiverRegistered = false
+            runCatching { appContext.unregisterReceiver(stateReceiver) }
         }
     }
 
     fun refreshState() {
-        val active = mutableSetOf<QuickSettingTile>()
-        if (isTorchOn) active += QuickSettingTile.FLASHLIGHT
-        if (isDndActive()) active += QuickSettingTile.DND
-        if (isHotspotActive()) active += QuickSettingTile.HOTSPOT
-        if (isWifiActive()) active += QuickSettingTile.WIFI
-        if (isBluetoothOn()) active += QuickSettingTile.BLUETOOTH
-        val ringer = runCatching { audioManager?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL }
-            .getOrDefault(AudioManager.RINGER_MODE_NORMAL)
-        if (ringer != AudioManager.RINGER_MODE_NORMAL) active += QuickSettingTile.RINGER
-        if (isAutoRotateOn()) active += QuickSettingTile.AUTO_ROTATE
-        if (isBatterySaverOn()) active += QuickSettingTile.BATTERY_SAVER
+        refreshJob?.cancel()
+        refreshJob = scope.launch(Dispatchers.Default) {
+            val active = mutableSetOf<QuickSettingTile>()
+            if (isTorchOn) active += QuickSettingTile.FLASHLIGHT
+            if (isDndActive()) active += QuickSettingTile.DND
+            if (isHotspotActive()) active += QuickSettingTile.HOTSPOT
+            if (isWifiActive()) active += QuickSettingTile.WIFI
+            if (isBluetoothOn()) active += QuickSettingTile.BLUETOOTH
+            val ringer = runCatching { audioManager?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL }
+                .getOrDefault(AudioManager.RINGER_MODE_NORMAL)
+            if (ringer != AudioManager.RINGER_MODE_NORMAL) active += QuickSettingTile.RINGER
+            if (isAutoRotateOn()) active += QuickSettingTile.AUTO_ROTATE
+            if (isBatterySaverOn()) active += QuickSettingTile.BATTERY_SAVER
 
-        _state.value = QuickSettingsUiState(
-            activeTiles = active,
-            ringerMode = ringer
-        )
+            _state.value = QuickSettingsUiState(
+                activeTiles = active,
+                ringerMode = ringer
+            )
+        }
     }
 
     fun onTileClick(tile: QuickSettingTile) {
@@ -190,7 +241,9 @@ class QuickSettingsController(context: Context) {
             QuickSettingTile.BATTERY_SAVER -> openBatterySaverSettings()
             QuickSettingTile.VOLUME -> openVolumePanel()
         }
-        refreshState()
+        if (tile != QuickSettingTile.FLASHLIGHT) {
+            refreshState()
+        }
     }
 
     fun onTileLongClick(tile: QuickSettingTile) {
@@ -209,11 +262,14 @@ class QuickSettingsController(context: Context) {
 
     private fun toggleFlashlight() {
         val cm = cameraManager ?: return
-        val id = torchCameraId ?: findBackFlashCameraId().also { torchCameraId = it } ?: return
-        runCatching {
-            val next = !isTorchOn
-            cm.setTorchMode(id, next)
-            isTorchOn = next
+        scope.launch(Dispatchers.Default) {
+            val id = torchCameraId ?: findBackFlashCameraId().also { torchCameraId = it } ?: return@launch
+            runCatching {
+                val next = !isTorchOn
+                cm.setTorchMode(id, next)
+                isTorchOn = next
+            }
+            refreshState()
         }
     }
 
@@ -331,8 +387,7 @@ class QuickSettingsController(context: Context) {
 
     private fun isHotspotActive(): Boolean = runCatching {
         val wm = wifiManager ?: return false
-        val method = wm.javaClass.getDeclaredMethod("isWifiApEnabled")
-        method.isAccessible = true
+        val method = isWifiApEnabledMethod ?: return false
         (method.invoke(wm) as? Boolean) == true
     }.getOrDefault(false)
 
@@ -351,9 +406,6 @@ class QuickSettingsController(context: Context) {
     }.getOrDefault(false)
 
     fun close() {
-        if (!isRegistered) return
-        isRegistered = false
-        runCatching { cameraManager?.unregisterTorchCallback(torchCallback) }
-        runCatching { appContext.unregisterReceiver(stateReceiver) }
+        stopListening()
     }
 }

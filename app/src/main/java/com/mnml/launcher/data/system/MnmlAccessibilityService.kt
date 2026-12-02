@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 
@@ -15,13 +16,21 @@ import android.view.accessibility.AccessibilityEvent
 class MnmlAccessibilityService : AccessibilityService() {
 
     companion object {
+        private const val LOCK_DEBOUNCE_MS = 350L
+
         @Volatile
         private var activeInstance: MnmlAccessibilityService? = null
+
+        @Volatile
+        private var lastLockElapsedMs: Long = 0L
 
         fun isEnabled(): Boolean = activeInstance != null
 
         fun lockScreen(): Boolean {
             val service = activeInstance ?: return false
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastLockElapsedMs < LOCK_DEBOUNCE_MS) return true
+            lastLockElapsedMs = now
             return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 runCatching { service.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) }.getOrDefault(false)
             } else {

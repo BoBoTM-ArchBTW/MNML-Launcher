@@ -8,6 +8,8 @@ import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
@@ -28,14 +30,21 @@ data class ActiveMediaState(
 /**
  * Observes active Android MediaSessions via [MnmlMediaNotificationListener] so MNML can
  * display the spinning-vinyl media player widget above Favorites whenever media is playing.
+ * Strictly lifecycle-scoped via [startObserving] / [stopObserving] so zero callbacks fire while
+ * the screen is off.
  */
 object MnmlMediaController {
+
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private val _activeMedia = MutableStateFlow<ActiveMediaState?>(null)
     val activeMedia: StateFlow<ActiveMediaState?> = _activeMedia.asStateFlow()
 
     @Volatile
     private var appContext: Context? = null
+
+    @Volatile
+    private var isForegroundObserving: Boolean = false
 
     @Volatile
     private var currentController: MediaController? = null
@@ -49,16 +58,25 @@ object MnmlMediaController {
     @Volatile
     private var dismissedAtMillis: Long = 0L
 
+    @Volatile
+    private var cachedArtKey: String? = null
+
+    @Volatile
+    private var cachedArtBitmap: ImageBitmap? = null
+
     private val controllerCallback = object : MediaController.Callback() {
         override fun onPlaybackStateChanged(state: PlaybackState?) {
+            if (!isForegroundObserving) return
             updateStateFromController(currentController)
         }
 
         override fun onMetadataChanged(metadata: MediaMetadata?) {
+            if (!isForegroundObserving) return
             updateStateFromController(currentController)
         }
 
         override fun onSessionDestroyed() {
+            if (!isForegroundObserving) return
             appContext?.let { refreshSessions(it) } ?: run {
                 detachCurrentController()
                 _activeMedia.value = null
@@ -84,11 +102,26 @@ object MnmlMediaController {
         }
     }
 
+    fun onServiceConnected(context: Context) {
+        appContext = context.applicationContext
+        if (isForegroundObserving) {
+            startObserving(context)
+        }
+    }
+
+    fun onServiceDisconnected() {
+        detachListenersOnly()
+        _activeMedia.value = null
+        cachedArtKey = null
+        cachedArtBitmap = null
+    }
+
     fun startObserving(context: Context) {
         val appCtx = context.applicationContext
         appContext = appCtx
+        isForegroundObserving = true
         if (!isListenerEnabled(appCtx)) {
-            detachCurrentController()
+            detachListenersOnly()
             _activeMedia.value = null
             return
         }
@@ -98,19 +131,22 @@ object MnmlMediaController {
         runCatching {
             sessionsListener?.let { msm.removeOnActiveSessionsChangedListener(it) }
             val listener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
-                bindBestController(controllers.orEmpty())
+                if (isForegroundObserving) {
+                    bindBestController(controllers.orEmpty())
+                }
             }
             sessionsListener = listener
-            msm.addOnActiveSessionsChangedListener(listener, component)
+            msm.addOnActiveSessionsChangedListener(listener, component, mainHandler)
             bindBestController(msm.getActiveSessions(component))
         }
     }
 
     fun refreshSessions(context: Context) {
+        if (!isForegroundObserving) return
         val appCtx = context.applicationContext
         appContext = appCtx
         if (!isListenerEnabled(appCtx)) {
-            detachCurrentController()
+            detachListenersOnly()
             _activeMedia.value = null
             return
         }
@@ -122,6 +158,11 @@ object MnmlMediaController {
     }
 
     fun stopObserving() {
+        isForegroundObserving = false
+        detachListenersOnly()
+    }
+
+    private fun detachListenersOnly() {
         val ctx = appContext
         if (ctx != null) {
             val msm = ctx.getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager
@@ -131,7 +172,6 @@ object MnmlMediaController {
         }
         sessionsListener = null
         detachCurrentController()
-        _activeMedia.value = null
     }
 
     fun skipToPrevious() {
@@ -200,7 +240,7 @@ object MnmlMediaController {
             detachCurrentController()
             currentController = chosen
             if (chosen != null) {
-                runCatching { chosen.registerCallback(controllerCallback) }
+                runCatching { chosen.registerCallback(controllerCallback, mainHandler) }
             }
         }
         updateStateFromController(chosen)
@@ -251,14 +291,29 @@ object MnmlMediaController {
             ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
             ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
 
-        val scaledArt = rawArt?.let { bmp ->
-            runCatching {
-                if (bmp.width > 320 || bmp.height > 320) {
-                    Bitmap.createScaledBitmap(bmp, 320, 320, true)
+        val artKey = if (rawArt != null) {
+            "$signature|${rawArt.width}x${rawArt.height}|${rawArt.generationId}"
+        } else {
+            null
+        }
+
+        val scaledArt = when {
+            rawArt == null -> {
+                cachedArtKey = null
+                cachedArtBitmap = null
+                null
+            }
+            artKey == cachedArtKey && cachedArtBitmap != null -> cachedArtBitmap
+            else -> runCatching {
+                if (rawArt.width > 320 || rawArt.height > 320) {
+                    Bitmap.createScaledBitmap(rawArt, 320, 320, true)
                 } else {
-                    bmp
+                    rawArt
                 }.asImageBitmap()
-            }.getOrNull()
+            }.getOrNull().also { bmp ->
+                cachedArtKey = artKey
+                cachedArtBitmap = bmp
+            }
         }
 
         _activeMedia.value = ActiveMediaState(

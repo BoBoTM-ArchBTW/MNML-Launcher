@@ -52,6 +52,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.mnml.launcher.data.media.ActiveMediaState
 import com.mnml.launcher.ui.theme.MnmlColors
 import kotlinx.coroutines.launch
@@ -59,9 +62,9 @@ import kotlin.math.abs
 
 /**
  * Minimalist B&W Media Player card shown above Favorites whenever media is active on the device.
- * Features a spinning vinyl-record album disc (pausing cleanly in place when paused),
- * centered Track Title, Artist, Prev / Play-Pause / Next controls, and notification-style
- * sideways swipe-to-dismiss.
+ * Features a spinning vinyl-record album disc (pausing cleanly in place when paused or when the
+ * launcher leaves RESUMED state on screen-off), centered Track Title, Artist, Prev / Play-Pause / Next
+ * controls, and notification-style sideways swipe-to-dismiss.
  */
 @Composable
 fun VinylMediaPlayerCard(
@@ -79,6 +82,7 @@ fun VinylMediaPlayerCard(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
+    val lifecycleOwner = LocalLifecycleOwner.current
 
     val dismissThresholdPx = with(density) { 104.dp.toPx() }
     val flingOffPx = with(density) { 380.dp.toPx() }
@@ -88,18 +92,20 @@ fun VinylMediaPlayerCard(
         swipeOffsetX.snapTo(0f)
     }
 
-    LaunchedEffect(media.isPlaying) {
+    LaunchedEffect(media.isPlaying, lifecycleOwner) {
         if (media.isPlaying) {
-            while (true) {
-                val start = rotation.value % 360f
-                rotation.snapTo(start)
-                val remainingDegrees = 360f - start
-                val durationMs = ((remainingDegrees / 360f) * 11_000f).toInt().coerceAtLeast(100)
-                rotation.animateTo(
-                    targetValue = 360f,
-                    animationSpec = tween(durationMillis = durationMs, easing = LinearEasing)
-                )
-                rotation.snapTo(0f)
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (true) {
+                    val start = rotation.value % 360f
+                    rotation.snapTo(start)
+                    val remainingDegrees = 360f - start
+                    val durationMs = ((remainingDegrees / 360f) * 11_000f).toInt().coerceAtLeast(100)
+                    rotation.animateTo(
+                        targetValue = 360f,
+                        animationSpec = tween(durationMillis = durationMs, easing = LinearEasing)
+                    )
+                    rotation.snapTo(0f)
+                }
             }
         } else {
             rotation.stop()
