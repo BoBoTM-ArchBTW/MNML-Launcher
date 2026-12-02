@@ -508,6 +508,7 @@ private fun MnmlLauncherRoot(
                     onHideAlphabetChange = viewModel::setHideAlphabetOnHome,
                     onOpenAccessibilitySettings = viewModel::openAccessibilitySettings,
                     onOpenNotificationListenerSettings = viewModel::openNotificationListenerSettings,
+                    onOpenWriteSettingsPermission = viewModel::openWriteSettingsPermission,
                     onLanguageChange = viewModel::setLanguage,
                     onUpdateChannelChange = viewModel::setUpdateChannel,
                     onCheckForUpdates = { viewModel.checkForUpdates() },

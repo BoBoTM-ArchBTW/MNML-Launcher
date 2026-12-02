@@ -72,6 +72,7 @@ data class LauncherUiState(
     val updateStatus: UpdateStatus = UpdateStatus.Idle,
     val isDefaultHome: Boolean = true,
     val isAccessibilityLockEnabled: Boolean = false,
+    val isWriteSettingsEnabled: Boolean = false,
     val preferencesLoaded: Boolean = false,
     val isOnboardingPreviewOpen: Boolean = false,
     val nowMillis: Long = System.currentTimeMillis(),

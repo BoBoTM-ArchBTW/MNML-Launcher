@@ -164,6 +164,7 @@ fun SettingsScreen(
     onHideAlphabetChange: (Boolean) -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
     onOpenNotificationListenerSettings: () -> Unit,
+    onOpenWriteSettingsPermission: () -> Unit,
     onLanguageChange: (AppLanguage) -> Unit,
     onUpdateChannelChange: (UpdateChannel) -> Unit,
     onCheckForUpdates: () -> Unit,
@@ -267,6 +268,7 @@ fun SettingsScreen(
                     onHideAlphabetChange = onHideAlphabetChange,
                     onOpenAccessibilitySettings = onOpenAccessibilitySettings,
                     onOpenNotificationListenerSettings = onOpenNotificationListenerSettings,
+                    onOpenWriteSettingsPermission = onOpenWriteSettingsPermission,
                     onUnhideApp = onUnhideApp
                 )
 
@@ -476,6 +478,7 @@ private fun HomeAndGesturesPage(
     onHideAlphabetChange: (Boolean) -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
     onOpenNotificationListenerSettings: () -> Unit,
+    onOpenWriteSettingsPermission: () -> Unit,
     onUnhideApp: (AppInfo) -> Unit
 ) {
     val strings = LocalStrings.current
@@ -505,6 +508,37 @@ private fun HomeAndGesturesPage(
                         subtitle = "${prefs.quickSettingTiles.size}/${QuickSettingTile.MAX_TILES}",
                         onClick = onOpenQuickSettingsPicker
                     )
+                    GroupDivider()
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onOpenWriteSettingsPermission)
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                    ) {
+                        Text(
+                            text = if (strings.isCzech) "Upravovat nastavení systému" else "Modify system settings",
+                            color = MnmlColors.PureWhite,
+                            fontSize = 15.sp
+                        )
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = if (state.isWriteSettingsEnabled) {
+                                if (strings.isCzech) {
+                                    "Aktivní (povoleno pro Otáčení a Hotspot)"
+                                } else {
+                                    "Enabled (allowed for Auto-Rotate & Hotspot)"
+                                }
+                            } else {
+                                if (strings.isCzech) {
+                                    "Klepni pro povolení přímého přepínání (Otáčení, Hotspot)"
+                                } else {
+                                    "Tap to allow direct toggles (Auto-Rotate, Hotspot)"
+                                }
+                            },
+                            color = if (state.isWriteSettingsEnabled) MnmlColors.BatteryGood else MnmlColors.MutedWhite,
+                            fontSize = 12.5.sp
+                        )
+                    }
                 }
             }
         }

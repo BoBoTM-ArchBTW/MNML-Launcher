@@ -230,6 +230,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             val isDefaultHome = appRepo.isDefaultHomeApp()
             val isA11yEnabled = MnmlAccessibilityService.isEnabled()
             val isMediaEnabled = MnmlMediaController.isListenerEnabled(app)
+            val isWriteSettingsEnabled = runCatching { Settings.System.canWrite(app) }.getOrDefault(false)
             val hasCalendarPerm = calendarRepo.hasCalendarPermission()
 
             if (isStarted) {
@@ -245,6 +246,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     isDefaultHome = isDefaultHome,
                     isAccessibilityLockEnabled = isA11yEnabled,
                     isMediaListenerEnabled = isMediaEnabled,
+                    isWriteSettingsEnabled = isWriteSettingsEnabled,
                     calendarNeedsPermission = !hasCalendarPerm
                 )
             }
@@ -839,6 +841,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun openAccessibilitySettings() {
         MnmlAccessibilityService.openAccessibilitySettings(getApplication())
+    }
+
+    fun openWriteSettingsPermission() {
+        quickSettingsController.openWriteSettingsPermission()
     }
 
     fun launchApp(app: AppInfo) {

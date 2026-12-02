@@ -27,11 +27,14 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.lang.reflect.Method
+import java.lang.reflect.Proxy
+import java.util.concurrent.Executor
 
 enum class QuickSettingTile(
     val id: String,
@@ -48,7 +51,7 @@ enum class QuickSettingTile(
     WALLET("wallet", "Wallet", "Peněženka", "Quick shortcut", "Rychlá zkratka"),
     WIFI("wifi", "Wi-Fi", "Wi-Fi", "Quick panel", "Plovoucí panel"),
     NFC("nfc", "NFC", "NFC", "Quick panel", "Plovoucí panel"),
-    HOTSPOT("hotspot", "Hotspot", "Hotspot", "Settings shortcut", "Zkratka do nastavení"),
+    HOTSPOT("hotspot", "Hotspot", "Hotspot", "Toggle (Modify settings)", "Přepínač (Upravit nastavení)"),
     BLUETOOTH("bluetooth", "Bluetooth", "Bluetooth", "Settings shortcut", "Zkratka do nastavení"),
     BATTERY_SAVER("battery_saver", "Battery Saver", "Úspora baterie", "Settings shortcut", "Zkratka do nastavení");
 
@@ -168,6 +171,7 @@ class QuickSettingsController(
                 addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
                 addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
                 addAction(WifiManager.WIFI_STATE_CHANGED_ACTION)
+                addAction("android.net.wifi.WIFI_AP_STATE_CHANGED")
                 addAction(NfcAdapter.ACTION_ADAPTER_STATE_CHANGED)
                 @Suppress("DEPRECATION")
                 addAction(ConnectivityManager.CONNECTIVITY_ACTION)
@@ -244,7 +248,7 @@ class QuickSettingsController(
         when (tile) {
             QuickSettingTile.FLASHLIGHT -> toggleFlashlight()
             QuickSettingTile.DND -> toggleDnd()
-            QuickSettingTile.HOTSPOT -> openHotspotSettings()
+            QuickSettingTile.HOTSPOT -> toggleHotspot()
             QuickSettingTile.WIFI -> openWifiPanel()
             QuickSettingTile.NFC -> openNfcPanel()
             QuickSettingTile.WALLET -> openWallet()
@@ -254,7 +258,7 @@ class QuickSettingsController(
             QuickSettingTile.BATTERY_SAVER -> toggleOrOpenBatterySaver()
             QuickSettingTile.VOLUME -> openVolumePanel()
         }
-        if (tile != QuickSettingTile.FLASHLIGHT) {
+        if (tile != QuickSettingTile.FLASHLIGHT && tile != QuickSettingTile.HOTSPOT) {
             refreshState()
         }
     }
@@ -273,6 +277,14 @@ class QuickSettingsController(
             QuickSettingTile.BATTERY_SAVER -> openBatterySaverSettings()
             QuickSettingTile.VOLUME -> launchIntent(Intent(Settings.ACTION_SOUND_SETTINGS))
         }
+    }
+
+    fun openWriteSettingsPermission(): Boolean {
+        val grantIntent = Intent(
+            Settings.ACTION_MANAGE_WRITE_SETTINGS,
+            Uri.parse("package:${appContext.packageName}")
+        )
+        return launchIntent(grantIntent)
     }
 
     private fun toggleFlashlight() {
@@ -331,14 +343,114 @@ class QuickSettingsController(
                 )
             }
         } else {
-            val grantIntent = Intent(
-                Settings.ACTION_MANAGE_WRITE_SETTINGS,
-                Uri.parse("package:${appContext.packageName}")
-            )
-            if (!launchIntent(grantIntent)) {
+            if (!openWriteSettingsPermission()) {
                 launchIntent(Intent(Settings.ACTION_DISPLAY_SETTINGS))
             }
         }
+    }
+
+    private fun toggleHotspot() {
+        if (!Settings.System.canWrite(appContext)) {
+            if (!openWriteSettingsPermission()) {
+                openHotspotSettings()
+            }
+            return
+        }
+        scope.launch(Dispatchers.Default) {
+            val currentlyOn = isHotspotActive()
+            val invoked = if (currentlyOn) {
+                stopHotspotDirect()
+            } else {
+                startHotspotDirect()
+            }
+            if (!invoked) {
+                openHotspotSettings()
+            } else {
+                delay(450L)
+                refreshState()
+            }
+        }
+    }
+
+    private fun startHotspotDirect(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val tm = runCatching { appContext.getSystemService("tethering") }.getOrNull()
+            if (tm != null) {
+                val callbackInterface = runCatching {
+                    Class.forName("android.net.TetheringManager\$StartTetheringCallback")
+                }.getOrNull()
+                if (callbackInterface != null && callbackInterface.isInterface) {
+                    val callbackProxy = Proxy.newProxyInstance(
+                        callbackInterface.classLoader,
+                        arrayOf(callbackInterface)
+                    ) { _, method, _ ->
+                        when (method.name) {
+                            "onTetheringStarted" -> refreshState()
+                            "onTetheringFailed" -> {
+                                refreshState()
+                                openHotspotSettings()
+                            }
+                        }
+                        null
+                    }
+                    val directExecutor = Executor { runnable -> runnable.run() }
+
+                    // Preferred Android 11–15 signature: startTethering(TetheringRequest, Executor, StartTetheringCallback)
+                    val startedWithRequest = runCatching {
+                        val reqClass = Class.forName("android.net.TetheringManager\$TetheringRequest")
+                        val builderClass = Class.forName("android.net.TetheringManager\$TetheringRequest\$Builder")
+                        val builder = builderClass.getConstructor(Int::class.javaPrimitiveType).newInstance(0)
+                        runCatching {
+                            builderClass
+                                .getMethod("setShouldShowEntitlementUi", Boolean::class.javaPrimitiveType)
+                                .invoke(builder, false)
+                        }
+                        val request = builderClass.getMethod("build").invoke(builder)
+                        val startMethod = tm.javaClass.getMethod(
+                            "startTethering",
+                            reqClass,
+                            Executor::class.java,
+                            callbackInterface
+                        )
+                        startMethod.invoke(tm, request, directExecutor, callbackProxy)
+                        true
+                    }.getOrDefault(false)
+                    if (startedWithRequest) return true
+
+                    // Alternate Android 11–15 signature: startTethering(int, Executor, StartTetheringCallback)
+                    val startedWithType = runCatching {
+                        val startMethod = tm.javaClass.getMethod(
+                            "startTethering",
+                            Int::class.javaPrimitiveType,
+                            Executor::class.java,
+                            callbackInterface
+                        )
+                        startMethod.invoke(tm, 0, directExecutor, callbackProxy)
+                        true
+                    }.getOrDefault(false)
+                    if (startedWithType) return true
+                }
+            }
+        }
+        return false
+    }
+
+    private fun stopHotspotDirect(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val stoppedViaTm = runCatching {
+                val tm = appContext.getSystemService("tethering") ?: return@runCatching false
+                val stopMethod = tm.javaClass.getMethod("stopTethering", Int::class.javaPrimitiveType)
+                stopMethod.invoke(tm, 0)
+                true
+            }.getOrDefault(false)
+            if (stoppedViaTm) return true
+        }
+        return runCatching {
+            val cm = connectivityManager ?: return@runCatching false
+            val stopMethod = cm.javaClass.getMethod("stopTethering", Int::class.javaPrimitiveType)
+            stopMethod.invoke(cm, 0)
+            true
+        }.getOrDefault(false)
     }
 
     private fun toggleOrOpenBatterySaver() {
