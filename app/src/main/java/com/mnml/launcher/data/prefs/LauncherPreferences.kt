@@ -69,6 +69,9 @@ data class LauncherPreferences(
     val showQuickSettingsOnHome: Boolean = true,
     val quickSettingTiles: List<com.mnml.launcher.data.quicksettings.QuickSettingTile> =
         com.mnml.launcher.data.quicksettings.QuickSettingTile.DEFAULT_TILES,
+    val enabledPages: List<com.mnml.launcher.data.pages.LauncherPage> =
+        com.mnml.launcher.data.pages.LauncherPage.DEFAULT_PAGES,
+    val pagesLoopEnabled: Boolean = false,
     val showWeather: Boolean = true,
     val showCalendar: Boolean = true,
     val hideAlphabetOnHome: Boolean = false,

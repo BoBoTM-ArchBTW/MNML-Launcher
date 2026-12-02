@@ -16,6 +16,8 @@ import com.mnml.launcher.data.calendar.CalendarRepository
 import com.mnml.launcher.data.icons.IconStyle
 import com.mnml.launcher.data.media.MnmlMediaController
 import com.mnml.launcher.data.notes.NotesRepository
+import com.mnml.launcher.data.pages.HabitsAndGamesRepository
+import com.mnml.launcher.data.pages.LauncherPage
 import com.mnml.launcher.data.prefs.AppLanguage
 import com.mnml.launcher.data.prefs.ClockStyle
 import com.mnml.launcher.data.prefs.LauncherPreferences
@@ -56,6 +58,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val weatherRepo = WeatherRepository(application, prefsRepo)
     private val calendarRepo = CalendarRepository(application)
     private val notesRepo = NotesRepository(application)
+    private val habitsAndGamesRepo = HabitsAndGamesRepository(application)
     private val updateRepo = GitHubUpdateRepository(application)
     private val quickSettingsController = QuickSettingsController(application, viewModelScope)
     val widgetManager = LauncherWidgetManager(application)
@@ -78,10 +81,24 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         observeIconPacks()
         observeWeatherCache()
         observeNotes()
+        observeHabitsAndGames()
         observeMedia()
         observeQuickSettings()
         observeCalendarProvider()
         refreshDynamicStatus()
+    }
+
+    private fun observeHabitsAndGames() {
+        viewModelScope.launch {
+            habitsAndGamesRepo.habitsFlow.collect { items ->
+                _uiState.update { it.copy(habits = items) }
+            }
+        }
+        viewModelScope.launch {
+            habitsAndGamesRepo.gameBestScoresFlow.collect { scores ->
+                _uiState.update { it.copy(gameBestScores = scores) }
+            }
+        }
     }
 
     private fun observeMedia() {
@@ -96,11 +113,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             quickSettingsController.state.collect { qs ->
                 _uiState.update { it.copy(quickSettings = qs) }
-            }
-        }
-        viewModelScope.launch {
-            quickSettingsController.shizukuStatus.collect { status ->
-                _uiState.update { it.copy(shizukuStatus = status) }
             }
         }
     }
@@ -235,8 +247,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             val isDefaultHome = appRepo.isDefaultHomeApp()
             val isA11yEnabled = MnmlAccessibilityService.isEnabled()
             val isMediaEnabled = MnmlMediaController.isListenerEnabled(app)
-            val isWriteSettingsEnabled = runCatching { Settings.System.canWrite(app) }.getOrDefault(false)
-            val shizukuStatus = quickSettingsController.refreshShizukuStatus()
             val hasCalendarPerm = calendarRepo.hasCalendarPermission()
 
             if (isStarted) {
@@ -252,8 +262,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     isDefaultHome = isDefaultHome,
                     isAccessibilityLockEnabled = isA11yEnabled,
                     isMediaListenerEnabled = isMediaEnabled,
-                    isWriteSettingsEnabled = isWriteSettingsEnabled,
-                    shizukuStatus = shizukuStatus,
                     calendarNeedsPermission = !hasCalendarPerm
                 )
             }
@@ -481,6 +489,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { it.copy(isQuickSettingsPickerOpen = false) }
     }
 
+    fun openPagesPicker() {
+        _uiState.update { it.copy(isPagesPickerOpen = true) }
+    }
+
+    fun closePagesPicker() {
+        _uiState.update { it.copy(isPagesPickerOpen = false) }
+    }
+
     fun openWidgetPicker() {
         _uiState.update { it.copy(isWidgetPickerOpen = true) }
         viewModelScope.launch(Dispatchers.Default) {
@@ -540,6 +556,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             }
             s.isWidgetPickerOpen -> {
                 closeWidgetPicker()
+                true
+            }
+            s.isPagesPickerOpen -> {
+                closePagesPicker()
                 true
             }
             s.isQuickSettingsPickerOpen -> {
@@ -850,12 +870,57 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         MnmlAccessibilityService.openAccessibilitySettings(getApplication())
     }
 
-    fun openWriteSettingsPermission() {
-        quickSettingsController.openWriteSettingsPermission()
+    // --- Launcher Pages Management ---
+
+    fun toggleLauncherPage(page: LauncherPage) {
+        if (page.isAlwaysEnabled) return
+        viewModelScope.launch {
+            val current = _uiState.value.preferences.enabledPages.toMutableList()
+            if (page in current) {
+                current.remove(page)
+            } else {
+                current.add(page)
+            }
+            prefsRepo.saveEnabledPages(current)
+        }
     }
 
-    fun onShizukuRowClick() {
-        quickSettingsController.requestShizukuOrOpenApp()
+    fun commitLauncherPagesOrder(orderedPages: List<LauncherPage>) {
+        viewModelScope.launch {
+            prefsRepo.saveEnabledPages(orderedPages)
+        }
+    }
+
+    fun setPagesLoopEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsRepo.setPagesLoopEnabled(enabled)
+        }
+    }
+
+    // --- Daily Habits & Mini Games ---
+
+    fun addHabit(title: String) {
+        viewModelScope.launch { habitsAndGamesRepo.addHabit(title) }
+    }
+
+    fun toggleHabitToday(habitId: String) {
+        viewModelScope.launch { habitsAndGamesRepo.toggleHabitToday(habitId) }
+    }
+
+    fun deleteHabit(habitId: String) {
+        viewModelScope.launch { habitsAndGamesRepo.deleteHabit(habitId) }
+    }
+
+    fun record2048Score(score: Int) {
+        viewModelScope.launch { habitsAndGamesRepo.record2048Score(score) }
+    }
+
+    fun recordSnakeScore(score: Int) {
+        viewModelScope.launch { habitsAndGamesRepo.recordSnakeScore(score) }
+    }
+
+    fun recordMinesWinTime(seconds: Int) {
+        viewModelScope.launch { habitsAndGamesRepo.recordMinesWinTime(seconds) }
     }
 
     fun launchApp(app: AppInfo) {

@@ -33,6 +33,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -46,14 +47,24 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mnml.launcher.data.pages.LauncherPage
+import com.mnml.launcher.data.pages.PagerLoopMath
 import com.mnml.launcher.data.prefs.WeatherMode
 import com.mnml.launcher.data.wallpaper.WallpaperCatalog
 import com.mnml.launcher.ui.LauncherViewModel
 import com.mnml.launcher.ui.home.NiagaraHomeScreen
 import com.mnml.launcher.ui.notes.NotesPanelScreen
 import com.mnml.launcher.ui.onboarding.OnboardingOverlay
+import com.mnml.launcher.ui.pages.CalculatorPageScreen
+import com.mnml.launcher.ui.pages.CompassPageScreen
+import com.mnml.launcher.ui.pages.ConverterPageScreen
+import com.mnml.launcher.ui.pages.GamesPageScreen
+import com.mnml.launcher.ui.pages.HabitsPageScreen
+import com.mnml.launcher.ui.pages.MiniGamesSessionState
+import com.mnml.launcher.ui.pages.TimerPageScreen
 import com.mnml.launcher.ui.search.SearchOverlay
 import com.mnml.launcher.ui.settings.FavoritesPickerScreen
+import com.mnml.launcher.ui.settings.PagesPickerScreen
 import com.mnml.launcher.ui.settings.SearchTargetsPickerScreen
 import com.mnml.launcher.ui.settings.SettingsScreen
 import com.mnml.launcher.ui.sheets.AppActionsSheet
@@ -151,6 +162,7 @@ class MainActivity : ComponentActivity() {
             viewModel.closeSettings()
             viewModel.closeFavoritesPicker()
             viewModel.closeQuickSettingsPicker()
+            viewModel.closePagesPicker()
             viewModel.closeWidgetPicker()
             viewModel.closeAppActions()
             homeResetEvents.tryEmit(Unit)
@@ -226,13 +238,27 @@ private fun MnmlLauncherRoot(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
-    val pagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
+    val enabledPages = state.preferences.enabledPages.ifEmpty { LauncherPage.DEFAULT_PAGES }
+    val loopEnabled = state.preferences.pagesLoopEnabled
+    val pagesKey = remember(enabledPages) { enabledPages.joinToString(",") { it.id } }
+
+    val pagerState = key(pagesKey, loopEnabled) {
+        rememberPagerState(
+            initialPage = PagerLoopMath.initialVirtualIndex(enabledPages, loopEnabled),
+            pageCount = { PagerLoopMath.pagerCount(enabledPages.size, loopEnabled) }
+        )
+    }
+
+    val currentActualPage = PagerLoopMath.actualPage(pagerState.currentPage, enabledPages)
+
     val context = LocalContext.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     var isScrubbingRail by remember { mutableStateOf(false) }
     var isDraggingWidget by remember { mutableStateOf(false) }
     var isSwipingMediaCard by remember { mutableStateOf(false) }
+    var isGamesFullscreen by remember { mutableStateOf(false) }
+    val gamesSession = remember { MiniGamesSessionState() }
 
     val selectedWallpaperId = state.preferences.selectedWallpaperId
     val customWallpaperBitmap by produceState(
@@ -252,18 +278,21 @@ private fun MnmlLauncherRoot(
         state.isFavoritesPickerOpen ||
         state.isSearchTargetsPickerOpen ||
         state.isQuickSettingsPickerOpen ||
-        state.isWidgetPickerOpen
+        state.isPagesPickerOpen ||
+        state.isWidgetPickerOpen ||
+        isGamesFullscreen
 
-    var wasOnNotes by remember { mutableStateOf(false) }
+    var wasOnInputPage by remember { mutableStateOf(false) }
 
-    // Automatically hide keyboard & clear focus whenever user swipes away from Notes page
-    LaunchedEffect(pagerState.currentPage, pagerState.isScrollInProgress) {
-        val onNotes = pagerState.currentPage == 2 && !pagerState.isScrollInProgress
-        if (wasOnNotes && !onNotes) {
+    // Automatically hide keyboard & clear focus whenever user swipes away from text-input pages (Notes / Habits)
+    LaunchedEffect(currentActualPage, pagerState.isScrollInProgress) {
+        val onInputPage = (currentActualPage == LauncherPage.NOTES || currentActualPage == LauncherPage.HABITS) &&
+            !pagerState.isScrollInProgress
+        if (wasOnInputPage && !onInputPage) {
             focusManager.clearFocus(force = true)
             keyboardController?.hide()
         }
-        wasOnNotes = onNotes
+        wasOnInputPage = onInputPage
     }
 
     val pagerAlpha by animateFloatAsState(
@@ -293,18 +322,33 @@ private fun MnmlLauncherRoot(
         viewModel.onPermissionsUpdated()
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(pagerState, enabledPages, loopEnabled) {
         homeResetEvents.collect {
-            if (pagerState.currentPage != 1) {
-                pagerState.animateScrollToPage(1)
+            isGamesFullscreen = false
+            val homeTarget = PagerLoopMath.nearestVirtualIndexFor(
+                currentVirtualIndex = pagerState.currentPage,
+                pages = enabledPages,
+                targetPage = LauncherPage.HOME,
+                loopRequested = loopEnabled
+            )
+            if (homeTarget != null && pagerState.currentPage != homeTarget) {
+                pagerState.animateScrollToPage(homeTarget)
             }
         }
     }
 
     BackHandler(enabled = true) {
-        if (!viewModel.handleBackOrHome()) {
-            if (pagerState.currentPage != 1) {
-                scope.launch { pagerState.animateScrollToPage(1) }
+        if (isGamesFullscreen) {
+            isGamesFullscreen = false
+        } else if (!viewModel.handleBackOrHome()) {
+            val homeTarget = PagerLoopMath.nearestVirtualIndexFor(
+                currentVirtualIndex = pagerState.currentPage,
+                pages = enabledPages,
+                targetPage = LauncherPage.HOME,
+                loopRequested = loopEnabled
+            )
+            if (homeTarget != null && pagerState.currentPage != homeTarget) {
+                scope.launch { pagerState.animateScrollToPage(homeTarget) }
             }
         }
     }
@@ -331,98 +375,162 @@ private fun MnmlLauncherRoot(
                     .background(Color.Black.copy(alpha = 0.14f))
             )
 
-            HorizontalPager(
-                state = pagerState,
-                userScrollEnabled = !isScrubbingRail &&
-                    !isDraggingWidget &&
-                    !isSwipingMediaCard &&
-                    !hasFullscreenOverlay &&
-                    !state.isClockEditorOpen,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        alpha = pagerAlpha
-                        scaleX = pagerScale
-                        scaleY = pagerScale
-                    }
-            ) { page ->
-                when (page) {
-                    0 -> WidgetsPanelScreen(
-                        placedWidgets = state.preferences.placedWidgets,
-                        widgetManager = viewModel.widgetManager,
-                        onOpenWidgetPicker = viewModel::openWidgetPicker,
-                        onResizeWidget = viewModel::resizePlacedWidget,
-                        onMoveWidget = viewModel::movePlacedWidget,
-                        onRemoveWidget = viewModel::removePlacedWidget,
-                        onOpenSettings = viewModel::openSettings,
-                        onDraggingWidgetChanged = { dragging -> isDraggingWidget = dragging }
-                    )
+            key(pagesKey, loopEnabled) {
+                HorizontalPager(
+                    state = pagerState,
+                    userScrollEnabled = !isScrubbingRail &&
+                        !isDraggingWidget &&
+                        !isSwipingMediaCard &&
+                        !hasFullscreenOverlay &&
+                        !state.isClockEditorOpen,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            alpha = pagerAlpha
+                            scaleX = pagerScale
+                            scaleY = pagerScale
+                        }
+                ) { virtualPage ->
+                    val page = PagerLoopMath.actualPage(virtualPage, enabledPages)
+                    val isThisPageActive = !hasFullscreenOverlay &&
+                        !pagerState.isScrollInProgress &&
+                        PagerLoopMath.actualIndex(pagerState.currentPage, enabledPages.size) ==
+                        PagerLoopMath.actualIndex(virtualPage, enabledPages.size)
 
-                    1 -> NiagaraHomeScreen(
-                        state = state,
-                        getCachedIcon = viewModel::getCachedIcon,
-                        loadIcon = viewModel::loadIcon,
-                        onAppClick = viewModel::launchApp,
-                        onAppLongClick = viewModel::openAppActions,
-                        onOpenNotesPage = { noteId ->
-                            if (noteId != null) viewModel.requestOpenNote(noteId)
-                            scope.launch { pagerState.animateScrollToPage(2) }
-                        },
-                        onSelectFavorites = viewModel::showFavorites,
-                        onSelectLetter = viewModel::selectAlphabetLetter,
-                        onOpenSearch = viewModel::openSearch,
-                        onExpandNotifications = viewModel::expandNotificationShade,
-                        onOpenSettings = viewModel::openSettings,
-                        onDoubleTapLock = viewModel::doubleTapLockScreen,
-                        onOpenFavoritesPicker = viewModel::openFavoritesPicker,
-                        onClockClick = viewModel::openClockApp,
-                        onClockLongClick = viewModel::openClockEditor,
-                        onDateClick = viewModel::openCalendarApp,
-                        onWeatherClick = {
-                            when {
-                                state.weatherNeedsPermission &&
-                                    state.preferences.weatherMode == WeatherMode.AUTO_GPS -> {
-                                    locationPermissionLauncher.launch(
-                                        Manifest.permission.ACCESS_COARSE_LOCATION
-                                    )
+                    when (page) {
+                        LauncherPage.WIDGETS -> WidgetsPanelScreen(
+                            placedWidgets = state.preferences.placedWidgets,
+                            widgetManager = viewModel.widgetManager,
+                            onOpenWidgetPicker = viewModel::openWidgetPicker,
+                            onResizeWidget = viewModel::resizePlacedWidget,
+                            onMoveWidget = viewModel::movePlacedWidget,
+                            onRemoveWidget = viewModel::removePlacedWidget,
+                            onOpenSettings = viewModel::openSettings,
+                            onDraggingWidgetChanged = { dragging -> isDraggingWidget = dragging }
+                        )
+
+                        LauncherPage.HOME -> NiagaraHomeScreen(
+                            state = state,
+                            getCachedIcon = viewModel::getCachedIcon,
+                            loadIcon = viewModel::loadIcon,
+                            onAppClick = viewModel::launchApp,
+                            onAppLongClick = viewModel::openAppActions,
+                            onOpenNotesPage = { noteId ->
+                                if (noteId != null) viewModel.requestOpenNote(noteId)
+                                val notesTarget = PagerLoopMath.nearestVirtualIndexFor(
+                                    currentVirtualIndex = pagerState.currentPage,
+                                    pages = enabledPages,
+                                    targetPage = LauncherPage.NOTES,
+                                    loopRequested = loopEnabled
+                                )
+                                if (notesTarget != null) {
+                                    scope.launch { pagerState.animateScrollToPage(notesTarget) }
                                 }
-                                state.weatherNeedsManualCity -> viewModel.openSettings()
-                                else -> viewModel.openWeatherPopup()
-                            }
-                        },
-                        onEventClick = viewModel::openCalendarEvent,
-                        onRequestCalendarPermission = {
-                            calendarPermissionLauncher.launch(Manifest.permission.READ_CALENDAR)
-                        },
-                        onOpenMediaApp = viewModel::openActiveMediaApp,
-                        onMediaPrevious = viewModel::mediaPrevious,
-                        onMediaPlayPause = viewModel::mediaPlayPause,
-                        onMediaNext = viewModel::mediaNext,
-                        onDismissMedia = viewModel::dismissMedia,
-                        onSwipingMediaChanged = { swiping -> isSwipingMediaCard = swiping },
-                        onQuickSettingClick = viewModel::onQuickSettingClick,
-                        onQuickSettingLongClick = viewModel::onQuickSettingLongClick,
-                        onSetDefaultHome = viewModel::openDefaultHomeSettings,
-                        onDismissHomeBanner = viewModel::dismissHomeBanner,
-                        onScrubbingChanged = { scrubbing -> isScrubbingRail = scrubbing }
-                    )
+                            },
+                            onSelectFavorites = viewModel::showFavorites,
+                            onSelectLetter = viewModel::selectAlphabetLetter,
+                            onOpenSearch = viewModel::openSearch,
+                            onExpandNotifications = viewModel::expandNotificationShade,
+                            onOpenSettings = viewModel::openSettings,
+                            onDoubleTapLock = viewModel::doubleTapLockScreen,
+                            onOpenFavoritesPicker = viewModel::openFavoritesPicker,
+                            onClockClick = viewModel::openClockApp,
+                            onClockLongClick = viewModel::openClockEditor,
+                            onDateClick = viewModel::openCalendarApp,
+                            onWeatherClick = {
+                                when {
+                                    state.weatherNeedsPermission &&
+                                        state.preferences.weatherMode == WeatherMode.AUTO_GPS -> {
+                                        locationPermissionLauncher.launch(
+                                            Manifest.permission.ACCESS_COARSE_LOCATION
+                                        )
+                                    }
+                                    state.weatherNeedsManualCity -> viewModel.openSettings()
+                                    else -> viewModel.openWeatherPopup()
+                                }
+                            },
+                            onEventClick = viewModel::openCalendarEvent,
+                            onRequestCalendarPermission = {
+                                calendarPermissionLauncher.launch(Manifest.permission.READ_CALENDAR)
+                            },
+                            onOpenMediaApp = viewModel::openActiveMediaApp,
+                            onMediaPrevious = viewModel::mediaPrevious,
+                            onMediaPlayPause = viewModel::mediaPlayPause,
+                            onMediaNext = viewModel::mediaNext,
+                            onDismissMedia = viewModel::dismissMedia,
+                            onSwipingMediaChanged = { swiping -> isSwipingMediaCard = swiping },
+                            onQuickSettingClick = viewModel::onQuickSettingClick,
+                            onQuickSettingLongClick = viewModel::onQuickSettingLongClick,
+                            onSetDefaultHome = viewModel::openDefaultHomeSettings,
+                            onDismissHomeBanner = viewModel::dismissHomeBanner,
+                            onScrubbingChanged = { scrubbing -> isScrubbingRail = scrubbing }
+                        )
 
-                    else -> NotesPanelScreen(
-                        notesSnapshot = state.notesSnapshot,
-                        editingNoteIdRequest = state.requestedEditNoteId,
-                        onConsumeEditRequest = viewModel::consumeEditNoteRequest,
-                        onAddChecklistItem = viewModel::addChecklistItem,
-                        onToggleChecklistItem = viewModel::toggleChecklistItem,
-                        onUpdateChecklistItemText = viewModel::updateChecklistItemText,
-                        onReorderChecklist = viewModel::reorderChecklist,
-                        onDeleteChecklistItem = viewModel::deleteChecklistItem,
-                        onClearCompletedChecklist = viewModel::clearCompletedChecklist,
-                        onCreateEmptyNote = viewModel::createEmptyNote,
-                        onSaveNote = viewModel::saveNote,
-                        onTogglePinNote = viewModel::toggleNotePinned,
-                        onDeleteNote = viewModel::deleteNote
-                    )
+                        LauncherPage.NOTES -> NotesPanelScreen(
+                            notesSnapshot = state.notesSnapshot,
+                            editingNoteIdRequest = state.requestedEditNoteId,
+                            onConsumeEditRequest = viewModel::consumeEditNoteRequest,
+                            onAddChecklistItem = viewModel::addChecklistItem,
+                            onToggleChecklistItem = viewModel::toggleChecklistItem,
+                            onUpdateChecklistItemText = viewModel::updateChecklistItemText,
+                            onReorderChecklist = viewModel::reorderChecklist,
+                            onDeleteChecklistItem = viewModel::deleteChecklistItem,
+                            onClearCompletedChecklist = viewModel::clearCompletedChecklist,
+                            onCreateEmptyNote = viewModel::createEmptyNote,
+                            onSaveNote = viewModel::saveNote,
+                            onTogglePinNote = viewModel::toggleNotePinned,
+                            onDeleteNote = viewModel::deleteNote
+                        )
+
+                        LauncherPage.CALCULATOR -> CalculatorPageScreen()
+
+                        LauncherPage.GAMES -> GamesPageScreen(
+                            session = gamesSession,
+                            bestScores = state.gameBestScores,
+                            isActivePage = isThisPageActive,
+                            isFullscreenFocus = false,
+                            onToggleFullscreenFocus = { isGamesFullscreen = true },
+                            onRecord2048Score = viewModel::record2048Score,
+                            onRecordSnakeScore = viewModel::recordSnakeScore,
+                            onRecordMinesWinTime = viewModel::recordMinesWinTime
+                        )
+
+                        LauncherPage.TIMER -> TimerPageScreen(
+                            isActivePage = isThisPageActive
+                        )
+
+                        LauncherPage.HABITS -> HabitsPageScreen(
+                            habits = state.habits,
+                            onAddHabit = viewModel::addHabit,
+                            onToggleHabitToday = viewModel::toggleHabitToday,
+                            onDeleteHabit = viewModel::deleteHabit
+                        )
+
+                        LauncherPage.CONVERTER -> ConverterPageScreen()
+
+                        LauncherPage.COMPASS -> CompassPageScreen(
+                            isActivePage = isThisPageActive
+                        )
+                    }
                 }
+            }
+
+            // Fullscreen Focus Overlay for Mini Games (locks out horizontal pager swipes)
+            AnimatedVisibility(
+                visible = isGamesFullscreen,
+                enter = fadeIn(tween(170)),
+                exit = fadeOut(tween(140))
+            ) {
+                GamesPageScreen(
+                    session = gamesSession,
+                    bestScores = state.gameBestScores,
+                    isActivePage = true,
+                    isFullscreenFocus = true,
+                    onToggleFullscreenFocus = { isGamesFullscreen = false },
+                    onRecord2048Score = viewModel::record2048Score,
+                    onRecordSnakeScore = viewModel::recordSnakeScore,
+                    onRecordMinesWinTime = viewModel::recordMinesWinTime
+                )
             }
 
             // Live-preview Clock Editor bottom panel (long-press Clock on Home)
@@ -483,6 +591,7 @@ private fun MnmlLauncherRoot(
                     onOpenFavoritesPicker = viewModel::openFavoritesPicker,
                     onOpenSearchTargetsPicker = viewModel::openSearchTargetsPicker,
                     onOpenQuickSettingsPicker = viewModel::openQuickSettingsPicker,
+                    onOpenPagesPicker = viewModel::openPagesPicker,
                     onSelectWallpaper = viewModel::setSelectedWallpaperId,
                     onImportCustomWallpaper = viewModel::importCustomWallpaper,
                     onApplyWallpaper = viewModel::applyWallpaper,
@@ -508,8 +617,6 @@ private fun MnmlLauncherRoot(
                     onHideAlphabetChange = viewModel::setHideAlphabetOnHome,
                     onOpenAccessibilitySettings = viewModel::openAccessibilitySettings,
                     onOpenNotificationListenerSettings = viewModel::openNotificationListenerSettings,
-                    onOpenWriteSettingsPermission = viewModel::openWriteSettingsPermission,
-                    onShizukuRowClick = viewModel::onShizukuRowClick,
                     onLanguageChange = viewModel::setLanguage,
                     onUpdateChannelChange = viewModel::setUpdateChannel,
                     onCheckForUpdates = { viewModel.checkForUpdates() },
@@ -601,6 +708,22 @@ private fun MnmlLauncherRoot(
                     onToggleTile = viewModel::toggleQuickSettingTile,
                     onCommitOrder = viewModel::commitQuickSettingTilesOrder,
                     onClose = viewModel::closeQuickSettingsPicker
+                )
+            }
+
+            // Launcher Pages Manager (Toggle, Drag-and-Drop Reorder & Infinite Loop)
+            AnimatedVisibility(
+                visible = state.isPagesPickerOpen,
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(140))
+            ) {
+                PagesPickerScreen(
+                    enabledPages = state.preferences.enabledPages,
+                    pagesLoopEnabled = state.preferences.pagesLoopEnabled,
+                    onTogglePage = viewModel::toggleLauncherPage,
+                    onCommitOrder = viewModel::commitLauncherPagesOrder,
+                    onLoopChange = viewModel::setPagesLoopEnabled,
+                    onClose = viewModel::closePagesPicker
                 )
             }
 

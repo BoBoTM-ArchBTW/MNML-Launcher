@@ -48,6 +48,8 @@ class PreferencesRepository(private val context: Context) {
         val HOME_APP_DISPLAY_MODE = stringPreferencesKey("home_app_display_mode")
         val SHOW_QUICK_SETTINGS_ON_HOME = booleanPreferencesKey("show_quick_settings_on_home")
         val QUICK_SETTING_TILES = stringPreferencesKey("quick_setting_tiles")
+        val ENABLED_PAGES = stringPreferencesKey("enabled_pages")
+        val PAGES_LOOP_ENABLED = booleanPreferencesKey("pages_loop_enabled")
         val SHOW_WEATHER = booleanPreferencesKey("show_weather")
         val SHOW_CALENDAR = booleanPreferencesKey("show_calendar")
         val HIDE_ALPHABET_ON_HOME = booleanPreferencesKey("hide_alphabet_on_home")
@@ -132,6 +134,9 @@ class PreferencesRepository(private val context: Context) {
         val quickSettingTiles = com.mnml.launcher.data.quicksettings.QuickSettingTile.decodeList(
             prefs[Keys.QUICK_SETTING_TILES]
         )
+        val enabledPages = com.mnml.launcher.data.pages.LauncherPage.decodeList(
+            prefs[Keys.ENABLED_PAGES]
+        )
 
         val iconStyle = IconStyle.deserialize(prefs[Keys.ICON_STYLE])
         val widgets = WidgetCodec.decode(prefs[Keys.PLACED_WIDGETS_JSON])
@@ -156,6 +161,8 @@ class PreferencesRepository(private val context: Context) {
             homeAppDisplayMode = homeAppDisplayMode,
             showQuickSettingsOnHome = prefs[Keys.SHOW_QUICK_SETTINGS_ON_HOME] ?: true,
             quickSettingTiles = quickSettingTiles,
+            enabledPages = enabledPages,
+            pagesLoopEnabled = prefs[Keys.PAGES_LOOP_ENABLED] ?: false,
             showWeather = prefs[Keys.SHOW_WEATHER] ?: true,
             showCalendar = prefs[Keys.SHOW_CALENDAR] ?: true,
             hideAlphabetOnHome = prefs[Keys.HIDE_ALPHABET_ON_HOME] ?: false,
@@ -337,6 +344,19 @@ class PreferencesRepository(private val context: Context) {
         context.dataStore.edit { prefs ->
             prefs[Keys.QUICK_SETTING_TILES] =
                 com.mnml.launcher.data.quicksettings.QuickSettingTile.encodeList(tiles)
+        }
+    }
+
+    suspend fun saveEnabledPages(pages: List<com.mnml.launcher.data.pages.LauncherPage>) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.ENABLED_PAGES] =
+                com.mnml.launcher.data.pages.LauncherPage.encodeList(pages)
+        }
+    }
+
+    suspend fun setPagesLoopEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.PAGES_LOOP_ENABLED] = enabled
         }
     }
 

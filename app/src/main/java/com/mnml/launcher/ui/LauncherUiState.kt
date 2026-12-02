@@ -48,6 +48,7 @@ data class LauncherUiState(
     val isFavoritesPickerOpen: Boolean = false,
     val isSearchTargetsPickerOpen: Boolean = false,
     val isQuickSettingsPickerOpen: Boolean = false,
+    val isPagesPickerOpen: Boolean = false,
     val isWidgetPickerOpen: Boolean = false,
     val availableWidgetGroups: List<AvailableWidgetGroup> = emptyList(),
     val selectedAppForActions: AppInfo? = null,
@@ -64,6 +65,9 @@ data class LauncherUiState(
     val availableCalendars: List<CalendarSource> = emptyList(),
     val notesSnapshot: NotesSnapshot = NotesSnapshot(),
     val requestedEditNoteId: String? = null,
+    val habits: List<com.mnml.launcher.data.pages.HabitItem> = emptyList(),
+    val gameBestScores: com.mnml.launcher.data.pages.GameBestScores =
+        com.mnml.launcher.data.pages.GameBestScores(),
     val activeMedia: ActiveMediaState? = null,
     val isMediaListenerEnabled: Boolean = false,
     val quickSettings: com.mnml.launcher.data.quicksettings.QuickSettingsUiState =
@@ -72,9 +76,6 @@ data class LauncherUiState(
     val updateStatus: UpdateStatus = UpdateStatus.Idle,
     val isDefaultHome: Boolean = true,
     val isAccessibilityLockEnabled: Boolean = false,
-    val isWriteSettingsEnabled: Boolean = false,
-    val shizukuStatus: com.mnml.launcher.data.quicksettings.ShizukuStatus =
-        com.mnml.launcher.data.quicksettings.ShizukuStatus.NOT_INSTALLED,
     val preferencesLoaded: Boolean = false,
     val isOnboardingPreviewOpen: Boolean = false,
     val nowMillis: Long = System.currentTimeMillis(),

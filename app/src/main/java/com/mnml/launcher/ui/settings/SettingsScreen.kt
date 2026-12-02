@@ -143,6 +143,7 @@ fun SettingsScreen(
     onOpenFavoritesPicker: () -> Unit,
     onOpenSearchTargetsPicker: () -> Unit,
     onOpenQuickSettingsPicker: () -> Unit,
+    onOpenPagesPicker: () -> Unit,
     onSelectWallpaper: (String?) -> Unit,
     onImportCustomWallpaper: (Uri, (String?) -> Unit) -> Unit,
     onApplyWallpaper: (wallpaperId: String, target: WallpaperTarget, onComplete: (Boolean) -> Unit) -> Unit,
@@ -164,8 +165,6 @@ fun SettingsScreen(
     onHideAlphabetChange: (Boolean) -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
     onOpenNotificationListenerSettings: () -> Unit,
-    onOpenWriteSettingsPermission: () -> Unit,
-    onShizukuRowClick: () -> Unit,
     onLanguageChange: (AppLanguage) -> Unit,
     onUpdateChannelChange: (UpdateChannel) -> Unit,
     onCheckForUpdates: () -> Unit,
@@ -265,12 +264,11 @@ fun SettingsScreen(
                     onOpenFavoritesPicker = onOpenFavoritesPicker,
                     onOpenSearchTargetsPicker = onOpenSearchTargetsPicker,
                     onOpenQuickSettingsPicker = onOpenQuickSettingsPicker,
+                    onOpenPagesPicker = onOpenPagesPicker,
                     onShowQuickSettingsChange = onShowQuickSettingsChange,
                     onHideAlphabetChange = onHideAlphabetChange,
                     onOpenAccessibilitySettings = onOpenAccessibilitySettings,
                     onOpenNotificationListenerSettings = onOpenNotificationListenerSettings,
-                    onOpenWriteSettingsPermission = onOpenWriteSettingsPermission,
-                    onShizukuRowClick = onShizukuRowClick,
                     onUnhideApp = onUnhideApp
                 )
 
@@ -476,12 +474,11 @@ private fun HomeAndGesturesPage(
     onOpenFavoritesPicker: () -> Unit,
     onOpenSearchTargetsPicker: () -> Unit,
     onOpenQuickSettingsPicker: () -> Unit,
+    onOpenPagesPicker: () -> Unit,
     onShowQuickSettingsChange: (Boolean) -> Unit,
     onHideAlphabetChange: (Boolean) -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
     onOpenNotificationListenerSettings: () -> Unit,
-    onOpenWriteSettingsPermission: () -> Unit,
-    onShizukuRowClick: () -> Unit,
     onUnhideApp: (AppInfo) -> Unit
 ) {
     val strings = LocalStrings.current
@@ -492,6 +489,25 @@ private fun HomeAndGesturesPage(
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
+        item {
+            SettingsSectionLabel(if (strings.isCzech) "Stránky launcheru" else "Launcher Pages")
+            Spacer(modifier = Modifier.height(8.dp))
+            SettingsGroupCard {
+                val pagesSummary = buildString {
+                    append(prefs.enabledPages.joinToString(" · ") { it.label(strings.isCzech) })
+                    if (prefs.pagesLoopEnabled && prefs.enabledPages.size >= 2) {
+                        append(if (strings.isCzech) " · Loop" else " · Loop")
+                    }
+                }
+                SettingsNavRow(
+                    icon = Icons.Rounded.Home,
+                    title = if (strings.isCzech) "Upravit stránky a pořadí" else "Manage Pages & Order",
+                    subtitle = pagesSummary,
+                    onClick = onOpenPagesPicker
+                )
+            }
+        }
+
         item {
             SettingsSectionLabel(if (strings.isCzech) "Rychlé nastavení na ploše" else "Home Quick Settings")
             Spacer(modifier = Modifier.height(8.dp))
@@ -511,84 +527,6 @@ private fun HomeAndGesturesPage(
                         subtitle = "${prefs.quickSettingTiles.size}/${QuickSettingTile.MAX_TILES}",
                         onClick = onOpenQuickSettingsPicker
                     )
-                    GroupDivider()
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(onClick = onOpenWriteSettingsPermission)
-                            .padding(horizontal = 16.dp, vertical = 14.dp)
-                    ) {
-                        Text(
-                            text = if (strings.isCzech) "Upravovat nastavení systému" else "Modify system settings",
-                            color = MnmlColors.PureWhite,
-                            fontSize = 15.sp
-                        )
-                        Spacer(modifier = Modifier.height(3.dp))
-                        Text(
-                            text = if (state.isWriteSettingsEnabled) {
-                                if (strings.isCzech) {
-                                    "Aktivní (povoleno pro Otáčení displeje)"
-                                } else {
-                                    "Enabled (allowed for Auto-Rotate)"
-                                }
-                            } else {
-                                if (strings.isCzech) {
-                                    "Klepni pro povolení přímého přepínání Otáčení displeje"
-                                } else {
-                                    "Tap to allow direct Auto-Rotate toggle"
-                                }
-                            },
-                            color = if (state.isWriteSettingsEnabled) MnmlColors.BatteryGood else MnmlColors.MutedWhite,
-                            fontSize = 12.5.sp
-                        )
-                    }
-                    GroupDivider()
-                    val shizukuStatus = state.shizukuStatus
-                    val shizukuSubtitle = when (shizukuStatus) {
-                        com.mnml.launcher.data.quicksettings.ShizukuStatus.AUTHORIZED -> if (strings.isCzech) {
-                            "Aktivní (1-tap pro Wi-Fi, Bluetooth, Hotspot, NFC, Úsporu)"
-                        } else {
-                            "Active (1-tap Wi-Fi, Bluetooth, Hotspot, NFC, Battery Saver)"
-                        }
-                        com.mnml.launcher.data.quicksettings.ShizukuStatus.NEEDS_PERMISSION -> if (strings.isCzech) {
-                            "Shizuku běží — klepni pro povolení MNML"
-                        } else {
-                            "Shizuku running — tap to authorize MNML"
-                        }
-                        com.mnml.launcher.data.quicksettings.ShizukuStatus.NOT_RUNNING -> if (strings.isCzech) {
-                            "Shizuku je nainstalované, ale neběží — klepni pro spuštění"
-                        } else {
-                            "Shizuku installed, not running — tap to open"
-                        }
-                        com.mnml.launcher.data.quicksettings.ShizukuStatus.NOT_INSTALLED -> if (strings.isCzech) {
-                            "Volitelné — umožňuje 1-tap přepínače bez rootu (klepni pro info)"
-                        } else {
-                            "Optional — enables 1-tap toggles without root (tap for info)"
-                        }
-                    }
-                    val shizukuColor = when (shizukuStatus) {
-                        com.mnml.launcher.data.quicksettings.ShizukuStatus.AUTHORIZED -> MnmlColors.BatteryGood
-                        com.mnml.launcher.data.quicksettings.ShizukuStatus.NEEDS_PERMISSION -> MnmlColors.BatteryMedium
-                        else -> MnmlColors.MutedWhite
-                    }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(onClick = onShizukuRowClick)
-                            .padding(horizontal = 16.dp, vertical = 14.dp)
-                    ) {
-                        Text(
-                            text = if (strings.isCzech) "Shizuku (přímé přepínače)" else "Shizuku (instant toggles)",
-                            color = MnmlColors.PureWhite,
-                            fontSize = 15.sp
-                        )
-                        Spacer(modifier = Modifier.height(3.dp))
-                        Text(
-                            text = shizukuSubtitle,
-                            color = shizukuColor,
-                            fontSize = 12.5.sp
-                        )
-                    }
                 }
             }
         }

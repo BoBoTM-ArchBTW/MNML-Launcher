@@ -18,22 +18,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
-import androidx.compose.material.icons.rounded.BatterySaver
-import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.DoNotDisturbOff
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
 import androidx.compose.material.icons.rounded.FlashlightOff
 import androidx.compose.material.icons.rounded.FlashlightOn
-import androidx.compose.material.icons.rounded.Nfc
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
-import androidx.compose.material.icons.rounded.ScreenLockRotation
-import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Vibration
-import androidx.compose.material.icons.rounded.Wifi
-import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -58,20 +50,13 @@ fun quickSettingIconFor(
     ringerMode: Int = AudioManager.RINGER_MODE_NORMAL
 ): ImageVector = when (tile) {
     QuickSettingTile.FLASHLIGHT -> if (isActive) Icons.Rounded.FlashlightOn else Icons.Rounded.FlashlightOff
-    QuickSettingTile.DND -> if (isActive) Icons.Rounded.DoNotDisturbOn else Icons.Rounded.DoNotDisturbOff
-    QuickSettingTile.HOTSPOT -> Icons.Rounded.WifiTethering
-    QuickSettingTile.WIFI -> Icons.Rounded.Wifi
-    QuickSettingTile.NFC -> Icons.Rounded.Nfc
     QuickSettingTile.WALLET -> Icons.Rounded.AccountBalanceWallet
-    QuickSettingTile.BLUETOOTH -> Icons.Rounded.Bluetooth
+    QuickSettingTile.DND -> if (isActive) Icons.Rounded.DoNotDisturbOn else Icons.Rounded.DoNotDisturbOff
     QuickSettingTile.RINGER -> when (ringerMode) {
         AudioManager.RINGER_MODE_VIBRATE -> Icons.Rounded.Vibration
         AudioManager.RINGER_MODE_SILENT -> Icons.Rounded.NotificationsOff
         else -> Icons.Rounded.NotificationsActive
     }
-    QuickSettingTile.AUTO_ROTATE -> if (isActive) Icons.Rounded.ScreenRotation else Icons.Rounded.ScreenLockRotation
-    QuickSettingTile.BATTERY_SAVER -> Icons.Rounded.BatterySaver
-    QuickSettingTile.VOLUME -> Icons.AutoMirrored.Rounded.VolumeUp
 }
 
 /**

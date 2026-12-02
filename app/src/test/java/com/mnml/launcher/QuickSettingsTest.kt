@@ -20,23 +20,27 @@ class QuickSettingsTest {
     @Test
     fun encodeAndDecodePreservesCustomOrderAndDeduplicates() {
         val custom = listOf(
-            QuickSettingTile.HOTSPOT,
+            QuickSettingTile.WALLET,
             QuickSettingTile.DND,
             QuickSettingTile.FLASHLIGHT,
             QuickSettingTile.DND
         )
         val encoded = QuickSettingTile.encodeList(custom)
         assertEquals(
-            listOf(QuickSettingTile.HOTSPOT, QuickSettingTile.DND, QuickSettingTile.FLASHLIGHT),
+            listOf(QuickSettingTile.WALLET, QuickSettingTile.DND, QuickSettingTile.FLASHLIGHT),
             QuickSettingTile.decodeList(encoded)
         )
     }
 
     @Test
-    fun walletAndNfcTilesEncodeAndDecodeCleanly() {
-        val tiles = listOf(QuickSettingTile.WALLET, QuickSettingTile.NFC, QuickSettingTile.BATTERY_SAVER)
-        val encoded = QuickSettingTile.encodeList(tiles)
-        assertEquals("wallet,nfc,battery_saver", encoded)
-        assertEquals(tiles, QuickSettingTile.decodeList(encoded))
+    fun decodeListMigratesRemovedLegacyTilesCleanly() {
+        assertEquals(
+            listOf(QuickSettingTile.FLASHLIGHT, QuickSettingTile.WALLET),
+            QuickSettingTile.decodeList("wifi,hotspot,flashlight,nfc,wallet,bluetooth")
+        )
+        assertEquals(
+            QuickSettingTile.DEFAULT_TILES,
+            QuickSettingTile.decodeList("wifi,hotspot,bluetooth")
+        )
     }
 }
