@@ -1,5 +1,9 @@
 package com.mnml.launcher.ui.pages
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -10,6 +14,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,19 +23,19 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowLeft
-import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
@@ -44,6 +49,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,14 +58,18 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -335,6 +345,20 @@ private fun Game2048View(
     val state = session.game2048
     val displayBest = maxOf(bestScore, state.score)
 
+    // Single snappy 0 -> 1 timeline per move (0..0.65 slide, 0.55..1.0 merge pop & spawn)
+    val animProgress = remember { Animatable(1f) }
+    LaunchedEffect(state.moveSeq) {
+        if (state.moveSeq == 0) {
+            animProgress.snapTo(1f)
+        } else {
+            animProgress.snapTo(0f)
+            animProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 165, easing = LinearEasing)
+            )
+        }
+    }
+
     fun doMove(dir: GridDirection) {
         val next = Game2048Engine.move(session.game2048, dir)
         if (next != session.game2048) {
@@ -384,16 +408,16 @@ private fun Game2048View(
             )
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
-        // 4x4 Board (swipe enabled seamlessly in fullscreen focus; directional pads always available too)
+        // 4x4 Animated Board (fits cleanly above the larger D-pad on all screen heights)
         var dragX = 0f
         var dragY = 0f
         var consumedSwipe = false
 
         Box(
             modifier = Modifier
-                .fillMaxWidth()
+                .weight(1f, fill = false)
                 .aspectRatio(1f)
                 .clip(RoundedCornerShape(20.dp))
                 .background(MnmlColors.FrostedCardStrong)
@@ -431,48 +455,94 @@ private fun Game2048View(
                 )
                 .padding(10.dp)
         ) {
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val gapDp = 8.dp
+                val cellSizeDp = (maxWidth - gapDp * 3) / 4f
+                val density = LocalDensity.current
+                val cellPx = with(density) { cellSizeDp.toPx() }
+                val gapPx = with(density) { gapDp.toPx() }
+                val stepPx = cellPx + gapPx
+
+                // Static empty 4x4 background slots
                 for (r in 0 until 4) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        for (c in 0 until 4) {
-                            val value = state.board[r * 4 + c]
-                            val (bg, fg) = tile2048Colors(value)
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxSize()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(bg)
-                                    .border(
-                                        if (value >= 128) 1.dp else 0.5.dp,
-                                        if (value >= 128) Color.White else Color(0x1EFFFFFF),
-                                        RoundedCornerShape(12.dp)
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (value > 0) {
-                                    Text(
-                                        text = value.toString(),
-                                        color = fg,
-                                        fontSize = when {
-                                            value >= 1024 -> 20.sp
-                                            value >= 128 -> 24.sp
-                                            else -> 28.sp
-                                        },
-                                        fontWeight = FontWeight.Bold,
-                                        style = TextStyle(fontFeatureSettings = "tnum")
-                                    )
+                    for (c in 0 until 4) {
+                        Box(
+                            modifier = Modifier
+                                .offset { IntOffset((c * stepPx).roundToInt(), (r * stepPx).roundToInt()) }
+                                .size(cellSizeDp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0x16FFFFFF))
+                                .border(0.5.dp, Color(0x1EFFFFFF), RoundedCornerShape(12.dp))
+                        )
+                    }
+                }
+
+                val p = animProgress.value
+                val slideT = FastOutSlowInEasing.transform((p / 0.65f).coerceIn(0f, 1f))
+
+                // Sliding halves of merging tiles (visible until merge pops)
+                if (p < 0.68f && state.ghostTiles.isNotEmpty()) {
+                    state.ghostTiles.forEach { ghost ->
+                        val curX = (ghost.fromCol + (ghost.col - ghost.fromCol) * slideT) * stepPx
+                        val curY = (ghost.fromRow + (ghost.row - ghost.fromRow) * slideT) * stepPx
+                        Tile2048Box(
+                            value = ghost.value,
+                            cellSizeDp = cellSizeDp,
+                            offsetX = curX.roundToInt(),
+                            offsetY = curY.roundToInt(),
+                            scale = 1f,
+                            alpha = 1f
+                        )
+                    }
+                }
+
+                // Active tiles (sliding, merging with crisp pop, and newly spawned)
+                state.tiles.forEach { tile ->
+                    val curX = (tile.fromCol + (tile.col - tile.fromCol) * slideT) * stepPx
+                    val curY = (tile.fromRow + (tile.row - tile.fromRow) * slideT) * stepPx
+
+                    val scale: Float
+                    val alpha: Float
+                    when {
+                        tile.isMerged -> {
+                            if (p < 0.55f) {
+                                scale = 0f
+                                alpha = 0f
+                            } else {
+                                val popT = ((p - 0.55f) / 0.45f).coerceIn(0f, 1f)
+                                scale = if (popT < 0.5f) {
+                                    0.84f + (1.13f - 0.84f) * (popT * 2f)
+                                } else {
+                                    1.13f - (1.13f - 1.0f) * ((popT - 0.5f) * 2f)
                                 }
+                                alpha = 1f
                             }
                         }
+                        tile.isNew -> {
+                            if (p < 0.42f) {
+                                scale = 0f
+                                alpha = 0f
+                            } else {
+                                val spawnT = FastOutSlowInEasing.transform(((p - 0.42f) / 0.58f).coerceIn(0f, 1f))
+                                scale = 0.25f + 0.75f * spawnT
+                                alpha = spawnT
+                            }
+                        }
+                        else -> {
+                            scale = 1f
+                            alpha = 1f
+                        }
+                    }
+
+                    if (alpha > 0.01f) {
+                        Tile2048Box(
+                            value = tile.value,
+                            cellSizeDp = cellSizeDp,
+                            offsetX = curX.roundToInt(),
+                            offsetY = curY.roundToInt(),
+                            scale = scale,
+                            alpha = alpha
+                        )
                     }
                 }
             }
@@ -507,10 +577,9 @@ private fun Game2048View(
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
         if (!isFullscreenFocus) {
-            // Compact directional pad when not in fullscreen swipe-lock mode
             CompactDPad(onDirection = ::doMove)
         } else {
             Text(
@@ -519,6 +588,48 @@ private fun Game2048View(
                 fontSize = 12.sp
             )
         }
+    }
+}
+
+@Composable
+private fun Tile2048Box(
+    value: Int,
+    cellSizeDp: androidx.compose.ui.unit.Dp,
+    offsetX: Int,
+    offsetY: Int,
+    scale: Float,
+    alpha: Float
+) {
+    val (bg, fg) = tile2048Colors(value)
+    Box(
+        modifier = Modifier
+            .offset { IntOffset(offsetX, offsetY) }
+            .size(cellSizeDp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                this.alpha = alpha
+            }
+            .clip(RoundedCornerShape(12.dp))
+            .background(bg)
+            .border(
+                if (value >= 128) 1.dp else 0.5.dp,
+                if (value >= 128) Color.White else Color(0x1EFFFFFF),
+                RoundedCornerShape(12.dp)
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = value.toString(),
+            color = fg,
+            fontSize = when {
+                value >= 1024 -> 20.sp
+                value >= 128 -> 24.sp
+                else -> 28.sp
+            },
+            fontWeight = FontWeight.Bold,
+            style = TextStyle(fontFeatureSettings = "tnum")
+        )
     }
 }
 
@@ -600,7 +711,7 @@ private fun SnakeGameView(
 
         Box(
             modifier = Modifier
-                .fillMaxWidth(0.94f)
+                .weight(1f, fill = false)
                 .aspectRatio(1f)
                 .clip(RoundedCornerShape(18.dp))
                 .background(MnmlColors.FrostedCardStrong)
@@ -1142,13 +1253,13 @@ private fun CompactDPad(
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         DPadButton(Icons.Rounded.KeyboardArrowUp) { onDirection(GridDirection.UP) }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            DPadButton(Icons.Rounded.KeyboardArrowLeft) { onDirection(GridDirection.LEFT) }
+            DPadButton(Icons.AutoMirrored.Rounded.KeyboardArrowLeft) { onDirection(GridDirection.LEFT) }
             DPadButton(Icons.Rounded.KeyboardArrowDown) { onDirection(GridDirection.DOWN) }
-            DPadButton(Icons.Rounded.KeyboardArrowRight) { onDirection(GridDirection.RIGHT) }
+            DPadButton(Icons.AutoMirrored.Rounded.KeyboardArrowRight) { onDirection(GridDirection.RIGHT) }
         }
     }
 }
@@ -1160,10 +1271,10 @@ private fun DPadButton(
 ) {
     Box(
         modifier = Modifier
-            .size(width = 62.dp, height = 44.dp)
-            .clip(RoundedCornerShape(13.dp))
+            .size(width = 96.dp, height = 60.dp)
+            .clip(RoundedCornerShape(16.dp))
             .background(MnmlColors.FrostedCardStrong)
-            .border(0.8.dp, MnmlColors.SubtleBorder, RoundedCornerShape(13.dp))
+            .border(0.9.dp, MnmlColors.SubtleBorder, RoundedCornerShape(16.dp))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -1171,7 +1282,7 @@ private fun DPadButton(
             imageVector = icon,
             contentDescription = null,
             tint = MnmlColors.PureWhite,
-            modifier = Modifier.size(24.dp)
+            modifier = Modifier.size(32.dp)
         )
     }
 }

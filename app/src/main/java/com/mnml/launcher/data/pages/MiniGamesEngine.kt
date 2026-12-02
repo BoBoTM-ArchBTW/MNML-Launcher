@@ -29,56 +29,166 @@ enum class GridDirection {
 // 1) 2048 Engine
 // ---------------------------------------------------------------------------
 
+data class Tile2048(
+    val id: Int,
+    val value: Int,
+    val row: Int,
+    val col: Int,
+    val fromRow: Int = row,
+    val fromCol: Int = col,
+    val isNew: Boolean = false,
+    val isMerged: Boolean = false
+)
+
 data class Game2048State(
     val board: List<Int>, // 16 cells, row-major
     val score: Int = 0,
     val isGameOver: Boolean = false,
     val hasWon: Boolean = false,
     val previousBoard: List<Int>? = null,
-    val previousScore: Int = 0
+    val previousScore: Int = 0,
+    val tiles: List<Tile2048> = Game2048Engine.tilesFromBoard(board),
+    val ghostTiles: List<Tile2048> = emptyList(),
+    val moveSeq: Int = 0,
+    val nextTileId: Int = 100
 )
 
 object Game2048Engine {
     const val SIZE = 4
 
+    fun tilesFromBoard(board: List<Int>, startId: Int = 1): List<Tile2048> {
+        var id = startId
+        return buildList {
+            for (idx in board.indices) {
+                val v = board[idx]
+                if (v > 0) {
+                    val r = idx / SIZE
+                    val c = idx % SIZE
+                    add(Tile2048(id = id++, value = v, row = r, col = c))
+                }
+            }
+        }
+    }
+
     fun newGame(random: Random = Random.Default): Game2048State {
         var board = List(SIZE * SIZE) { 0 }
-        board = spawnTile(board, random)
-        board = spawnTile(board, random)
-        return Game2048State(board = board)
+        var nextId = 1
+        val spawned = mutableListOf<Tile2048>()
+        repeat(2) {
+            val (nextBoard, tile) = spawnTileWithMeta(board, nextId++, random)
+            board = nextBoard
+            if (tile != null) spawned += tile
+        }
+        return Game2048State(
+            board = board,
+            tiles = spawned,
+            ghostTiles = emptyList(),
+            moveSeq = 1,
+            nextTileId = nextId
+        )
     }
 
     fun move(state: Game2048State, direction: GridDirection, random: Random = Random.Default): Game2048State {
         if (state.isGameOver) return state
         val result = IntArray(SIZE * SIZE)
         var gained = 0
+        var nextId = state.nextTileId.coerceAtLeast(100)
+
+        // Map current tiles by index, falling back cleanly if constructed directly from board in tests
+        val existingByIndex = HashMap<Int, Tile2048>(16)
+        state.tiles.forEach { t ->
+            existingByIndex[t.row * SIZE + t.col] = t
+        }
+
+        val nextTiles = mutableListOf<Tile2048>()
+        val ghosts = mutableListOf<Tile2048>()
 
         for (i in 0 until SIZE) {
-            val line = IntArray(SIZE) { j ->
-                when (direction) {
-                    GridDirection.LEFT -> state.board[i * SIZE + j]
-                    GridDirection.RIGHT -> state.board[i * SIZE + (SIZE - 1 - j)]
-                    GridDirection.UP -> state.board[j * SIZE + i]
-                    GridDirection.DOWN -> state.board[(SIZE - 1 - j) * SIZE + i]
+            val lineTiles = mutableListOf<Tile2048>()
+            for (j in 0 until SIZE) {
+                val srcIndex = cellIndexForLine(i, j, direction)
+                val v = state.board[srcIndex]
+                if (v != 0) {
+                    val srcRow = srcIndex / SIZE
+                    val srcCol = srcIndex % SIZE
+                    val existing = existingByIndex[srcIndex]
+                    lineTiles += if (existing != null && existing.value == v) {
+                        existing
+                    } else {
+                        Tile2048(id = nextId++, value = v, row = srcRow, col = srcCol)
+                    }
                 }
             }
-            val (merged, points) = slideAndMergeLine(line)
-            gained += points
-            for (j in 0 until SIZE) {
-                val targetIndex = when (direction) {
-                    GridDirection.LEFT -> i * SIZE + j
-                    GridDirection.RIGHT -> i * SIZE + (SIZE - 1 - j)
-                    GridDirection.UP -> j * SIZE + i
-                    GridDirection.DOWN -> (SIZE - 1 - j) * SIZE + i
+
+            var writeIdx = 0
+            var readIdx = 0
+            while (readIdx < lineTiles.size) {
+                val dstIndex = cellIndexForLine(i, writeIdx, direction)
+                val dstRow = dstIndex / SIZE
+                val dstCol = dstIndex % SIZE
+
+                if (readIdx + 1 < lineTiles.size && lineTiles[readIdx].value == lineTiles[readIdx + 1].value) {
+                    val first = lineTiles[readIdx]
+                    val second = lineTiles[readIdx + 1]
+                    val sum = first.value * 2
+                    result[dstIndex] = sum
+                    gained += sum
+
+                    // Both source halves slide smoothly into the destination cell before the merged tile pops
+                    ghosts += Tile2048(
+                        id = first.id,
+                        value = first.value,
+                        row = dstRow,
+                        col = dstCol,
+                        fromRow = first.row,
+                        fromCol = first.col
+                    )
+                    ghosts += Tile2048(
+                        id = second.id,
+                        value = second.value,
+                        row = dstRow,
+                        col = dstCol,
+                        fromRow = second.row,
+                        fromCol = second.col
+                    )
+                    nextTiles += Tile2048(
+                        id = nextId++,
+                        value = sum,
+                        row = dstRow,
+                        col = dstCol,
+                        fromRow = dstRow,
+                        fromCol = dstCol,
+                        isNew = false,
+                        isMerged = true
+                    )
+                    writeIdx += 1
+                    readIdx += 2
+                } else {
+                    val tile = lineTiles[readIdx]
+                    result[dstIndex] = tile.value
+                    nextTiles += Tile2048(
+                        id = tile.id,
+                        value = tile.value,
+                        row = dstRow,
+                        col = dstCol,
+                        fromRow = tile.row,
+                        fromCol = tile.col,
+                        isNew = false,
+                        isMerged = false
+                    )
+                    writeIdx += 1
+                    readIdx += 1
                 }
-                result[targetIndex] = merged[j]
             }
         }
 
         val nextBoardList = result.toList()
         if (nextBoardList == state.board) return state
 
-        val withSpawn = spawnTile(nextBoardList, random)
+        val (withSpawn, spawnedTile) = spawnTileWithMeta(nextBoardList, nextId++, random)
+        if (spawnedTile != null) {
+            nextTiles += spawnedTile
+        }
         val newScore = state.score + gained
         return Game2048State(
             board = withSpawn,
@@ -86,7 +196,11 @@ object Game2048Engine {
             isGameOver = !canMove(withSpawn),
             hasWon = state.hasWon || withSpawn.any { it >= 2048 },
             previousBoard = state.board,
-            previousScore = state.score
+            previousScore = state.score,
+            tiles = nextTiles,
+            ghostTiles = ghosts,
+            moveSeq = state.moveSeq + 1,
+            nextTileId = nextId
         )
     }
 
@@ -96,8 +210,19 @@ object Game2048Engine {
             board = prev,
             score = state.previousScore,
             isGameOver = false,
-            hasWon = state.hasWon
+            hasWon = state.hasWon,
+            tiles = tilesFromBoard(prev, startId = state.nextTileId),
+            ghostTiles = emptyList(),
+            moveSeq = 0,
+            nextTileId = state.nextTileId + 20
         )
+    }
+
+    private fun cellIndexForLine(line: Int, pos: Int, direction: GridDirection): Int = when (direction) {
+        GridDirection.LEFT -> line * SIZE + pos
+        GridDirection.RIGHT -> line * SIZE + (SIZE - 1 - pos)
+        GridDirection.UP -> pos * SIZE + line
+        GridDirection.DOWN -> (SIZE - 1 - pos) * SIZE + line
     }
 
     fun slideAndMergeLine(line: IntArray): Pair<IntArray, Int> {
@@ -133,13 +258,16 @@ object Game2048Engine {
         return false
     }
 
-    private fun spawnTile(board: List<Int>, random: Random): List<Int> {
+    private fun spawnTileWithMeta(board: List<Int>, id: Int, random: Random): Pair<List<Int>, Tile2048?> {
         val empties = board.indices.filter { board[it] == 0 }
-        if (empties.isEmpty()) return board
+        if (empties.isEmpty()) return board to null
         val chosen = empties[random.nextInt(empties.size)]
+        val value = if (random.nextFloat() < 0.9f) 2 else 4
         val next = board.toMutableList()
-        next[chosen] = if (random.nextFloat() < 0.9f) 2 else 4
-        return next
+        next[chosen] = value
+        val r = chosen / SIZE
+        val c = chosen % SIZE
+        return next to Tile2048(id = id, value = value, row = r, col = c, isNew = true)
     }
 }
 

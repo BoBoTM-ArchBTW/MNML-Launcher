@@ -128,9 +128,14 @@ class PagesAndEnginesTest {
         val moved = Game2048Engine.move(initial, GridDirection.LEFT, Random(42))
         assertEquals(4, moved.board[0])
         assertEquals(4, moved.score)
+        assertEquals(1, moved.moveSeq)
+        assertEquals(2, moved.ghostTiles.size)
+        assertTrue(moved.tiles.any { it.isMerged && it.value == 4 && it.row == 0 && it.col == 0 })
+        assertTrue(moved.tiles.any { it.isNew })
         val undone = Game2048Engine.undo(moved)
         assertEquals(initial.board, undone.board)
         assertEquals(0, undone.score)
+        assertTrue(undone.ghostTiles.isEmpty())
     }
 
     @Test
