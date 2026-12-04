@@ -189,46 +189,38 @@ fun GamesPageScreen(
             .background(containerBg)
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(horizontal = 18.dp, vertical = 12.dp)
+            .padding(horizontal = 18.dp)
+            .padding(bottom = 12.dp)
     ) {
-        // Header with title + Fullscreen Focus Lock button
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
+        // Centered header matching Widgets & Notes with Focus Lock pill pinned to the end
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 14.dp, bottom = 6.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = if (isCz) "Mini hry" else "Mini Games",
-                    color = MnmlColors.PureWhite,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    style = TextStyle(shadow = if (isFullscreenFocus) null else WallpaperTextShadow)
-                )
-                Text(
-                    text = if (isFullscreenFocus) {
-                        if (isCz) "Zamčený fullscreen fokus · gesta jen pro hru" else "Fullscreen focus locked · swipes stay in game"
-                    } else {
-                        if (isCz) "Klepni na zámek pro fullscreen bez přepnutí stránky" else "Tap lock for fullscreen focus (no accidental swipes)"
-                    },
-                    color = MnmlColors.MutedWhite,
-                    fontSize = 11.5.sp
-                )
-            }
-            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = if (isCz) "Mini hry" else "Mini Games",
+                color = MnmlColors.PureWhite,
+                fontSize = 21.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center
+            )
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(14.dp))
+                    .align(Alignment.CenterEnd)
+                    .clip(RoundedCornerShape(12.dp))
                     .background(if (isFullscreenFocus) MnmlColors.PureWhite else MnmlColors.FrostedCardStrong)
                     .border(
                         0.85.dp,
                         if (isFullscreenFocus) Color.Transparent else Color(0x40FFFFFF),
-                        RoundedCornerShape(14.dp)
+                        RoundedCornerShape(12.dp)
                     )
                     .clickable {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         onToggleFullscreenFocus()
                     }
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -236,9 +228,9 @@ fun GamesPageScreen(
                         imageVector = if (isFullscreenFocus) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
                         contentDescription = if (isCz) "Fokus režim" else "Focus Lock",
                         tint = if (isFullscreenFocus) MnmlColors.OnLight else MnmlColors.PureWhite,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(14.dp)
                     )
-                    Spacer(modifier = Modifier.width(5.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = if (isFullscreenFocus) {
                             if (isCz) "Zamčeno" else "Locked"
@@ -246,14 +238,25 @@ fun GamesPageScreen(
                             if (isCz) "Fokus" else "Focus"
                         },
                         color = if (isFullscreenFocus) MnmlColors.OnLight else MnmlColors.PureWhite,
-                        fontSize = 12.sp,
+                        fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
             }
         }
-
-        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+            text = if (isFullscreenFocus) {
+                if (isCz) "Zamčený fullscreen fokus · gesta jen pro hru" else "Fullscreen focus locked · swipes stay in game"
+            } else {
+                if (isCz) "Klepni na Fokus pro fullscreen bez přepnutí stránky" else "Tap Focus for fullscreen without accidental swipes"
+            },
+            color = MnmlColors.MutedWhite,
+            fontSize = 11.5.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 10.dp)
+        )
 
         // Top game switcher bar
         Row(
@@ -628,7 +631,7 @@ private fun Tile2048Box(
                 else -> 28.sp
             },
             fontWeight = FontWeight.Bold,
-            style = TextStyle(fontFeatureSettings = "tnum")
+            style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
         )
     }
 }
@@ -993,7 +996,7 @@ private fun MinesweeperView(
                                             color = if (cell.adjacentMines >= 3) MnmlColors.PureWhite else MnmlColors.SoftWhite,
                                             fontSize = 14.sp,
                                             fontWeight = FontWeight.Bold,
-                                            style = TextStyle(fontFeatureSettings = "tnum")
+                                            style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
                                         )
                                     }
                                     !cell.isRevealed && cell.isFlagged -> {
@@ -1218,7 +1221,7 @@ private fun ScoreBadge(
             color = MnmlColors.PureWhite,
             fontSize = 16.sp,
             fontWeight = FontWeight.SemiBold,
-            style = TextStyle(fontFeatureSettings = "tnum")
+            style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
         )
     }
 }

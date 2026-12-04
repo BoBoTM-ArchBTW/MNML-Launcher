@@ -85,4 +85,25 @@ class AppListLogicTest {
         assertEquals(8, resolved.size)
         assertEquals("App 8", resolved.last().label)
     }
+
+    @Test
+    fun searchAppsPrioritizesFrequentlyLaunchedApps() {
+        val ali = app("com.aliexpress", "AliExpress")
+        val alza = app("cz.alza", "Alza")
+        val calendar = app("com.cal", "Calendar")
+
+        val results = AppListLogic.searchApps(
+            allApps = listOf(ali, alza, calendar),
+            hiddenKeys = emptySet(),
+            rawQuery = "al",
+            launchCounts = mapOf(
+                alza.key to 12,
+                ali.key to 1,
+                calendar.key to 50
+            )
+        )
+        // Prefix matches (Alza, AliExpress) beat substring match (Calendar),
+        // and within prefix matches, more frequently used Alza ranks above AliExpress.
+        assertEquals(listOf("Alza", "AliExpress", "Calendar"), results.map { it.label })
+    }
 }

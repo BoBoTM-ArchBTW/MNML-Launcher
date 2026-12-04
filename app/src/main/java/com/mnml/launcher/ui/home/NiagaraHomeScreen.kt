@@ -332,7 +332,8 @@ private fun FavoritesHomeContent(
 
     val listState = rememberLazyListState()
     val density = LocalDensity.current
-    val triggerThresholdPx = with(density) { 42.dp.toPx() }
+    val triggerThresholdPx = with(density) { 48.dp.toPx() }
+    val latestIsSearchOpen by androidx.compose.runtime.rememberUpdatedState(state.isSearchOpen)
 
     var lastMedia by remember { mutableStateOf<ActiveMediaState?>(null) }
     if (state.activeMedia != null) {
@@ -348,27 +349,31 @@ private fun FavoritesHomeContent(
         object : NestedScrollConnection {
             private var overscrollY = 0f
             private var gestureTriggered = false
+            private var gestureDirection = 0 // -1 = up (search), +1 = down (notifications)
 
             private fun accumulateBoundarySwipe(deltaY: Float) {
-                if (deltaY == 0f) return
+                if (deltaY == 0f || gestureTriggered || latestIsSearchOpen) return
+                // Reset accumulated distance if user reverses BEFORE triggering,
+                // but NEVER re-arm gestureTriggered mid-gesture once an action has fired.
                 if ((overscrollY > 0f && deltaY < 0f) || (overscrollY < 0f && deltaY > 0f)) {
                     overscrollY = 0f
-                    gestureTriggered = false
                 }
                 overscrollY += deltaY
-                if (!gestureTriggered) {
-                    if (overscrollY > triggerThresholdPx) {
-                        gestureTriggered = true
-                        onExpandNotifications()
-                    } else if (overscrollY < -triggerThresholdPx) {
-                        gestureTriggered = true
-                        onOpenSearch()
-                    }
+                if (overscrollY > triggerThresholdPx) {
+                    gestureTriggered = true
+                    gestureDirection = 1
+                    onExpandNotifications()
+                } else if (overscrollY < -triggerThresholdPx) {
+                    gestureTriggered = true
+                    gestureDirection = -1
+                    onOpenSearch()
                 }
             }
 
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (source != NestedScrollSource.UserInput) return Offset.Zero
+                if (source != NestedScrollSource.UserInput || gestureTriggered || latestIsSearchOpen) {
+                    return Offset.Zero
+                }
                 if (abs(available.y) <= abs(available.x) || available.y == 0f) return Offset.Zero
 
                 // If already resting at the very top (swipe down) or very bottom (swipe up), track immediately
@@ -385,7 +390,9 @@ private fun FavoritesHomeContent(
                 available: Offset,
                 source: NestedScrollSource
             ): Offset {
-                if (source != NestedScrollSource.UserInput) return Offset.Zero
+                if (source != NestedScrollSource.UserInput || gestureTriggered || latestIsSearchOpen) {
+                    return Offset.Zero
+                }
                 if (abs(available.y) <= abs(available.x) || available.y == 0f) return Offset.Zero
                 // Avoid double-counting when onPreScroll already captured the exact same boundary delta
                 if (consumed.y != 0f) {
@@ -395,22 +402,19 @@ private fun FavoritesHomeContent(
             }
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                if (!gestureTriggered && abs(available.y) > abs(available.x)) {
-                    if (available.y > 620f && !listState.canScrollBackward) {
+                if (!gestureTriggered && !latestIsSearchOpen && abs(available.y) > abs(available.x)) {
+                    if (available.y > 680f && !listState.canScrollBackward && overscrollY >= 0f) {
                         onExpandNotifications()
-                    } else if (available.y < -620f && !listState.canScrollForward) {
+                    } else if (available.y < -680f && !listState.canScrollForward && overscrollY <= 0f) {
                         onOpenSearch()
                     }
                 }
                 overscrollY = 0f
                 gestureTriggered = false
+                gestureDirection = 0
                 return Velocity.Zero
             }
         }
-    }
-
-    val pinnedNotes = remember(state.notesSnapshot.notes) {
-        state.notesSnapshot.notes.filter { it.pinnedToHome }
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -526,21 +530,7 @@ private fun FavoritesHomeContent(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(effectiveRowSpacingDp.dp)
                         ) {
-                            // Individually pinned notes on Home screen
-                            pinnedNotes.forEach { note ->
-                                val label = note.title.ifBlank { note.content.lineSequence().firstOrNull().orEmpty() }
-                                PinnedHomeShortcutRow(
-                                    icon = Icons.Rounded.Description,
-                                    label = label,
-                                    badge = null,
-                                    iconSize = prefs.iconSizeDp.dp,
-                                    circularIcons = prefs.circularIcons,
-                                    showIcon = displayMode != HomeAppDisplayMode.TEXT_ONLY,
-                                    onClick = { onOpenNotesPage(note.id) }
-                                )
-                            }
-
-                            if (state.favoriteApps.isEmpty() && pinnedNotes.isEmpty()) {
+                            if (state.favoriteApps.isEmpty()) {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()

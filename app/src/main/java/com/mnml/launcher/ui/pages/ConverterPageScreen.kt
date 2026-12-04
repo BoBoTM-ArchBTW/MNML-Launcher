@@ -120,17 +120,19 @@ fun ConverterPageScreen(
             .fillMaxSize()
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 14.dp)
+            .padding(horizontal = 18.dp)
+            .padding(bottom = 14.dp)
     ) {
         Text(
             text = if (isCz) "Převodník jednotek" else "Unit Converter",
             color = MnmlColors.PureWhite,
-            fontSize = 24.sp,
+            fontSize = 21.sp,
             fontWeight = FontWeight.SemiBold,
-            style = TextStyle(shadow = WallpaperTextShadow)
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 14.dp, bottom = 14.dp)
         )
-
-        Spacer(modifier = Modifier.height(12.dp))
 
         // Category pills
         Row(
@@ -349,7 +351,7 @@ private fun UnitCard(
                 fontWeight = if (highlightValue) FontWeight.SemiBold else FontWeight.Light,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                style = TextStyle(fontFeatureSettings = "tnum"),
+                style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                 modifier = Modifier.weight(1f)
             )
             Spacer(modifier = Modifier.width(8.dp))
@@ -417,7 +419,7 @@ private fun KeypadButton(
                 color = MnmlColors.PureWhite,
                 fontSize = if (label == "100") 15.sp else 20.sp,
                 fontWeight = if (isAction) FontWeight.Medium else FontWeight.Normal,
-                style = TextStyle(fontFeatureSettings = "tnum")
+                style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
             )
         }
     }

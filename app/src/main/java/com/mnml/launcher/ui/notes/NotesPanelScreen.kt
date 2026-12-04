@@ -217,31 +217,31 @@ fun NotesPanelScreen(
                             letterSpacing = 0.8.sp
                         )
 
-                        AnimatedVisibility(
-                            visible = firstNoteHasContent,
-                            enter = fadeIn(),
-                            exit = fadeOut()
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(MnmlColors.FrostedCardStrong)
-                                    .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(10.dp))
-                                    .clickable {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MnmlColors.FrostedCardStrong)
+                                .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(10.dp))
+                                .clickable {
+                                    if (firstNoteHasContent) {
                                         val createdId = onCreateEmptyNote()
                                         focusNoteId = createdId
                                         activeFocusedNoteId = createdId
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Add,
-                                    contentDescription = strings.newNote,
-                                    tint = MnmlColors.PureWhite,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
+                                    } else {
+                                        val targetId = displayNotes.firstOrNull()?.id ?: starterId
+                                        focusNoteId = targetId
+                                        activeFocusedNoteId = targetId
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = strings.newNote,
+                                tint = MnmlColors.PureWhite,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
                 }
@@ -250,7 +250,6 @@ fun NotesPanelScreen(
                     val isPersisted = notesSnapshot.notes.any { it.id == note.id }
                     InlineNoteCard(
                         note = note,
-                        isPersisted = isPersisted,
                         canDelete = isPersisted && (notesSnapshot.notes.size > 1 || note.title.isNotBlank() || note.content.isNotBlank()),
                         requestFocus = focusNoteId == note.id,
                         onFocusConsumed = {
@@ -264,9 +263,8 @@ fun NotesPanelScreen(
                             }
                         },
                         onSave = { content ->
-                            onSaveNote(note.id, "", content, note.pinnedToHome)
+                            onSaveNote(note.id, "", content, false)
                         },
-                        onTogglePin = { onTogglePinNote(note.id) },
                         onDelete = {
                             if (activeFocusedNoteId == note.id) activeFocusedNoteId = null
                             onDeleteNote(note.id)
@@ -564,13 +562,11 @@ private fun ChecklistCard(
 @Composable
 private fun InlineNoteCard(
     note: LocalNote,
-    isPersisted: Boolean,
     canDelete: Boolean,
     requestFocus: Boolean,
     onFocusConsumed: () -> Unit,
     onFocusChanged: (Boolean) -> Unit,
     onSave: (content: String) -> Unit,
-    onTogglePin: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -587,8 +583,6 @@ private fun InlineNoteCard(
             onFocusConsumed()
         }
     }
-
-    val hasAnyContent = draftContent.isNotBlank()
 
     Column(
         modifier = modifier
@@ -619,7 +613,7 @@ private fun InlineNoteCard(
                     },
                     minLines = 2,
                     cursorBrush = SolidColor(MnmlColors.PureWhite),
-                    textStyle = TextStyle(
+                    textStyle = androidx.compose.material3.LocalTextStyle.current.copy(
                         color = MnmlColors.PureWhite,
                         fontSize = 14.5.sp,
                         lineHeight = 21.sp
@@ -631,46 +625,21 @@ private fun InlineNoteCard(
                 )
             }
 
-            if ((isPersisted && hasAnyContent) || canDelete) {
+            if (canDelete) {
                 Spacer(modifier = Modifier.width(8.dp))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onDelete),
+                    contentAlignment = Alignment.Center
                 ) {
-                    if (isPersisted && hasAnyContent) {
-                        Box(
-                            modifier = Modifier
-                                .size(28.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (note.pinnedToHome) MnmlColors.PureWhite else Color(0x1FFFFFFF))
-                                .clickable(onClick = onTogglePin),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PushPin,
-                                contentDescription = strings.pinToHome,
-                                tint = if (note.pinnedToHome) MnmlColors.OnLight else MnmlColors.SoftWhite,
-                                modifier = Modifier.size(14.dp)
-                            )
-                        }
-                    }
-
-                    if (canDelete) {
-                        Box(
-                            modifier = Modifier
-                                .size(28.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable(onClick = onDelete),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = strings.delete,
-                                tint = MnmlColors.MutedWhite,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = strings.delete,
+                        tint = MnmlColors.MutedWhite,
+                        modifier = Modifier.size(16.dp)
+                    )
                 }
             }
         }

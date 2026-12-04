@@ -1,6 +1,7 @@
 package com.mnml.launcher.ui.home
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -26,14 +27,17 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.FilterDrama
 import androidx.compose.material.icons.rounded.Grain
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Thunderstorm
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.WbCloudy
@@ -41,16 +45,20 @@ import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -60,13 +68,19 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.mnml.launcher.data.prefs.TemperatureUnit
+import com.mnml.launcher.data.weather.CitySearchResult
 import com.mnml.launcher.data.weather.DailyForecastPoint
 import com.mnml.launcher.data.weather.HourlyForecastPoint
+import com.mnml.launcher.data.weather.OpenMeteoClient
 import com.mnml.launcher.data.weather.WeatherCodeMapper
 import com.mnml.launcher.data.weather.WeatherCondition
 import com.mnml.launcher.data.weather.WeatherSnapshot
 import com.mnml.launcher.ui.theme.LocalStrings
 import com.mnml.launcher.ui.theme.MnmlColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -79,7 +93,7 @@ private enum class ForecastRangeTab {
 
 /**
  * Pure B&W minimalist weather forecast popup with instant 12-hour / 5-day switcher
- * shown when tapping the weather chip under the Home clock.
+ * and inline city lookup so you can check any city's forecast without changing your Home location.
  */
 @Composable
 fun WeatherForecastDialog(
@@ -94,6 +108,7 @@ fun WeatherForecastDialog(
 ) {
     val strings = LocalStrings.current
     val isCz = strings.isCzech
+    val scope = rememberCoroutineScope()
     val zone = remember { ZoneId.systemDefault() }
     val locale = remember(isCz) { if (isCz) Locale("cs", "CZ") else Locale.US }
     val hourFormatter = remember(use24HourClock) {
@@ -111,6 +126,68 @@ fun WeatherForecastDialog(
 
     var selectedTab by remember { mutableStateOf(ForecastRangeTab.HOURLY_12H) }
 
+    // Inline temporary city lookup state (does not overwrite Home GPS/saved city)
+    var isSearchOpen by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var searchResults by remember { mutableStateOf<List<CitySearchResult>>(emptyList()) }
+    var isSearchingCities by remember { mutableStateOf(false) }
+    var previewCity by remember { mutableStateOf<CitySearchResult?>(null) }
+    var previewWeather by remember { mutableStateOf<WeatherSnapshot?>(null) }
+    var isLoadingPreview by remember { mutableStateOf(false) }
+    var previewError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(searchQuery, isSearchOpen) {
+        if (!isSearchOpen) {
+            searchResults = emptyList()
+            isSearchingCities = false
+            return@LaunchedEffect
+        }
+        val trimmed = searchQuery.trim()
+        if (trimmed.length < 2) {
+            searchResults = emptyList()
+            isSearchingCities = false
+            return@LaunchedEffect
+        }
+        isSearchingCities = true
+        delay(260L)
+        val found = withContext(Dispatchers.IO) {
+            runCatching { OpenMeteoClient.searchCities(trimmed, count = 5) }.getOrDefault(emptyList())
+        }
+        searchResults = found
+        isSearchingCities = false
+    }
+
+    fun loadPreviewCity(city: CitySearchResult) {
+        previewCity = city
+        isSearchOpen = false
+        searchQuery = ""
+        searchResults = emptyList()
+        previewError = null
+        isLoadingPreview = true
+        scope.launch {
+            val fetched = withContext(Dispatchers.IO) {
+                runCatching {
+                    OpenMeteoClient.fetchCurrentWeather(
+                        latitude = city.latitude,
+                        longitude = city.longitude,
+                        locationLabel = city.name
+                    )
+                }
+            }
+            fetched.onSuccess { snapshot ->
+                previewWeather = snapshot
+                previewError = null
+            }.onFailure { err ->
+                previewError = err.message ?: if (isCz) "Nepodařilo se načíst počasí" else "Failed to load weather"
+            }
+            isLoadingPreview = false
+        }
+    }
+
+    val activeWeather = if (previewCity != null) previewWeather else weather
+    val activeRefreshing = if (previewCity != null) isLoadingPreview else isRefreshing
+    val activeError = if (previewCity != null) previewError else errorMessage
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -124,7 +201,7 @@ fun WeatherForecastDialog(
                 .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(26.dp))
                 .padding(top = 18.dp, bottom = 16.dp)
         ) {
-            // Top bar: Location + Refresh + Close
+            // Top bar: Location + Search City + Refresh + Close
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -132,7 +209,9 @@ fun WeatherForecastDialog(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = weather?.locationLabel?.ifBlank { "GPS" } ?: strings.weatherSection,
+                    text = previewCity?.name
+                        ?: activeWeather?.locationLabel?.ifBlank { "GPS" }
+                        ?: strings.weatherSection,
                     color = MnmlColors.PureWhite,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -145,11 +224,42 @@ fun WeatherForecastDialog(
                     modifier = Modifier
                         .size(32.dp)
                         .clip(CircleShape)
-                        .background(MnmlColors.ElevatedSurface)
-                        .clickable(enabled = !isRefreshing, onClick = onRefresh),
+                        .background(if (isSearchOpen) MnmlColors.PureWhite else MnmlColors.ElevatedSurface)
+                        .clickable {
+                            isSearchOpen = !isSearchOpen
+                            if (!isSearchOpen) {
+                                searchQuery = ""
+                                searchResults = emptyList()
+                            }
+                        },
                     contentAlignment = Alignment.Center
                 ) {
-                    if (isRefreshing) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = if (isCz) "Hledat město" else "Search city",
+                        tint = if (isSearchOpen) MnmlColors.OnLight else MnmlColors.SoftWhite,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(MnmlColors.ElevatedSurface)
+                        .clickable(enabled = !activeRefreshing) {
+                            val city = previewCity
+                            if (city != null) {
+                                loadPreviewCity(city)
+                            } else {
+                                onRefresh()
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (activeRefreshing) {
                         CircularProgressIndicator(
                             strokeWidth = 1.8.dp,
                             color = MnmlColors.PureWhite,
@@ -184,16 +294,156 @@ fun WeatherForecastDialog(
                 }
             }
 
+            // Back-to-current-location pill when previewing another city
+            AnimatedVisibility(visible = previewCity != null && !isSearchOpen) {
+                Row(
+                    modifier = Modifier
+                        .padding(horizontal = 18.dp)
+                        .padding(top = 8.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MnmlColors.ElevatedSurface)
+                        .border(0.6.dp, MnmlColors.SubtleBorder, RoundedCornerShape(10.dp))
+                        .clickable {
+                            previewCity = null
+                            previewWeather = null
+                            previewError = null
+                        }
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MyLocation,
+                        contentDescription = null,
+                        tint = MnmlColors.SoftWhite,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (isCz) "Zpět na aktuální polohu" else "Back to current location",
+                        color = MnmlColors.SoftWhite,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+
+            // Expandable inline city search bar + live results
+            AnimatedVisibility(visible = isSearchOpen) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp)
+                        .padding(top = 12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MnmlColors.ElevatedSurface)
+                            .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(14.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = MnmlColors.MutedWhite,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Box(modifier = Modifier.weight(1f)) {
+                            if (searchQuery.isEmpty()) {
+                                Text(
+                                    text = if (isCz) "Hledat město (např. Praha)…" else "Search city (e.g. Prague)…",
+                                    color = MnmlColors.MutedWhite,
+                                    fontSize = 13.5.sp
+                                )
+                            }
+                            BasicTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it.take(48) },
+                                singleLine = true,
+                                cursorBrush = SolidColor(MnmlColors.PureWhite),
+                                textStyle = LocalTextStyle.current.copy(
+                                    color = MnmlColors.PureWhite,
+                                    fontSize = 13.5.sp
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        if (isSearchingCities) {
+                            CircularProgressIndicator(
+                                strokeWidth = 1.6.dp,
+                                color = MnmlColors.PureWhite,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        } else if (searchQuery.isNotEmpty()) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = null,
+                                tint = MnmlColors.MutedWhite,
+                                modifier = Modifier
+                                    .size(15.dp)
+                                    .clickable {
+                                        searchQuery = ""
+                                        searchResults = emptyList()
+                                    }
+                            )
+                        }
+                    }
+
+                    if (searchResults.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MnmlColors.ElevatedSurface.copy(alpha = 0.85f))
+                                .border(0.6.dp, MnmlColors.SubtleBorder, RoundedCornerShape(14.dp))
+                        ) {
+                            searchResults.forEachIndexed { idx, city ->
+                                if (idx > 0) {
+                                    HorizontalDivider(color = MnmlColors.Divider)
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { loadPreviewCity(city) }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = city.displayName,
+                                        color = MnmlColors.PureWhite,
+                                        fontSize = 13.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    } else if (searchQuery.trim().length >= 2 && !isSearchingCities) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = if (isCz) "Město nenalezeno" else "No cities found",
+                            color = MnmlColors.MutedWhite,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 4.dp)
+                        )
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(14.dp))
 
             // Current hero summary
-            if (weather != null) {
+            if (activeWeather != null) {
                 val conditionText = if (isCz) {
-                    WeatherCodeMapper.czechDescription(weather.condition)
+                    WeatherCodeMapper.czechDescription(activeWeather.condition)
                 } else {
-                    WeatherCodeMapper.englishDescription(weather.condition)
+                    WeatherCodeMapper.englishDescription(activeWeather.condition)
                 }
-                val apparent = weather.formattedApparentTemperature(temperatureUnit)
+                val apparent = activeWeather.formattedApparentTemperature(temperatureUnit)
 
                 Row(
                     modifier = Modifier
@@ -202,7 +452,7 @@ fun WeatherForecastDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = weather.formattedTemperature(temperatureUnit),
+                        text = activeWeather.formattedTemperature(temperatureUnit),
                         color = MnmlColors.PureWhite,
                         fontSize = 46.sp,
                         fontWeight = FontWeight.Light,
@@ -212,7 +462,7 @@ fun WeatherForecastDialog(
                     Column(modifier = Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = popupWeatherIconFor(weather.condition),
+                                imageVector = popupWeatherIconFor(activeWeather.condition),
                                 contentDescription = null,
                                 tint = MnmlColors.PureWhite,
                                 modifier = Modifier.size(18.dp)
@@ -237,10 +487,10 @@ fun WeatherForecastDialog(
                 }
             }
 
-            if (!errorMessage.isNullOrBlank()) {
+            if (!activeError.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = errorMessage,
+                    text = activeError,
                     color = MnmlColors.BatteryLow,
                     fontSize = 12.sp,
                     modifier = Modifier.padding(horizontal = 18.dp)
@@ -288,7 +538,7 @@ fun WeatherForecastDialog(
             ) { tab ->
                 when (tab) {
                     ForecastRangeTab.HOURLY_12H -> {
-                        val hourly = weather?.hourlyForecast.orEmpty()
+                        val hourly = activeWeather?.hourlyForecast.orEmpty()
                         if (hourly.isNotEmpty()) {
                             LazyRow(
                                 contentPadding = PaddingValues(horizontal = 18.dp),
@@ -311,14 +561,14 @@ fun WeatherForecastDialog(
                             }
                         } else {
                             ForecastLoadingState(
-                                isRefreshing = isRefreshing,
+                                isRefreshing = activeRefreshing,
                                 text = if (isCz) "Načítám hodinovou předpověď…" else "Loading hourly forecast…"
                             )
                         }
                     }
 
                     ForecastRangeTab.DAILY_5D -> {
-                        val daily = weather?.dailyForecast.orEmpty()
+                        val daily = activeWeather?.dailyForecast.orEmpty()
                         if (daily.isNotEmpty()) {
                             val overallMin = daily.minOf { it.tempMinCelsius }
                             val overallMax = daily.maxOf { it.tempMaxCelsius }
@@ -350,7 +600,7 @@ fun WeatherForecastDialog(
                             }
                         } else {
                             ForecastLoadingState(
-                                isRefreshing = isRefreshing,
+                                isRefreshing = activeRefreshing,
                                 text = if (isCz) "Načítám 5denní předpověď…" else "Loading 5-day forecast…"
                             )
                         }
@@ -368,7 +618,7 @@ fun WeatherForecastDialog(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val updatedLabel = weather?.let { w ->
+                val updatedLabel = activeWeather?.let { w ->
                     val t = Instant.ofEpochMilli(w.updatedAtMillis).atZone(zone).format(updatedFormatter)
                     "Open-Meteo · $t"
                 } ?: "Open-Meteo"

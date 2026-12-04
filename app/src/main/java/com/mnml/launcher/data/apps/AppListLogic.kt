@@ -70,20 +70,32 @@ object AppListLogic {
 
     /**
      * Searches installed apps with prefix-first ranking, then word-boundary match,
-     * then substring match. Hidden apps are excluded when query is blank, but can still
-     * be found when explicitly typed (ranked slightly below visible apps).
+     * then substring match. Within each match tier, frequently launched apps are prioritized
+     * (e.g. typing "al" puts frequently opened "Alza" above "AliExpress").
+     * Hidden apps are excluded when query is blank, but can still be found when explicitly typed.
      */
     fun searchApps(
         allApps: List<AppInfo>,
         hiddenKeys: Set<String>,
-        rawQuery: String
+        rawQuery: String,
+        launchCounts: Map<String, Int> = emptyMap()
     ): List<AppInfo> {
         val query = normalize(rawQuery)
         if (query.isEmpty()) {
             return allApps
                 .filterNot { it.key in hiddenKeys }
-                .sortedBy { it.normalizedLabel }
+                .sortedWith(
+                    compareByDescending<AppInfo> { launchCounts[it.key] ?: 0 }
+                        .thenBy { it.normalizedLabel }
+                )
         }
+
+        data class RankedApp(
+            val tier: Int,
+            val launches: Int,
+            val normalizedLabel: String,
+            val app: AppInfo
+        )
 
         return allApps
             .mapNotNull { app ->
@@ -96,9 +108,18 @@ object AppListLogic {
                     else -> return@mapNotNull null
                 }
                 val hiddenPenalty = if (app.key in hiddenKeys) 10 else 0
-                Triple(rank + hiddenPenalty, app.normalizedLabel, app)
+                RankedApp(
+                    tier = rank + hiddenPenalty,
+                    launches = launchCounts[app.key] ?: 0,
+                    normalizedLabel = app.normalizedLabel,
+                    app = app
+                )
             }
-            .sortedWith(compareBy<Triple<Int, String, AppInfo>> { it.first }.thenBy { it.second })
-            .map { it.third }
+            .sortedWith(
+                compareBy<RankedApp> { it.tier }
+                    .thenByDescending { it.launches }
+                    .thenBy { it.normalizedLabel }
+            )
+            .map { it.app }
     }
 }

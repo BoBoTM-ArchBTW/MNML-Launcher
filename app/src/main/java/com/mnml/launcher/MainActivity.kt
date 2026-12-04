@@ -260,18 +260,6 @@ private fun MnmlLauncherRoot(
     var isGamesFullscreen by remember { mutableStateOf(false) }
     val gamesSession = remember { MiniGamesSessionState() }
 
-    val selectedWallpaperId = state.preferences.selectedWallpaperId
-    val customWallpaperBitmap by produceState(
-        initialValue = WallpaperCatalog.getCachedFull(selectedWallpaperId),
-        key1 = selectedWallpaperId
-    ) {
-        value = if (selectedWallpaperId != null) {
-            WallpaperCatalog.loadFullWallpaper(context, selectedWallpaperId)
-        } else {
-            null
-        }
-    }
-
     val hasFullscreenOverlay = state.showOnboarding ||
         state.isSearchOpen ||
         state.isSettingsOpen ||
@@ -358,22 +346,6 @@ private fun MnmlLauncherRoot(
         appFont = state.preferences.appFont
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            // Optional bundled MNML wallpaper (null = transparent system wallpaper)
-            customWallpaperBitmap?.let { bmp ->
-                Image(
-                    bitmap = bmp,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-
-            // Subtle protective scrim for crisp typography legibility
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.14f))
-            )
 
             key(pagesKey, loopEnabled) {
                 HorizontalPager(

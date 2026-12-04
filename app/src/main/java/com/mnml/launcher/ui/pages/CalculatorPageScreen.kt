@@ -141,24 +141,27 @@ fun CalculatorPageScreen(
             .fillMaxSize()
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 14.dp)
+            .padding(horizontal = 18.dp)
+            .padding(bottom = 14.dp)
     ) {
-        // Header
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
+        // Centered header matching Widgets & Notes
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 14.dp, bottom = 14.dp),
+            contentAlignment = Alignment.Center
         ) {
             Text(
                 text = if (isCz) "Kalkulačka" else "Calculator",
                 color = MnmlColors.PureWhite,
-                fontSize = 24.sp,
+                fontSize = 21.sp,
                 fontWeight = FontWeight.SemiBold,
-                style = TextStyle(shadow = WallpaperTextShadow),
-                modifier = Modifier.weight(1f)
+                textAlign = TextAlign.Center
             )
             if (history.isNotEmpty()) {
                 Box(
                     modifier = Modifier
+                        .align(Alignment.CenterEnd)
                         .clip(RoundedCornerShape(10.dp))
                         .background(MnmlColors.FrostedCard)
                         .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(10.dp))
@@ -185,8 +188,6 @@ fun CalculatorPageScreen(
                 }
             }
         }
-
-        Spacer(modifier = Modifier.height(10.dp))
 
         // Compact history strip
         if (history.isNotEmpty()) {
@@ -225,7 +226,7 @@ fun CalculatorPageScreen(
                             color = MnmlColors.SoftWhite,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
-                            style = TextStyle(fontFeatureSettings = "tnum")
+                            style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
                         )
                     }
                 }
@@ -255,7 +256,7 @@ fun CalculatorPageScreen(
                 fontSize = if (expression.length > 14) 28.sp else 38.sp,
                 fontWeight = FontWeight.Light,
                 maxLines = 1,
-                style = TextStyle(fontFeatureSettings = "tnum"),
+                style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(exprScroll),
@@ -313,7 +314,7 @@ fun CalculatorPageScreen(
                     fontWeight = FontWeight.Normal,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(fontFeatureSettings = "tnum")
+                    style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
                 )
             }
         }
@@ -380,7 +381,7 @@ fun CalculatorPageScreen(
                                     color = fg,
                                     fontSize = if (isOperator || isEquals) 24.sp else 22.sp,
                                     fontWeight = if (isEquals || isOperator) FontWeight.SemiBold else FontWeight.Normal,
-                                    style = TextStyle(fontFeatureSettings = "tnum")
+                                    style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
                                 )
                             }
                         }

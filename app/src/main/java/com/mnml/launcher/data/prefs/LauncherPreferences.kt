@@ -86,6 +86,7 @@ data class LauncherPreferences(
     val inAppSearchOrder: List<String> = emptyList(),
     val hasCustomInAppSearch: Boolean = false,
     val selectedWallpaperId: String? = null,
+    val appLaunchCounts: Map<String, Int> = emptyMap(),
     val onboardingCompleted: Boolean = false,
     val onboardingPage: Int = 0
 ) {

@@ -150,17 +150,19 @@ fun TimerPageScreen(
             .fillMaxSize()
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 14.dp)
+            .padding(horizontal = 18.dp)
+            .padding(bottom = 14.dp)
     ) {
         Text(
             text = if (isCz) "Časovač a stopky" else "Timer & Stopwatch",
             color = MnmlColors.PureWhite,
-            fontSize = 24.sp,
+            fontSize = 21.sp,
             fontWeight = FontWeight.SemiBold,
-            style = TextStyle(shadow = WallpaperTextShadow)
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 14.dp, bottom = 14.dp)
         )
-
-        Spacer(modifier = Modifier.height(14.dp))
 
         // Segmented switch
         Row(
@@ -221,7 +223,7 @@ fun TimerPageScreen(
                     color = MnmlColors.PureWhite,
                     fontSize = 54.sp,
                     fontWeight = FontWeight.Light,
-                    style = TextStyle(fontFeatureSettings = "tnum"),
+                    style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                     textAlign = TextAlign.Center
                 )
                 if (timerFinishedFlash) {
@@ -269,7 +271,7 @@ fun TimerPageScreen(
                                 color = MnmlColors.SoftWhite,
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Medium,
-                                style = TextStyle(fontFeatureSettings = "tnum")
+                                style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
                             )
                         }
                     }
@@ -398,7 +400,7 @@ fun TimerPageScreen(
                     color = MnmlColors.PureWhite,
                     fontSize = 48.sp,
                     fontWeight = FontWeight.Light,
-                    style = TextStyle(fontFeatureSettings = "tnum"),
+                    style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                     textAlign = TextAlign.Center
                 )
             }
@@ -433,7 +435,7 @@ fun TimerPageScreen(
                             text = "+${formatStopwatchMs(lap.splitMs)}",
                             color = MnmlColors.SoftWhite,
                             fontSize = 14.sp,
-                            style = TextStyle(fontFeatureSettings = "tnum"),
+                            style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                             modifier = Modifier.weight(1f)
                         )
                         Text(
@@ -441,7 +443,7 @@ fun TimerPageScreen(
                             color = MnmlColors.PureWhite,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
-                            style = TextStyle(fontFeatureSettings = "tnum")
+                            style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
                         )
                     }
                 }

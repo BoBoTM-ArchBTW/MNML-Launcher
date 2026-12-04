@@ -135,7 +135,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 val hidden = apps.filter { it.key in prefs.hiddenApps }
 
                 _uiState.update { state ->
-                    val updatedResults = AppListLogic.searchApps(apps, prefs.hiddenApps, state.searchQuery)
+                    val updatedResults = AppListLogic.searchApps(
+                        apps,
+                        prefs.hiddenApps,
+                        state.searchQuery,
+                        prefs.appLaunchCounts
+                    )
                     state.copy(
                         allApps = apps,
                         favoriteApps = favorites,
@@ -385,7 +390,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    @Volatile
+    private var lastSearchOpenedAtMs: Long = 0L
+
     fun openSearch() {
+        lastSearchOpenedAtMs = System.currentTimeMillis()
         _uiState.update { state ->
             state.copy(
                 isSearchOpen = true,
@@ -393,7 +402,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 searchResults = AppListLogic.searchApps(
                     state.allApps,
                     state.preferences.hiddenApps,
-                    ""
+                    "",
+                    state.preferences.appLaunchCounts
                 )
             )
         }
@@ -410,7 +420,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 searchResults = AppListLogic.searchApps(
                     state.allApps,
                     state.preferences.hiddenApps,
-                    query
+                    query,
+                    state.preferences.appLaunchCounts
                 )
             )
         }
@@ -856,6 +867,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun expandNotificationShade() {
+        val state = _uiState.value
+        if (state.isSearchOpen) return
+        if (System.currentTimeMillis() - lastSearchOpenedAtMs < 600L) return
         SystemActions.expandNotificationShade(getApplication())
     }
 
@@ -925,6 +939,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun launchApp(app: AppInfo) {
         appRepo.launchApp(app)
+        viewModelScope.launch { prefsRepo.incrementAppLaunchCount(app.key) }
         showFavorites()
     }
 
@@ -1122,7 +1137,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun setSelectedWallpaperId(wallpaperId: String?) {
-        viewModelScope.launch { prefsRepo.setSelectedWallpaperId(wallpaperId) }
+        viewModelScope.launch {
+            prefsRepo.setSelectedWallpaperId(wallpaperId)
+            if (!wallpaperId.isNullOrBlank()) {
+                com.mnml.launcher.data.wallpaper.WallpaperCatalog.applySystemWallpaper(
+                    context = getApplication(),
+                    wallpaperId = wallpaperId,
+                    target = com.mnml.launcher.data.wallpaper.WallpaperTarget.HOME_ONLY
+                )
+            }
+        }
     }
 
     fun importCustomWallpaper(uri: android.net.Uri, onImported: (String?) -> Unit) {
@@ -1144,7 +1168,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             val ok = when (target) {
                 com.mnml.launcher.data.wallpaper.WallpaperTarget.HOME_ONLY -> {
                     prefsRepo.setSelectedWallpaperId(wallpaperId)
-                    true
+                    com.mnml.launcher.data.wallpaper.WallpaperCatalog.applySystemWallpaper(
+                        context = getApplication(),
+                        wallpaperId = wallpaperId,
+                        target = target
+                    )
                 }
 
                 com.mnml.launcher.data.wallpaper.WallpaperTarget.LOCK_SCREEN -> {

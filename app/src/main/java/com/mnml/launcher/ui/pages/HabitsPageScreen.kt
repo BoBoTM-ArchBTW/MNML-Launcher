@@ -88,33 +88,34 @@ fun HabitsPageScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding()
-            .padding(horizontal = 20.dp, vertical = 14.dp)
+            .padding(horizontal = 18.dp)
+            .padding(bottom = 14.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 14.dp, bottom = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = if (isCz) "Denní návyky" else "Daily Habits",
-                    color = MnmlColors.PureWhite,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    style = TextStyle(shadow = WallpaperTextShadow)
-                )
-                Text(
-                    text = if (habits.isEmpty()) {
-                        if (isCz) "Přidej si první denní návyk" else "Add your first daily habit"
-                    } else {
-                        if (isCz) "$doneToday / ${habits.size} splněno dnes" else "$doneToday / ${habits.size} done today"
-                    },
-                    color = MnmlColors.MutedWhite,
-                    fontSize = 12.5.sp
-                )
-            }
+            Text(
+                text = if (isCz) "Denní návyky" else "Daily Habits",
+                color = MnmlColors.PureWhite,
+                fontSize = 21.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = if (habits.isEmpty()) {
+                    if (isCz) "Přidej si první denní návyk" else "Add your first daily habit"
+                } else {
+                    if (isCz) "$doneToday / ${habits.size} splněno dnes" else "$doneToday / ${habits.size} done today"
+                },
+                color = MnmlColors.MutedWhite,
+                fontSize = 12.sp,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
         }
-
-        Spacer(modifier = Modifier.height(14.dp))
 
         // Quick Add Row
         Row(
@@ -138,7 +139,7 @@ fun HabitsPageScreen(
                     value = draftTitle,
                     onValueChange = { draftTitle = it.take(48) },
                     singleLine = true,
-                    textStyle = TextStyle(
+                    textStyle = androidx.compose.material3.LocalTextStyle.current.copy(
                         color = MnmlColors.PureWhite,
                         fontSize = 14.5.sp
                     ),
@@ -293,7 +294,7 @@ fun HabitsPageScreen(
                                         color = if (isDone) MnmlColors.OnLight else MnmlColors.SoftWhite,
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        style = TextStyle(fontFeatureSettings = "tnum")
+                                        style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
                                     )
                                 }
                                 Spacer(modifier = Modifier.width(6.dp))

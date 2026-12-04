@@ -64,6 +64,7 @@ class PreferencesRepository(private val context: Context) {
         val IN_APP_SEARCH_ORDER = stringPreferencesKey("in_app_search_order")
         val HAS_CUSTOM_IN_APP_SEARCH = booleanPreferencesKey("has_custom_in_app_search")
         val SELECTED_WALLPAPER_ID = stringPreferencesKey("selected_wallpaper_id")
+        val APP_LAUNCH_COUNTS_JSON = stringPreferencesKey("app_launch_counts_json")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val ONBOARDING_PAGE = intPreferencesKey("onboarding_page")
 
@@ -177,6 +178,7 @@ class PreferencesRepository(private val context: Context) {
             inAppSearchOrder = inAppSearchOrder,
             hasCustomInAppSearch = prefs[Keys.HAS_CUSTOM_IN_APP_SEARCH] ?: false,
             selectedWallpaperId = prefs[Keys.SELECTED_WALLPAPER_ID]?.takeIf { it.isNotBlank() },
+            appLaunchCounts = decodeLaunchCounts(prefs[Keys.APP_LAUNCH_COUNTS_JSON]),
             onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
             onboardingPage = (prefs[Keys.ONBOARDING_PAGE] ?: 0).coerceIn(0, 4)
         )
@@ -436,5 +438,37 @@ class PreferencesRepository(private val context: Context) {
         context.dataStore.edit { prefs ->
             prefs[Keys.APP_FONT] = font.name
         }
+    }
+
+    suspend fun incrementAppLaunchCount(appKey: String) {
+        if (appKey.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val counts = decodeLaunchCounts(prefs[Keys.APP_LAUNCH_COUNTS_JSON]).toMutableMap()
+            counts[appKey] = (counts[appKey] ?: 0) + 1
+            prefs[Keys.APP_LAUNCH_COUNTS_JSON] = encodeLaunchCounts(counts)
+        }
+    }
+
+    private fun decodeLaunchCounts(raw: String?): Map<String, Int> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        return runCatching {
+            val obj = org.json.JSONObject(raw)
+            buildMap {
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val v = obj.optInt(k, 0)
+                    if (k.isNotBlank() && v > 0) put(k, v)
+                }
+            }
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun encodeLaunchCounts(counts: Map<String, Int>): String {
+        val obj = org.json.JSONObject()
+        counts.forEach { (k, v) ->
+            if (k.isNotBlank() && v > 0) obj.put(k, v)
+        }
+        return obj.toString()
     }
 }

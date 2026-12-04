@@ -182,19 +182,20 @@ fun CompassPageScreen(
             .fillMaxSize()
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 14.dp),
+            .padding(horizontal = 18.dp)
+            .padding(bottom = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
             text = if (isCz) "Kompas a vodováha" else "Compass & Level",
             color = MnmlColors.PureWhite,
-            fontSize = 24.sp,
+            fontSize = 21.sp,
             fontWeight = FontWeight.SemiBold,
-            style = TextStyle(shadow = WallpaperTextShadow),
-            modifier = Modifier.fillMaxWidth()
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 14.dp, bottom = 14.dp)
         )
-
-        Spacer(modifier = Modifier.height(14.dp))
 
         // Mode selector
         Row(
@@ -328,7 +329,7 @@ fun CompassPageScreen(
                         color = MnmlColors.PureWhite,
                         fontSize = 40.sp,
                         fontWeight = FontWeight.Light,
-                        style = TextStyle(fontFeatureSettings = "tnum")
+                        style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
                     )
                     Text(
                         text = cardinal,
@@ -439,7 +440,7 @@ fun CompassPageScreen(
                         color = MnmlColors.PureWhite,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Medium,
-                        style = TextStyle(fontFeatureSettings = "tnum")
+                        style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
                     )
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -449,7 +450,7 @@ fun CompassPageScreen(
                         color = MnmlColors.PureWhite,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Medium,
-                        style = TextStyle(fontFeatureSettings = "tnum")
+                        style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
                     )
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
