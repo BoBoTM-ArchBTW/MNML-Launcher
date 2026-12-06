@@ -12,3 +12,11 @@ local.properties
 .DS_Store
 *.jks
 *.keystore
+
+# Web / Vercel artifacts
+web/node_modules/
+web/.vercel/
+web/.local-data.json
+web/.env
+web/.env.local
+

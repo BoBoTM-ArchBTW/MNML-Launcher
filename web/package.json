@@ -1,0 +1,17 @@
+{
+  "name": "mnml-notes-web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "MNML Launcher Cloud Notes – minimalist monochrome web companion & two-way sync API for Vercel.",
+  "engines": {
+    "node": ">=20.x"
+  },
+  "scripts": {
+    "dev": "node dev-server.mjs",
+    "test": "node --test test/sync.test.mjs"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "^0.10.4"
+  }
+}
