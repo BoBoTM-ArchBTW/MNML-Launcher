@@ -5,7 +5,7 @@
   "type": "module",
   "description": "MNML Launcher Cloud Notes – minimalist monochrome web companion & two-way sync API for Vercel.",
   "engines": {
-    "node": ">=20.x"
+    "node": "22.x"
   },
   "scripts": {
     "dev": "node dev-server.mjs",

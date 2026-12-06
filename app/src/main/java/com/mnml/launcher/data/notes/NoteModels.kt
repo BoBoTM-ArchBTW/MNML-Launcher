@@ -29,18 +29,18 @@ data class NotesSnapshot(
 
 @Immutable
 data class NotesSyncConfig(
-    val serverUrl: String = "",
+    val serverUrl: String = NotesSyncClient.DEFAULT_SERVER_URL,
     val username: String = "",
     val token: String = "",
     val lastSyncedAt: Long = 0L
 ) {
     val isLoggedIn: Boolean
-        get() = serverUrl.isNotBlank() && username.isNotBlank() && token.isNotBlank()
+        get() = username.isNotBlank() && token.isNotBlank()
 }
 
 @Immutable
 data class NotesSyncUiState(
-    val serverUrl: String = "",
+    val serverUrl: String = NotesSyncClient.DEFAULT_SERVER_URL,
     val username: String = "",
     val isLoggedIn: Boolean = false,
     val isSyncing: Boolean = false,

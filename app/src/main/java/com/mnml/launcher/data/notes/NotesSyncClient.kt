@@ -30,6 +30,7 @@ data class SyncResponse(
  * Lightweight zero-dependency HTTPS client for MNML Notes Vercel sync API.
  */
 object NotesSyncClient {
+    const val DEFAULT_SERVER_URL = "https://mnml.havrda.dev"
     private const val CONNECT_TIMEOUT_MS = 10_000
     private const val READ_TIMEOUT_MS = 15_000
 

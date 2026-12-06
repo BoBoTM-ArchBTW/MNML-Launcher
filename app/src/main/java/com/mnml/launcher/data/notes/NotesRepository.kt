@@ -152,7 +152,7 @@ class NotesRepository(private val context: Context) {
 
     val syncConfigFlow: Flow<NotesSyncConfig> = context.notesDataStore.data.map { prefs ->
         NotesSyncConfig(
-            serverUrl = prefs[Keys.SYNC_SERVER_URL].orEmpty(),
+            serverUrl = NotesSyncClient.DEFAULT_SERVER_URL,
             username = prefs[Keys.SYNC_USERNAME].orEmpty(),
             token = prefs[Keys.SYNC_TOKEN].orEmpty(),
             lastSyncedAt = prefs[Keys.SYNC_LAST_AT] ?: 0L

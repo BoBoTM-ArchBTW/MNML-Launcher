@@ -864,32 +864,21 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun registerNotesSync(serverUrl: String, username: String, password: String) {
-        authenticateNotesSync(isRegister = true, serverUrl = serverUrl, username = username, password = password)
+    fun registerNotesSync(username: String, password: String) {
+        authenticateNotesSync(isRegister = true, username = username, password = password)
     }
 
-    fun loginNotesSync(serverUrl: String, username: String, password: String) {
-        authenticateNotesSync(isRegister = false, serverUrl = serverUrl, username = username, password = password)
+    fun loginNotesSync(username: String, password: String) {
+        authenticateNotesSync(isRegister = false, username = username, password = password)
     }
 
     private fun authenticateNotesSync(
         isRegister: Boolean,
-        serverUrl: String,
         username: String,
         password: String
     ) {
-        val normalizedUrl = NotesSyncClient.normalizeServerUrl(serverUrl)
+        val normalizedUrl = NotesSyncClient.DEFAULT_SERVER_URL
         val isCz = _uiState.value.preferences.language == AppLanguage.CZECH
-        if (normalizedUrl.isBlank()) {
-            _uiState.update {
-                it.copy(
-                    notesSyncState = it.notesSyncState.copy(
-                        authError = if (isCz) "Zadej prosím URL tvé Vercel stránky." else "Please enter your Vercel URL."
-                    )
-                )
-            }
-            return
-        }
 
         viewModelScope.launch {
             _uiState.update {
@@ -950,20 +939,18 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             notesRepo.clearSyncSession(keepServerUrl = true)
             _uiState.update {
                 it.copy(
-                    notesSyncState = NotesSyncUiState(serverUrl = cfg.serverUrl)
+                    notesSyncState = NotesSyncUiState()
                 )
             }
             if (cfg.isLoggedIn) {
-                NotesSyncClient.logout(cfg.serverUrl, cfg.token)
+                NotesSyncClient.logout(NotesSyncClient.DEFAULT_SERVER_URL, cfg.token)
             }
         }
     }
 
-    fun openNotesSyncWeb(serverUrl: String) {
-        val normalized = NotesSyncClient.normalizeServerUrl(serverUrl)
-        if (normalized.isBlank()) return
+    fun openNotesSyncWeb() {
         runCatching {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(normalized)).apply {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(NotesSyncClient.DEFAULT_SERVER_URL)).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             getApplication<Application>().startActivity(intent)

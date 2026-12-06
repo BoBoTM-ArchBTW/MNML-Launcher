@@ -62,15 +62,14 @@ fun NotesSyncDialog(
     syncState: NotesSyncUiState,
     onDismiss: () -> Unit,
     onClearError: () -> Unit,
-    onRegister: (serverUrl: String, username: String, password: String) -> Unit,
-    onLogin: (serverUrl: String, username: String, password: String) -> Unit,
+    onRegister: (username: String, password: String) -> Unit,
+    onLogin: (username: String, password: String) -> Unit,
     onSyncNow: () -> Unit,
-    onOpenWeb: (String) -> Unit,
+    onOpenWeb: () -> Unit,
     onLogout: () -> Unit
 ) {
     val isCz = LocalStrings.current.isCzech
     var isRegisterMode by remember { mutableStateOf(true) }
-    var serverUrl by remember(syncState.serverUrl) { mutableStateOf(syncState.serverUrl) }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
@@ -144,15 +143,15 @@ fun NotesSyncDialog(
                         syncState = syncState,
                         isCz = isCz,
                         onSyncNow = onSyncNow,
-                        onOpenWeb = { onOpenWeb(syncState.serverUrl) },
+                        onOpenWeb = onOpenWeb,
                         onLogout = onLogout
                     )
                 } else {
                     Text(
                         text = if (isCz) {
-                            "Vytvoř si účet nebo se přihlas ke své Vercel stránce. Poznámky a checklist se budou automaticky synchronizovat oběma směry."
+                            "Vytvoř si účet nebo se přihlas. Poznámky a checklist se budou automaticky synchronizovat na mnml.havrda.dev."
                         } else {
-                            "Create an account or sign in to your Vercel page. Your notes & checklist will stay in two-way sync automatically."
+                            "Create an account or sign in. Your notes & checklist will stay in two-way sync at mnml.havrda.dev."
                         },
                         color = MnmlColors.SoftWhite,
                         fontSize = 13.sp,
@@ -193,23 +192,6 @@ fun NotesSyncDialog(
 
                     Spacer(Modifier.height(16.dp))
 
-                    SyncFieldLabel(if (isCz) "VERCEL URL STRÁNKY" else "VERCEL SERVER URL")
-                    Spacer(Modifier.height(6.dp))
-                    SyncTextField(
-                        value = serverUrl,
-                        onValueChange = {
-                            serverUrl = it
-                            onClearError()
-                        },
-                        placeholder = "https://mnml-notes.vercel.app",
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Uri,
-                            imeAction = ImeAction.Next
-                        )
-                    )
-
-                    Spacer(Modifier.height(12.dp))
-
                     SyncFieldLabel(if (isCz) "UŽIVATELSKÉ JMÉNO" else "USERNAME")
                     Spacer(Modifier.height(6.dp))
                     SyncTextField(
@@ -249,9 +231,9 @@ fun NotesSyncDialog(
                             onDone = {
                                 if (!syncState.isAuthenticating) {
                                     if (isRegisterMode) {
-                                        onRegister(serverUrl, username, password)
+                                        onRegister(username, password)
                                     } else {
-                                        onLogin(serverUrl, username, password)
+                                        onLogin(username, password)
                                     }
                                 }
                             }
@@ -290,7 +272,6 @@ fun NotesSyncDialog(
                     Spacer(Modifier.height(18.dp))
 
                     val canSubmit = !syncState.isAuthenticating &&
-                        serverUrl.trim().isNotEmpty() &&
                         username.trim().length >= 3 &&
                         password.length >= 6
 
@@ -302,9 +283,9 @@ fun NotesSyncDialog(
                             .background(if (canSubmit) MnmlColors.PureWhite else Color(0x33FFFFFF))
                             .clickable(enabled = canSubmit) {
                                 if (isRegisterMode) {
-                                    onRegister(serverUrl, username, password)
+                                    onRegister(username, password)
                                 } else {
-                                    onLogin(serverUrl, username, password)
+                                    onLogin(username, password)
                                 }
                             },
                         contentAlignment = Alignment.Center
@@ -362,7 +343,7 @@ private fun ConnectedSyncContent(
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = syncState.serverUrl,
+                    text = "mnml.havrda.dev",
                     color = MnmlColors.SoftWhite,
                     fontSize = 12.5.sp,
                     maxLines = 1,

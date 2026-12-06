@@ -33,8 +33,7 @@ const I18N = {
     daysAgo: (d) => `před ${d} d`,
     copyTooltip: "Kopírovat",
     deleteTooltip: "Smazat",
-    moveUpTooltip: "Posunout nahoru",
-    moveDownTooltip: "Posunout dolů",
+    dragTooltip: "Přetáhnout pro změnu pořadí",
     errTaken: "Toto uživatelské jméno už existuje.",
     errWrong: "Nesprávné uživatelské jméno nebo heslo.",
     errInvalid: "Jméno musí mít 3–32 znaků (písmena, čísla, . _ -) a heslo alespoň 6 znaků.",
@@ -74,8 +73,7 @@ const I18N = {
     daysAgo: (d) => `${d}d ago`,
     copyTooltip: "Copy",
     deleteTooltip: "Delete",
-    moveUpTooltip: "Move up",
-    moveDownTooltip: "Move down",
+    dragTooltip: "Drag to reorder",
     errTaken: "This username is already taken.",
     errWrong: "Invalid username or password.",
     errInvalid: "Username must be 3–32 chars (a-z, 0-9, . _ -) and password at least 6 chars.",
@@ -83,13 +81,11 @@ const I18N = {
   }
 };
 
-const FONTS = ["inter", "mono", "grotesk"];
 const POLL_INTERVAL_MS = 15000;
 const DEBOUNCE_SYNC_MS = 700;
 
 const state = {
   lang: localStorage.getItem("mnml_lang") || (navigator.language?.toLowerCase().startsWith("cs") ? "cs" : "en"),
-  font: localStorage.getItem("mnml_font") || "inter",
   authMode: "login",
   username: null,
   checklist: [],
@@ -120,7 +116,6 @@ const el = {
   syncPill: document.getElementById("sync-status-pill"),
   syncText: document.getElementById("sync-status-text"),
   btnSyncNow: document.getElementById("btn-sync-now"),
-  btnFont: document.getElementById("btn-font"),
   btnLang: document.getElementById("btn-lang"),
   userMenu: document.getElementById("user-menu"),
   userHandle: document.getElementById("user-handle"),
@@ -223,12 +218,6 @@ function applyLanguage() {
   el.btnAuthSubmit.textContent = state.authMode === "login" ? t("signIn") : t("createAccount");
   updateSyncUi(state.isSyncing ? "syncing" : navigator.onLine ? "synced" : "offline");
   if (state.username) renderWorkspace();
-}
-
-function applyFont() {
-  document.body.setAttribute("data-font", state.font);
-  const label = state.font === "mono" ? "Mono" : state.font === "grotesk" ? "Space" : "Aa";
-  el.btnFont.textContent = label;
 }
 
 function updateSyncUi(mode) {
@@ -451,24 +440,17 @@ function renderChecklist() {
     const actions = document.createElement("div");
     actions.className = "row-actions";
 
-    if (!q && index > 0) {
-      const upBtn = document.createElement("button");
-      upBtn.type = "button";
-      upBtn.className = "mini-icon-btn";
-      upBtn.title = t("moveUpTooltip");
-      upBtn.innerHTML = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg>`;
-      upBtn.addEventListener("click", () => moveChecklistItem(item.id, -1));
-      actions.appendChild(upBtn);
-    }
-
-    if (!q && index < visible.length - 1) {
-      const downBtn = document.createElement("button");
-      downBtn.type = "button";
-      downBtn.className = "mini-icon-btn";
-      downBtn.title = t("moveDownTooltip");
-      downBtn.innerHTML = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>`;
-      downBtn.addEventListener("click", () => moveChecklistItem(item.id, 1));
-      actions.appendChild(downBtn);
+    if (!q && visible.length > 1) {
+      const handleBtn = document.createElement("button");
+      handleBtn.type = "button";
+      handleBtn.className = "drag-handle";
+      handleBtn.title = t("dragTooltip");
+      handleBtn.setAttribute("aria-label", t("dragTooltip"));
+      handleBtn.innerHTML = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 9h14M5 15h14"/></svg>`;
+      handleBtn.addEventListener("pointerdown", (event) => {
+        startChecklistDrag(event, li, item.id);
+      });
+      actions.appendChild(handleBtn);
     }
 
     const delBtn = document.createElement("button");
@@ -485,19 +467,82 @@ function renderChecklist() {
     });
     actions.appendChild(delBtn);
 
+    li.dataset.rowId = item.id;
     li.append(toggleBtn, input, actions);
     el.checklistList.appendChild(li);
   });
 }
 
-function moveChecklistItem(id, delta) {
-  const idx = state.checklist.findIndex((i) => i.id === id);
-  const target = idx + delta;
-  if (idx === -1 || target < 0 || target >= state.checklist.length) return;
-  const [moved] = state.checklist.splice(idx, 1);
-  state.checklist.splice(target, 0, moved);
-  renderChecklist();
-  scheduleSync();
+function startChecklistDrag(event, rowEl, itemId) {
+  if (event.button !== 0 && event.pointerType === "mouse") return;
+  event.preventDefault();
+
+  const handle = event.currentTarget;
+  handle.setPointerCapture?.(event.pointerId);
+
+  let anchorY = event.clientY;
+  let moved = false;
+  rowEl.classList.add("dragging");
+
+  const onPointerMove = (moveEvent) => {
+    const dy = moveEvent.clientY - anchorY;
+    rowEl.style.transform = `translateY(${dy}px)`;
+
+    const draggedRect = rowEl.getBoundingClientRect();
+    const draggedMid = draggedRect.top + draggedRect.height / 2;
+
+    const prevRow = rowEl.previousElementSibling;
+    if (prevRow) {
+      const prevRect = prevRow.getBoundingClientRect();
+      if (draggedMid < prevRect.top + prevRect.height / 2) {
+        const beforeTop = rowEl.offsetTop;
+        el.checklistList.insertBefore(rowEl, prevRow);
+        const afterTop = rowEl.offsetTop;
+        const idx = state.checklist.findIndex((i) => i.id === itemId);
+        if (idx > 0) {
+          const [entry] = state.checklist.splice(idx, 1);
+          state.checklist.splice(idx - 1, 0, entry);
+          moved = true;
+        }
+        anchorY += afterTop - beforeTop;
+        rowEl.style.transform = `translateY(${moveEvent.clientY - anchorY}px)`;
+        return;
+      }
+    }
+
+    const nextRow = rowEl.nextElementSibling;
+    if (nextRow) {
+      const nextRect = nextRow.getBoundingClientRect();
+      if (draggedMid > nextRect.top + nextRect.height / 2) {
+        const beforeTop = rowEl.offsetTop;
+        el.checklistList.insertBefore(nextRow, rowEl);
+        const afterTop = rowEl.offsetTop;
+        const idx = state.checklist.findIndex((i) => i.id === itemId);
+        if (idx !== -1 && idx < state.checklist.length - 1) {
+          const [entry] = state.checklist.splice(idx, 1);
+          state.checklist.splice(idx + 1, 0, entry);
+          moved = true;
+        }
+        anchorY += afterTop - beforeTop;
+        rowEl.style.transform = `translateY(${moveEvent.clientY - anchorY}px)`;
+      }
+    }
+  };
+
+  const finishDrag = () => {
+    window.removeEventListener("pointermove", onPointerMove);
+    window.removeEventListener("pointerup", finishDrag);
+    window.removeEventListener("pointercancel", finishDrag);
+    rowEl.classList.remove("dragging");
+    rowEl.style.transform = "";
+    if (moved) {
+      scheduleSync();
+    }
+  };
+
+  window.addEventListener("pointermove", onPointerMove);
+  window.addEventListener("pointerup", finishDrag);
+  window.addEventListener("pointercancel", finishDrag);
 }
 
 function renderNotes(focusNoteId = null) {
@@ -670,13 +715,6 @@ el.btnLang.addEventListener("click", () => {
   applyLanguage();
 });
 
-el.btnFont.addEventListener("click", () => {
-  const next = FONTS[(FONTS.indexOf(state.font) + 1) % FONTS.length];
-  state.font = next;
-  localStorage.setItem("mnml_font", next);
-  applyFont();
-});
-
 el.inputSearch.addEventListener("input", () => {
   state.searchQuery = el.inputSearch.value;
   renderChecklist();
@@ -744,7 +782,6 @@ document.addEventListener("visibilitychange", () => {
 
 // Boot
 async function init() {
-  applyFont();
   applyLanguage();
 
   try {
