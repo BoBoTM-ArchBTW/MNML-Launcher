@@ -64,6 +64,8 @@ data class LauncherUiState(
     val calendarNeedsPermission: Boolean = false,
     val availableCalendars: List<CalendarSource> = emptyList(),
     val notesSnapshot: NotesSnapshot = NotesSnapshot(),
+    val notesSyncState: com.mnml.launcher.data.notes.NotesSyncUiState =
+        com.mnml.launcher.data.notes.NotesSyncUiState(),
     val requestedEditNoteId: String? = null,
     val habits: List<com.mnml.launcher.data.pages.HabitItem> = emptyList(),
     val gameBestScores: com.mnml.launcher.data.pages.GameBestScores =

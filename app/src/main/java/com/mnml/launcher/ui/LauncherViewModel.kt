@@ -2,6 +2,7 @@ package com.mnml.launcher.ui
 
 import android.app.Application
 import android.content.Intent
+import android.net.Uri
 import android.provider.AlarmClock
 import android.provider.Settings
 import androidx.compose.ui.graphics.ImageBitmap
@@ -16,6 +17,9 @@ import com.mnml.launcher.data.calendar.CalendarRepository
 import com.mnml.launcher.data.icons.IconStyle
 import com.mnml.launcher.data.media.MnmlMediaController
 import com.mnml.launcher.data.notes.NotesRepository
+import com.mnml.launcher.data.notes.NotesSyncApiResult
+import com.mnml.launcher.data.notes.NotesSyncClient
+import com.mnml.launcher.data.notes.NotesSyncUiState
 import com.mnml.launcher.data.pages.HabitsAndGamesRepository
 import com.mnml.launcher.data.pages.LauncherPage
 import com.mnml.launcher.data.prefs.AppLanguage
@@ -75,6 +79,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private var citySearchJob: Job? = null
     private var weatherJob: Job? = null
     private var updateJob: Job? = null
+    private var notesSyncDebounceJob: Job? = null
+    private var notesSyncJob: Job? = null
+    private var lastNotesSyncAttemptMs: Long = 0L
 
     init {
         observeAppsAndPreferences()
@@ -191,6 +198,20 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 _uiState.update { it.copy(notesSnapshot = snapshot) }
             }
         }
+        viewModelScope.launch {
+            notesRepo.syncConfigFlow.collect { cfg ->
+                _uiState.update { state ->
+                    state.copy(
+                        notesSyncState = state.notesSyncState.copy(
+                            serverUrl = cfg.serverUrl,
+                            username = cfg.username,
+                            isLoggedIn = cfg.isLoggedIn,
+                            lastSyncedAt = cfg.lastSyncedAt
+                        )
+                    )
+                }
+            }
+        }
     }
 
     private fun observeCalendarProvider() {
@@ -234,6 +255,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun onResume() {
         refreshDynamicStatus()
+        syncNotesNow(force = false)
     }
 
     fun onTimeTick() {
@@ -756,30 +778,48 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    // --- Local Notes & Checklist ---
+    // --- Local Notes & Checklist + Cloud Sync ---
 
     fun addChecklistItem(text: String) {
-        viewModelScope.launch { notesRepo.addChecklistItem(text) }
+        viewModelScope.launch {
+            notesRepo.addChecklistItem(text)
+            scheduleNotesCloudSync()
+        }
     }
 
     fun toggleChecklistItem(id: String) {
-        viewModelScope.launch { notesRepo.toggleChecklistItem(id) }
+        viewModelScope.launch {
+            notesRepo.toggleChecklistItem(id)
+            scheduleNotesCloudSync()
+        }
     }
 
     fun updateChecklistItemText(id: String, newText: String) {
-        viewModelScope.launch { notesRepo.updateChecklistItemText(id, newText) }
+        viewModelScope.launch {
+            notesRepo.updateChecklistItemText(id, newText)
+            scheduleNotesCloudSync()
+        }
     }
 
     fun reorderChecklist(fromId: String, toId: String) {
-        viewModelScope.launch { notesRepo.reorderChecklist(fromId, toId) }
+        viewModelScope.launch {
+            notesRepo.reorderChecklist(fromId, toId)
+            scheduleNotesCloudSync()
+        }
     }
 
     fun deleteChecklistItem(id: String) {
-        viewModelScope.launch { notesRepo.deleteChecklistItem(id) }
+        viewModelScope.launch {
+            notesRepo.deleteChecklistItem(id)
+            scheduleNotesCloudSync()
+        }
     }
 
     fun clearCompletedChecklist() {
-        viewModelScope.launch { notesRepo.clearCompletedChecklist() }
+        viewModelScope.launch {
+            notesRepo.clearCompletedChecklist()
+            scheduleNotesCloudSync()
+        }
     }
 
     fun createEmptyNote(): String {
@@ -796,15 +836,230 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 content = content,
                 pinnedToHome = pinnedToHome
             )
+            scheduleNotesCloudSync()
         }
     }
 
     fun toggleNotePinned(id: String) {
-        viewModelScope.launch { notesRepo.toggleNotePinned(id) }
+        viewModelScope.launch {
+            notesRepo.toggleNotePinned(id)
+            scheduleNotesCloudSync()
+        }
     }
 
     fun deleteNote(id: String) {
-        viewModelScope.launch { notesRepo.deleteNote(id) }
+        viewModelScope.launch {
+            notesRepo.deleteNote(id)
+            scheduleNotesCloudSync()
+        }
+    }
+
+    fun onNotesPageOpened() {
+        syncNotesNow(force = false)
+    }
+
+    fun clearNotesSyncError() {
+        _uiState.update {
+            it.copy(notesSyncState = it.notesSyncState.copy(authError = null, syncError = null))
+        }
+    }
+
+    fun registerNotesSync(serverUrl: String, username: String, password: String) {
+        authenticateNotesSync(isRegister = true, serverUrl = serverUrl, username = username, password = password)
+    }
+
+    fun loginNotesSync(serverUrl: String, username: String, password: String) {
+        authenticateNotesSync(isRegister = false, serverUrl = serverUrl, username = username, password = password)
+    }
+
+    private fun authenticateNotesSync(
+        isRegister: Boolean,
+        serverUrl: String,
+        username: String,
+        password: String
+    ) {
+        val normalizedUrl = NotesSyncClient.normalizeServerUrl(serverUrl)
+        val isCz = _uiState.value.preferences.language == AppLanguage.CZECH
+        if (normalizedUrl.isBlank()) {
+            _uiState.update {
+                it.copy(
+                    notesSyncState = it.notesSyncState.copy(
+                        authError = if (isCz) "Zadej prosím URL tvé Vercel stránky." else "Please enter your Vercel URL."
+                    )
+                )
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    notesSyncState = it.notesSyncState.copy(
+                        isAuthenticating = true,
+                        authError = null,
+                        syncError = null
+                    )
+                )
+            }
+            val res = if (isRegister) {
+                NotesSyncClient.register(normalizedUrl, username, password)
+            } else {
+                NotesSyncClient.login(normalizedUrl, username, password)
+            }
+            when (res) {
+                is NotesSyncApiResult.Success -> {
+                    notesRepo.saveSyncSession(
+                        serverUrl = normalizedUrl,
+                        username = res.data.username,
+                        token = res.data.token
+                    )
+                    _uiState.update {
+                        it.copy(
+                            notesSyncState = it.notesSyncState.copy(
+                                serverUrl = normalizedUrl,
+                                username = res.data.username,
+                                isLoggedIn = true,
+                                isAuthenticating = false,
+                                authError = null,
+                                syncError = null
+                            )
+                        )
+                    }
+                    syncNotesNow(force = true)
+                }
+
+                is NotesSyncApiResult.Error -> {
+                    _uiState.update {
+                        it.copy(
+                            notesSyncState = it.notesSyncState.copy(
+                                isAuthenticating = false,
+                                authError = localizeNotesSyncError(res, isCz)
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun logoutNotesSync() {
+        notesSyncDebounceJob?.cancel()
+        notesSyncJob?.cancel()
+        viewModelScope.launch {
+            val cfg = notesRepo.getCurrentSyncConfig()
+            notesRepo.clearSyncSession(keepServerUrl = true)
+            _uiState.update {
+                it.copy(
+                    notesSyncState = NotesSyncUiState(serverUrl = cfg.serverUrl)
+                )
+            }
+            if (cfg.isLoggedIn) {
+                NotesSyncClient.logout(cfg.serverUrl, cfg.token)
+            }
+        }
+    }
+
+    fun openNotesSyncWeb(serverUrl: String) {
+        val normalized = NotesSyncClient.normalizeServerUrl(serverUrl)
+        if (normalized.isBlank()) return
+        runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(normalized)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            getApplication<Application>().startActivity(intent)
+        }
+    }
+
+    private fun scheduleNotesCloudSync() {
+        if (!_uiState.value.notesSyncState.isLoggedIn) return
+        notesSyncDebounceJob?.cancel()
+        notesSyncDebounceJob = viewModelScope.launch {
+            delay(1_200L)
+            syncNotesNow(force = true)
+        }
+    }
+
+    fun syncNotesNow(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && now - lastNotesSyncAttemptMs < 15_000L) return
+        if (notesSyncJob?.isActive == true) return
+
+        notesSyncJob = viewModelScope.launch {
+            val cfg = notesRepo.getCurrentSyncConfig()
+            if (!cfg.isLoggedIn) return@launch
+            lastNotesSyncAttemptMs = System.currentTimeMillis()
+
+            _uiState.update {
+                it.copy(notesSyncState = it.notesSyncState.copy(isSyncing = true, syncError = null))
+            }
+
+            val snapshot = notesRepo.getCurrentSnapshot()
+            val isCz = _uiState.value.preferences.language == AppLanguage.CZECH
+            when (val res = NotesSyncClient.sync(cfg.serverUrl, cfg.token, snapshot)) {
+                is NotesSyncApiResult.Success -> {
+                    notesRepo.mergeRemoteSnapshot(res.data.snapshot, res.data.syncedAt)
+                    _uiState.update {
+                        it.copy(
+                            notesSyncState = it.notesSyncState.copy(
+                                isSyncing = false,
+                                lastSyncedAt = res.data.syncedAt,
+                                syncError = null
+                            )
+                        )
+                    }
+                }
+
+                is NotesSyncApiResult.Error -> {
+                    if (res.code == "UNAUTHORIZED" || res.httpStatus == 401) {
+                        notesRepo.clearSyncSession(keepServerUrl = true)
+                        _uiState.update {
+                            it.copy(
+                                notesSyncState = NotesSyncUiState(
+                                    serverUrl = cfg.serverUrl,
+                                    authError = if (isCz) {
+                                        "Relace vypršela. Přihlas se prosím znovu."
+                                    } else {
+                                        "Session expired. Please sign in again."
+                                    }
+                                )
+                            )
+                        }
+                    } else {
+                        _uiState.update {
+                            it.copy(
+                                notesSyncState = it.notesSyncState.copy(
+                                    isSyncing = false,
+                                    syncError = localizeNotesSyncError(res, isCz)
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun localizeNotesSyncError(err: NotesSyncApiResult.Error, isCz: Boolean): String {
+        return when (err.code) {
+            "USERNAME_TAKEN" -> if (isCz) "Toto uživatelské jméno už existuje." else "This username is already taken."
+            "WRONG_CREDENTIALS" -> if (isCz) "Nesprávné uživatelské jméno nebo heslo." else "Invalid username or password."
+            "INVALID_CREDENTIALS" -> if (isCz) {
+                "Jméno musí mít 3–32 znaků (písmena, čísla, . _ -) a heslo min. 6 znaků."
+            } else {
+                "Username must be 3–32 chars (a-z, 0-9, . _ -) and password at least 6 chars."
+            }
+            "STORAGE_NOT_CONFIGURED" -> if (isCz) {
+                "Na Vercelu zatím není připojená databáze (Storage -> Upstash Redis nebo Neon Postgres)."
+            } else {
+                "No database attached on Vercel yet (Storage -> Upstash Redis or Neon Postgres)."
+            }
+            "NETWORK_ERROR" -> if (isCz) {
+                "Nepodařilo se spojit se serverem. Zkontroluj URL a internet."
+            } else {
+                "Could not reach server. Check the URL and your internet connection."
+            }
+            else -> err.message
+        }
     }
 
     fun toggleInAppSearchTarget(targetId: String) {

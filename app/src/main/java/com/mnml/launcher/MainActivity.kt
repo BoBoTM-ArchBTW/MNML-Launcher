@@ -440,8 +440,17 @@ private fun MnmlLauncherRoot(
 
                         LauncherPage.NOTES -> NotesPanelScreen(
                             notesSnapshot = state.notesSnapshot,
+                            syncState = state.notesSyncState,
+                            isActivePage = isThisPageActive,
                             editingNoteIdRequest = state.requestedEditNoteId,
                             onConsumeEditRequest = viewModel::consumeEditNoteRequest,
+                            onNotesPageOpened = viewModel::onNotesPageOpened,
+                            onClearSyncError = viewModel::clearNotesSyncError,
+                            onRegisterSync = viewModel::registerNotesSync,
+                            onLoginSync = viewModel::loginNotesSync,
+                            onSyncNow = { viewModel.syncNotesNow(force = true) },
+                            onOpenSyncWeb = viewModel::openNotesSyncWeb,
+                            onLogoutSync = viewModel::logoutNotesSync,
                             onAddChecklistItem = viewModel::addChecklistItem,
                             onToggleChecklistItem = viewModel::toggleChecklistItem,
                             onUpdateChecklistItemText = viewModel::updateChecklistItemText,

@@ -7,7 +7,8 @@ data class ChecklistItem(
     val id: String,
     val text: String,
     val checked: Boolean = false,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = createdAt
 )
 
 @Immutable
@@ -22,5 +23,29 @@ data class LocalNote(
 @Immutable
 data class NotesSnapshot(
     val checklist: List<ChecklistItem> = emptyList(),
-    val notes: List<LocalNote> = emptyList()
+    val notes: List<LocalNote> = emptyList(),
+    val deletedIds: Map<String, Long> = emptyMap()
+)
+
+@Immutable
+data class NotesSyncConfig(
+    val serverUrl: String = "",
+    val username: String = "",
+    val token: String = "",
+    val lastSyncedAt: Long = 0L
+) {
+    val isLoggedIn: Boolean
+        get() = serverUrl.isNotBlank() && username.isNotBlank() && token.isNotBlank()
+}
+
+@Immutable
+data class NotesSyncUiState(
+    val serverUrl: String = "",
+    val username: String = "",
+    val isLoggedIn: Boolean = false,
+    val isSyncing: Boolean = false,
+    val isAuthenticating: Boolean = false,
+    val lastSyncedAt: Long = 0L,
+    val authError: String? = null,
+    val syncError: String? = null
 )

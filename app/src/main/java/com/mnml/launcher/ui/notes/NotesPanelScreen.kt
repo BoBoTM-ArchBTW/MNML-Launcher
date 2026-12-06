@@ -35,9 +35,12 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.CloudQueue
+import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DragHandle
-import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -74,6 +77,7 @@ import androidx.compose.ui.zIndex
 import com.mnml.launcher.data.notes.ChecklistItem
 import com.mnml.launcher.data.notes.LocalNote
 import com.mnml.launcher.data.notes.NotesSnapshot
+import com.mnml.launcher.data.notes.NotesSyncUiState
 import com.mnml.launcher.ui.theme.LocalStrings
 import com.mnml.launcher.ui.theme.MnmlColors
 import kotlinx.coroutines.delay
@@ -88,8 +92,17 @@ import kotlin.math.roundToInt
 @Composable
 fun NotesPanelScreen(
     notesSnapshot: NotesSnapshot,
+    syncState: NotesSyncUiState,
+    isActivePage: Boolean,
     editingNoteIdRequest: String?,
     onConsumeEditRequest: () -> Unit,
+    onNotesPageOpened: () -> Unit,
+    onClearSyncError: () -> Unit,
+    onRegisterSync: (serverUrl: String, username: String, password: String) -> Unit,
+    onLoginSync: (serverUrl: String, username: String, password: String) -> Unit,
+    onSyncNow: () -> Unit,
+    onOpenSyncWeb: (String) -> Unit,
+    onLogoutSync: () -> Unit,
     onAddChecklistItem: (String) -> Unit,
     onToggleChecklistItem: (String) -> Unit,
     onUpdateChecklistItemText: (id: String, newText: String) -> Unit,
@@ -108,6 +121,13 @@ fun NotesPanelScreen(
     var starterId by remember { mutableStateOf(UUID.randomUUID().toString()) }
     var focusNoteId by remember { mutableStateOf<String?>(null) }
     var activeFocusedNoteId by remember { mutableStateOf<String?>(null) }
+    var showSyncDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isActivePage) {
+        if (isActivePage) {
+            onNotesPageOpened()
+        }
+    }
 
     // Always display at least one inline editable note rectangle so the user can type immediately
     val displayNotes = remember(notesSnapshot.notes, starterId) {
@@ -162,17 +182,53 @@ fun NotesPanelScreen(
                 .fillMaxSize()
                 .padding(horizontal = 18.dp)
         ) {
-            // Centered "Notes" / "Poznámky" title
-            Text(
-                text = strings.notesTitle,
-                color = MnmlColors.PureWhite,
-                fontSize = 21.sp,
-                fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center,
+            // Centered "Notes" / "Poznámky" title with subtle Cloud Sync button on the right
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 14.dp, bottom = 14.dp)
-            )
+                    .padding(top = 12.dp, bottom = 12.dp)
+            ) {
+                Text(
+                    text = strings.notesTitle,
+                    color = MnmlColors.PureWhite,
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.align(Alignment.Center)
+                )
+
+                val syncIcon = when {
+                    syncState.isSyncing -> Icons.Rounded.CloudSync
+                    syncState.isLoggedIn && !syncState.syncError.isNullOrBlank() -> Icons.Rounded.CloudOff
+                    syncState.isLoggedIn -> Icons.Rounded.CloudDone
+                    else -> Icons.Rounded.CloudQueue
+                }
+                val syncTint = when {
+                    syncState.isLoggedIn && syncState.syncError.isNullOrBlank() -> MnmlColors.PureWhite
+                    else -> MnmlColors.MutedWhite
+                }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(MnmlColors.FrostedCardStrong)
+                        .border(
+                            0.75.dp,
+                            if (syncState.isLoggedIn) Color(0x44FFFFFF) else MnmlColors.SubtleBorder,
+                            RoundedCornerShape(11.dp)
+                        )
+                        .clickable { showSyncDialog = true },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = syncIcon,
+                        contentDescription = if (strings.isCzech) "Cloud synchronizace" else "Cloud sync",
+                        tint = syncTint,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
 
             LazyColumn(
                 state = listState,
@@ -276,6 +332,19 @@ fun NotesPanelScreen(
                     )
                 }
             }
+        }
+
+        if (showSyncDialog) {
+            NotesSyncDialog(
+                syncState = syncState,
+                onDismiss = { showSyncDialog = false },
+                onClearError = onClearSyncError,
+                onRegister = onRegisterSync,
+                onLogin = onLoginSync,
+                onSyncNow = onSyncNow,
+                onOpenWeb = onOpenSyncWeb,
+                onLogout = onLogoutSync
+            )
         }
     }
 }
@@ -572,10 +641,17 @@ private fun InlineNoteCard(
 ) {
     val strings = LocalStrings.current
     val bodyFocusRequester = remember { FocusRequester() }
-    val initialBody = remember(note.id) {
+    val latestBody = remember(note.title, note.content) {
         listOf(note.title.trim(), note.content).filter { it.isNotBlank() }.joinToString("\n")
     }
-    var draftContent by remember(note.id) { mutableStateOf(initialBody) }
+    var draftContent by remember(note.id) { mutableStateOf(latestBody) }
+    var isFocused by remember(note.id) { mutableStateOf(false) }
+
+    LaunchedEffect(latestBody, isFocused) {
+        if (!isFocused && draftContent != latestBody) {
+            draftContent = latestBody
+        }
+    }
 
     LaunchedEffect(requestFocus) {
         if (requestFocus) {
@@ -621,7 +697,10 @@ private fun InlineNoteCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(bodyFocusRequester)
-                        .onFocusChanged { state -> onFocusChanged(state.isFocused) }
+                        .onFocusChanged { state ->
+                            isFocused = state.isFocused
+                            onFocusChanged(state.isFocused)
+                        }
                 )
             }
 
