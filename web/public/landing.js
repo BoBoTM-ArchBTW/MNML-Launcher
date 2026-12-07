@@ -15,28 +15,11 @@ const I18N = {
     specFree: "Zdarma & Open-Source",
     specNoAds: "0 reklam",
     specOta: "Vestavěné OTA aktualizace",
-    mockWeather: "14° · Praha · Jasno",
-    mockEvent: "15:30 Káva s týmem",
-    appPhone: "Telefon",
-    appMessages: "Zprávy",
-    appCamera: "Fotoaparát",
-    qsTorch: "Svítilna",
-    qsDnd: "Nerušit",
-    qsSilent: "Ticho",
-    mockNotesTitle: "Poznámky",
-    mockTask1: "Koupit kávu",
-    mockTask2: "Poslat fakturu",
-    mockTask3: "Nabít sluchátka",
-    mockQuickNotes: "RYCHLÉ POZNÁMKY",
-    mockNoteBody: "Nápady na víkend: hory, film a otestovat nový MNML.",
-    mockPagesTitle: "Mini hry · 2048",
-    pageCalc: "Kalkulačka",
-    pageTimer: "Časovač",
-    pageHabits: "Návyky",
-    pageCompass: "Kompas",
     tabHome: "Plocha",
     tabNotes: "Poznámky",
-    tabPages: "Stránky",
+    tabSearch: "Hledání",
+    tabWeather: "Počasí",
+    tabGames: "Mini hry",
     featuresKicker: "FUNKCE",
     featuresTitle: "Všechno podstatné. Nic navíc.",
     feat1Title: "Ovládání jednou rukou",
@@ -114,28 +97,11 @@ const I18N = {
     specFree: "Free & Open-Source",
     specNoAds: "0 ads",
     specOta: "Built-in OTA updates",
-    mockWeather: "14° · Prague · Clear",
-    mockEvent: "15:30 Team coffee",
-    appPhone: "Phone",
-    appMessages: "Messages",
-    appCamera: "Camera",
-    qsTorch: "Flashlight",
-    qsDnd: "DND",
-    qsSilent: "Silent",
-    mockNotesTitle: "Notes",
-    mockTask1: "Buy coffee",
-    mockTask2: "Send invoice",
-    mockTask3: "Charge earbuds",
-    mockQuickNotes: "QUICK NOTES",
-    mockNoteBody: "Weekend ideas: hiking, movie night, and testing the new MNML.",
-    mockPagesTitle: "Mini Games · 2048",
-    pageCalc: "Calculator",
-    pageTimer: "Timer",
-    pageHabits: "Habits",
-    pageCompass: "Compass",
     tabHome: "Home",
     tabNotes: "Notes",
-    tabPages: "Pages",
+    tabSearch: "Search",
+    tabWeather: "Weather",
+    tabGames: "Mini Games",
     featuresKicker: "FEATURES",
     featuresTitle: "Everything essential. Nothing extra.",
     feat1Title: "Built for one hand",
@@ -197,16 +163,21 @@ const I18N = {
   }
 };
 
+const SCREEN_ORDER = ["home", "notes", "search", "weather", "games"];
+let activeScreen = "home";
 let lang = localStorage.getItem("mnml_lang") || (navigator.language?.toLowerCase().startsWith("cs") ? "cs" : "en");
 
 const btnLang = document.getElementById("btn-lang");
-const phoneClock = document.getElementById("phone-clock");
-const phoneStatusTime = document.getElementById("phone-status-time");
-const phoneDate = document.getElementById("phone-date");
+const phoneFrame = document.getElementById("phone-frame");
 const heroDownloadBtn = document.getElementById("hero-download-btn");
 const navDownloadBtn = document.getElementById("nav-download-btn");
 const versionTag = document.getElementById("version-tag");
 const footerReleasesLink = document.getElementById("footer-releases-link");
+
+const tabs = [...document.querySelectorAll(".preview-tab")];
+const screens = Object.fromEntries(
+  SCREEN_ORDER.map((id) => [id, document.getElementById(`screen-${id}`)])
+);
 
 function applyLanguage() {
   const dict = I18N[lang] || I18N.cs;
@@ -222,27 +193,25 @@ function applyLanguage() {
       node.textContent = dict[key];
     }
   });
-
-  updatePhoneClock();
 }
 
-function updatePhoneClock() {
-  const now = new Date();
-  const hh = String(now.getHours()).padStart(2, "0");
-  const mm = String(now.getMinutes()).padStart(2, "0");
-  const timeStr = `${hh}:${mm}`;
-  if (phoneClock) phoneClock.textContent = timeStr;
-  if (phoneStatusTime) phoneStatusTime.textContent = timeStr;
+function setActiveScreen(target) {
+  if (!screens[target]) return;
+  activeScreen = target;
+  tabs.forEach((btn) => {
+    const isActive = btn.dataset.screen === target;
+    btn.classList.toggle("active", isActive);
+    btn.setAttribute("aria-selected", String(isActive));
+  });
+  SCREEN_ORDER.forEach((key) => {
+    screens[key]?.classList.toggle("active", key === target);
+  });
+}
 
-  if (phoneDate) {
-    const locale = lang === "cs" ? "cs-CZ" : "en-US";
-    const formatted = new Intl.DateTimeFormat(locale, {
-      weekday: "long",
-      day: "numeric",
-      month: "long"
-    }).format(now);
-    phoneDate.textContent = formatted.charAt(0).toUpperCase() + formatted.slice(1);
-  }
+function stepScreen(delta) {
+  const idx = SCREEN_ORDER.indexOf(activeScreen);
+  const next = SCREEN_ORDER[(idx + delta + SCREEN_ORDER.length) % SCREEN_ORDER.length];
+  setActiveScreen(next);
 }
 
 btnLang.addEventListener("click", () => {
@@ -251,44 +220,32 @@ btnLang.addEventListener("click", () => {
   applyLanguage();
 });
 
-// Interactive preview tab switching
-const tabs = document.querySelectorAll(".preview-tab");
-const pages = {
-  home: document.getElementById("screen-home"),
-  notes: document.getElementById("screen-notes"),
-  pages: document.getElementById("screen-pages")
-};
-
 tabs.forEach((tab) => {
-  tab.addEventListener("click", () => {
-    const target = tab.dataset.screen;
-    tabs.forEach((btn) => {
-      const isActive = btn === tab;
-      btn.classList.toggle("active", isActive);
-      btn.setAttribute("aria-selected", String(isActive));
-    });
-    Object.entries(pages).forEach(([key, el]) => {
-      el?.classList.toggle("active", key === target);
-    });
-  });
+  tab.addEventListener("click", () => setActiveScreen(tab.dataset.screen));
 });
 
-// Interactive mock Quick Settings pills
-document.querySelectorAll(".qs-pill").forEach((pill) => {
-  pill.addEventListener("click", () => {
-    const next = !pill.classList.contains("active");
-    pill.classList.toggle("active", next);
-    pill.setAttribute("aria-pressed", String(next));
-  });
-});
-
-// Interactive mock checklist inside phone preview
-document.querySelectorAll(".mock-check-item").forEach((item) => {
-  item.addEventListener("click", () => {
-    const checked = item.dataset.checked === "true";
-    item.dataset.checked = String(!checked);
-  });
-});
+// Tap or swipe horizontally on the phone frame to browse screenshots
+let touchStartX = null;
+phoneFrame?.addEventListener(
+  "touchstart",
+  (e) => {
+    touchStartX = e.touches[0]?.clientX ?? null;
+  },
+  { passive: true }
+);
+phoneFrame?.addEventListener(
+  "touchend",
+  (e) => {
+    if (touchStartX == null) return;
+    const dx = (e.changedTouches[0]?.clientX ?? touchStartX) - touchStartX;
+    touchStartX = null;
+    if (Math.abs(dx) > 36) {
+      stepScreen(dx < 0 ? 1 : -1);
+    }
+  },
+  { passive: true }
+);
+phoneFrame?.addEventListener("click", () => stepScreen(1));
 
 // Auto-update latest stable APK download link from /api/latest-release
 async function refreshLatestRelease() {
@@ -309,6 +266,4 @@ async function refreshLatestRelease() {
 }
 
 applyLanguage();
-updatePhoneClock();
-setInterval(updatePhoneClock, 15000);
 refreshLatestRelease();
