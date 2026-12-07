@@ -14,10 +14,9 @@ Minimalist Pure B&W web app + serverless two-way sync API for **MNML Launcher** 
    - Pick either free **Upstash Redis** *or* free **Neon Postgres** — both are auto-detected automatically with zero manual config.
    - Trigger one **Redeploy** so the new environment variables take effect.
 
-3. **Connect MNML Launcher on Your Phone**
-   - Open the **Notes** page in MNML Launcher and tap the **Cloud** icon in the top-right corner.
-   - Enter your Vercel URL (e.g. `https://mnml-notes.vercel.app`), create a **username + password**, and tap **Create account & sync**.
-   - Sign in with the same username + password on your Vercel URL from any browser!
+3. **Connect Custom Domains (Single Vercel Project)**
+   - `mnml.havrda.dev` → serves the **MNML Notes** companion (`public/index.html`)
+   - `mnml-launcher.havrda.dev` → automatically serves the **MNML Launcher Showcase** (`public/landing.html`) via the host rewrite in `vercel.json` — just add `mnml-launcher.havrda.dev` in Vercel **Settings → Domains** on the same project!
 
 ## Local Development & Tests
 

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
+import http from "node:http";
 import path from "node:path";
 import { mergeSnapshots } from "../api/_lib/merge.mjs";
 import { createAppServer } from "../dev-server.mjs";
@@ -129,11 +130,49 @@ test("full HTTP auth + two-way sync flow works with Bearer token and session coo
     assert.equal(pulled.checklist.find((i) => i.id === "t1")?.checked, true);
     assert.equal(pulled.notes[0].content, "Hello from Nothing Phone + PC");
 
-    // 7. Static index.html serves cleanly
+    // 7. Static index.html serves cleanly with launcher CTA
     const htmlRes = await fetch(`${baseUrl}/`);
     assert.equal(htmlRes.status, 200);
     const html = await htmlRes.text();
     assert.ok(html.includes("MNML"));
+    assert.ok(html.includes("https://mnml-launcher.havrda.dev"));
+    assert.ok(html.includes("Ještě nemáš MNML?"));
+
+    // 8. Host mnml-launcher.havrda.dev serves landing.html showcase
+    const landingHtml = await new Promise((resolve, reject) => {
+      http
+        .get(
+          {
+            hostname: "127.0.0.1",
+            port,
+            path: "/",
+            headers: { Host: "mnml-launcher.havrda.dev" }
+          },
+          (res) => {
+            assert.equal(res.statusCode, 200);
+            let body = "";
+            res.setEncoding("utf8");
+            res.on("data", (chunk) => (body += chunk));
+            res.on("end", () => resolve(body));
+          }
+        )
+        .on("error", reject);
+    });
+    assert.ok(landingHtml.includes("MNML Launcher"));
+    assert.ok(landingHtml.includes("landing.css"));
+
+    // 9. Clean URL /landing also serves landing.html
+    const cleanLandingRes = await fetch(`${baseUrl}/landing`);
+    assert.equal(cleanLandingRes.status, 200);
+    assert.ok((await cleanLandingRes.text()).includes("landing.css"));
+
+    // 10. /api/latest-release returns valid APK URL
+    const relRes = await fetch(`${baseUrl}/api/latest-release`);
+    assert.equal(relRes.status, 200);
+    const rel = await relRes.json();
+    assert.equal(rel.ok, true);
+    assert.match(rel.version, /^v\d+\.\d+\.\d+$/);
+    assert.ok(rel.apkUrl.endsWith(`.apk`));
   } finally {
     server.close();
     await fs.rm(LOCAL_DATA_FILE, { force: true });

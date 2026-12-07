@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import healthHandler from "./api/health.mjs";
+import latestReleaseHandler from "./api/latest-release.mjs";
 import registerHandler from "./api/auth/register.mjs";
 import loginHandler from "./api/auth/login.mjs";
 import logoutHandler from "./api/auth/logout.mjs";
@@ -25,6 +26,7 @@ const MIME_TYPES = {
 
 const API_ROUTES = {
   "/api/health": healthHandler,
+  "/api/latest-release": latestReleaseHandler,
   "/api/auth/register": registerHandler,
   "/api/auth/login": loginHandler,
   "/api/auth/logout": logoutHandler,
@@ -34,6 +36,7 @@ const API_ROUTES = {
 
 export function createAppServer() {
   return http.createServer(async (req, res) => {
+    const rawHost = (req.headers.host || "localhost").split(":")[0].toLowerCase();
     const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
     const pathname = url.pathname;
 
@@ -48,7 +51,16 @@ export function createAppServer() {
       return;
     }
 
-    const relPath = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
+    let relPath;
+    if (pathname === "/") {
+      relPath = rawHost === "mnml-launcher.havrda.dev" ? "landing.html" : "index.html";
+    } else {
+      relPath = pathname.replace(/^\/+/, "");
+      if (!path.extname(relPath)) {
+        relPath = `${relPath}.html`;
+      }
+    }
+
     const safePath = path.normalize(path.join(PUBLIC_DIR, relPath));
     if (!safePath.startsWith(PUBLIC_DIR)) {
       res.statusCode = 403;
@@ -73,6 +85,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const port = Number(process.env.PORT) || 3000;
   const server = createAppServer();
   server.listen(port, "127.0.0.1", () => {
-    console.log(`MNML Notes dev server running at http://127.0.0.1:${port}`);
+    console.log(`MNML web dev server running at http://127.0.0.1:${port}`);
   });
 }

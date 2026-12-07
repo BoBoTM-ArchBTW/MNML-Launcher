@@ -1,6 +1,7 @@
 const I18N = {
   cs: {
     brandSub: "Poznámky",
+    noMnmlYet: "Ještě nemáš MNML?",
     authHeading: "MNML Poznámky",
     authSubtitle: "Přihlas se stejným jménem a heslem jako v MNML Launcheru.",
     signIn: "Přihlásit se",
@@ -41,6 +42,7 @@ const I18N = {
   },
   en: {
     brandSub: "Notes",
+    noMnmlYet: "Don't have MNML?",
     authHeading: "MNML Notes",
     authSubtitle: "Sign in with the same username and password you use in MNML Launcher.",
     signIn: "Sign in",

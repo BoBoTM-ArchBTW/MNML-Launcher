@@ -36,6 +36,13 @@
             </svg>
           </button>
 
+          <a
+            id="link-get-mnml-top"
+            class="ghost-btn launcher-link-btn"
+            href="https://mnml-launcher.havrda.dev"
+            data-i18n="noMnmlYet"
+          >Ještě nemáš MNML?</a>
+
           <button id="btn-lang" class="chip-btn" type="button" title="Switch language">CZ</button>
 
           <div id="user-menu" class="user-menu hidden">
@@ -58,74 +65,85 @@
     <main class="main-wrap" role="main">
       <!-- Auth View -->
       <section id="auth-view" class="auth-stage" aria-labelledby="auth-heading">
-        <div class="auth-card">
-          <div class="auth-header">
-            <h1 id="auth-heading" class="auth-title" data-i18n="authHeading">MNML Poznámky</h1>
-            <p class="auth-subtitle" data-i18n="authSubtitle">
-              Přihlas se stejným jménem a heslem jako v MNML Launcheru.
+        <div class="auth-stack">
+          <div class="auth-card">
+            <div class="auth-header">
+              <h1 id="auth-heading" class="auth-title" data-i18n="authHeading">MNML Poznámky</h1>
+              <p class="auth-subtitle" data-i18n="authSubtitle">
+                Přihlas se stejným jménem a heslem jako v MNML Launcheru.
+              </p>
+            </div>
+
+            <div class="segmented" role="tablist" aria-label="Auth mode">
+              <button id="tab-login" class="seg-btn active" type="button" role="tab" aria-selected="true" data-i18n="signIn">
+                Přihlásit se
+              </button>
+              <button id="tab-register" class="seg-btn" type="button" role="tab" aria-selected="false" data-i18n="createAccount">
+                Vytvořit účet
+              </button>
+            </div>
+
+            <form id="auth-form" class="auth-form" autocomplete="on" novalidate>
+              <div class="field">
+                <label for="input-username" class="field-label" data-i18n="usernameLabel">Uživatelské jméno</label>
+                <input
+                  id="input-username"
+                  name="username"
+                  type="text"
+                  class="text-input"
+                  autocomplete="username"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  minlength="3"
+                  maxlength="32"
+                  placeholder="napr. jakub"
+                  required
+                />
+              </div>
+
+              <div class="field">
+                <label for="input-password" class="field-label" data-i18n="passwordLabel">Heslo</label>
+                <div class="password-wrap">
+                  <input
+                    id="input-password"
+                    name="password"
+                    type="password"
+                    class="text-input"
+                    autocomplete="current-password"
+                    minlength="6"
+                    maxlength="128"
+                    placeholder="••••••••"
+                    required
+                  />
+                  <button id="btn-toggle-pw" class="pw-toggle" type="button" aria-label="Zobrazit heslo">
+                    <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+                      <circle cx="12" cy="12" r="3" />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+
+              <p id="auth-error" class="form-error hidden" role="alert"></p>
+
+              <button id="btn-auth-submit" class="primary-btn" type="submit" data-i18n="signIn">
+                Přihlásit se
+              </button>
+            </form>
+
+            <p class="auth-footnote" data-i18n="authFootnote">
+              Účet si můžeš vytvořit tady nebo přímo na stránce Poznámky v MNML Launcheru.
             </p>
           </div>
 
-          <div class="segmented" role="tablist" aria-label="Auth mode">
-            <button id="tab-login" class="seg-btn active" type="button" role="tab" aria-selected="true" data-i18n="signIn">
-              Přihlásit se
-            </button>
-            <button id="tab-register" class="seg-btn" type="button" role="tab" aria-selected="false" data-i18n="createAccount">
-              Vytvořit účet
-            </button>
-          </div>
-
-          <form id="auth-form" class="auth-form" autocomplete="on" novalidate>
-            <div class="field">
-              <label for="input-username" class="field-label" data-i18n="usernameLabel">Uživatelské jméno</label>
-              <input
-                id="input-username"
-                name="username"
-                type="text"
-                class="text-input"
-                autocomplete="username"
-                autocapitalize="none"
-                spellcheck="false"
-                minlength="3"
-                maxlength="32"
-                placeholder="napr. jakub"
-                required
-              />
-            </div>
-
-            <div class="field">
-              <label for="input-password" class="field-label" data-i18n="passwordLabel">Heslo</label>
-              <div class="password-wrap">
-                <input
-                  id="input-password"
-                  name="password"
-                  type="password"
-                  class="text-input"
-                  autocomplete="current-password"
-                  minlength="6"
-                  maxlength="128"
-                  placeholder="••••••••"
-                  required
-                />
-                <button id="btn-toggle-pw" class="pw-toggle" type="button" aria-label="Zobrazit heslo">
-                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
-                    <circle cx="12" cy="12" r="3" />
-                  </svg>
-                </button>
-              </div>
-            </div>
-
-            <p id="auth-error" class="form-error hidden" role="alert"></p>
-
-            <button id="btn-auth-submit" class="primary-btn" type="submit" data-i18n="signIn">
-              Přihlásit se
-            </button>
-          </form>
-
-          <p class="auth-footnote" data-i18n="authFootnote">
-            Účet si můžeš vytvořit tady nebo přímo na stránce Poznámky v MNML Launcheru.
-          </p>
+          <a
+            id="link-get-mnml-auth"
+            class="auth-launcher-cta"
+            href="https://mnml-launcher.havrda.dev"
+          >
+            <span data-i18n="noMnmlYet">Ještě nemáš MNML?</span>
+            <span class="auth-launcher-cta-arrow" aria-hidden="true">→</span>
+          </a>
         </div>
       </section>
 

@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MNML Launcher — Minimalistický Android launcher</title>
+  <meta name="description" content="Čistě černobílý Android launcher bez reklam a rušení. Rychlé ovládání jednou rukou, vlastní stránky, mini hry a obousměrná synchronizace poznámek s webem." />
+  <meta name="theme-color" content="#060607" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/landing.css" />
+</head>
+<body>
+  <div class="site-shell">
+    <!-- Top Bar -->
+    <header class="topbar" role="banner">
+      <div class="topbar-inner">
+        <a class="brand" href="#top" aria-label="MNML Launcher">
+          <span class="brand-name">MNML</span>
+        </a>
+
+        <nav class="topnav" aria-label="Navigace">
+          <a href="#features" class="nav-link" data-i18n="navFeatures">Funkce</a>
+          <a href="#pages" class="nav-link" data-i18n="navPages">Stránky</a>
+          <a href="#cloud" class="nav-link" data-i18n="navCloud">Cloud Poznámky</a>
+          <a href="#install" class="nav-link" data-i18n="navInstall">Instalace</a>
+        </nav>
+
+        <div class="topbar-controls">
+          <button id="btn-lang" class="chip-btn" type="button" title="Switch language">CZ</button>
+          <a class="ghost-btn" href="https://mnml.havrda.dev" data-i18n="openNotesBtn">Poznámky</a>
+          <a id="nav-download-btn" class="solid-sm-btn" href="https://github.com/BoBoTM-ArchBTW/MNML-Launcher/releases/download/v1.4.0/MNML-v1.4.0.apk" data-i18n="navDownload">Stáhnout</a>
+        </div>
+      </div>
+    </header>
+
+    <main id="top" role="main">
+      <!-- Hero -->
+      <section class="hero section-wrap">
+        <div class="hero-copy">
+          <p class="eyebrow" data-i18n="heroEyebrow">ANDROID LAUNCHER · PURE MONOCHROME</p>
+          <h1 class="hero-title" data-i18n="heroTitle">Čistá plocha.<br />Nulový šum.</h1>
+          <p class="hero-subtitle" data-i18n="heroSubtitle">
+            Minimalistický černobílý launcher postavený pro rychlost jednou rukou. Oboustranná abecední lišta, počasí, kalendář, přehrávač hudby, vlastní stránky a poznámky synchronizované s webem.
+          </p>
+
+          <div class="hero-cta-row">
+            <a id="hero-download-btn" class="primary-cta" href="https://github.com/BoBoTM-ArchBTW/MNML-Launcher/releases/download/v1.4.0/MNML-v1.4.0.apk">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" y1="15" x2="12" y2="3" />
+              </svg>
+              <span id="hero-download-label" data-i18n="downloadApk">Stáhnout APK</span>
+              <span id="version-tag" class="version-inline">v1.4.0</span>
+            </a>
+
+            <a id="github-link" class="secondary-cta" href="https://github.com/BoBoTM-ArchBTW/MNML-Launcher" target="_blank" rel="noopener noreferrer">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+                <path d="M12 2C6.48 2 2 6.58 2 12.26c0 4.53 2.87 8.37 6.84 9.73.5.09.68-.22.68-.49 0-.24-.01-.88-.01-1.73-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.5-1.11-1.5-.91-.64.07-.63.07-.63 1 .07 1.53 1.05 1.53 1.05.9 1.57 2.35 1.12 2.92.85.09-.66.35-1.12.63-1.38-2.22-.26-4.56-1.14-4.56-5.06 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.71 0 0 .84-.27 2.75 1.05A9.38 9.38 0 0 1 12 6.84c.85 0 1.71.12 2.51.35 1.91-1.32 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.63 1.03 2.75 0 3.93-2.34 4.8-4.57 5.05.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.82 0 .27.18.59.69.49A10.26 10.26 0 0 0 22 12.26C22 6.58 17.52 2 12 2Z" />
+              </svg>
+              <span>GitHub</span>
+            </a>
+          </div>
+
+          <div class="hero-specs" aria-label="Specifikace">
+            <span data-i18n="specAndroid">Android 9+</span>
+            <span class="spec-sep" aria-hidden="true">·</span>
+            <span data-i18n="specFree">Zdarma &amp; Open-Source</span>
+            <span class="spec-sep" aria-hidden="true">·</span>
+            <span data-i18n="specNoAds">0 reklam</span>
+            <span class="spec-sep" aria-hidden="true">·</span>
+            <span data-i18n="specOta">Vestavěné OTA aktualizace</span>
+          </div>
+        </div>
+
+        <!-- Interactive Live Phone Preview -->
+        <div class="hero-visual">
+          <div class="phone-frame" aria-label="Interaktivní náhled MNML Launcheru">
+            <div class="phone-notch" aria-hidden="true"></div>
+
+            <div class="phone-status">
+              <span id="phone-status-time">12:00</span>
+              <div class="phone-status-right">
+                <span>5G</span>
+                <span>92%</span>
+              </div>
+            </div>
+
+            <div class="phone-screen">
+              <!-- Phone Page 1: Home -->
+              <div id="screen-home" class="phone-page active">
+                <div class="home-clock-block">
+                  <div id="phone-clock" class="home-clock">12:00</div>
+                  <div id="phone-date" class="home-date">Pondělí, 7. prosince</div>
+                  <div class="home-glance">
+                    <span data-i18n="mockWeather">14° · Praha · Jasno</span>
+                    <span class="glance-sep">·</span>
+                    <span data-i18n="mockEvent">15:30 Káva s týmem</span>
+                  </div>
+                </div>
+
+                <div class="home-body">
+                  <ul class="fav-list">
+                    <li class="fav-item"><span class="fav-dot"></span><span data-i18n="appPhone">Telefon</span></li>
+                    <li class="fav-item"><span class="fav-dot"></span><span data-i18n="appMessages">Zprávy</span></li>
+                    <li class="fav-item"><span class="fav-dot"></span><span data-i18n="appCamera">Fotoaparát</span></li>
+                    <li class="fav-item"><span class="fav-dot"></span><span>Spotify</span></li>
+                    <li class="fav-item"><span class="fav-dot"></span><span>Chrome</span></li>
+                  </ul>
+
+                  <div class="az-rail" aria-hidden="true">
+                    <span>A</span><span>C</span><span>F</span><span>G</span><span>M</span><span>N</span><span>P</span><span>S</span><span>T</span><span>Z</span>
+                  </div>
+                </div>
+
+                <div class="home-quick-row">
+                  <button id="mock-torch" class="qs-pill" type="button" aria-pressed="false">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6c0 2-2 2-2 4v10a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2V10c0-2-2-2-2-4V2h12Z"/><line x1="6" y1="6" x2="18" y2="6"/></svg>
+                    <span data-i18n="qsTorch">Svítilna</span>
+                  </button>
+                  <button id="mock-dnd" class="qs-pill" type="button" aria-pressed="false">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+                    <span data-i18n="qsDnd">Nerušit</span>
+                  </button>
+                  <button id="mock-silent" class="qs-pill" type="button" aria-pressed="false">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-9.33-5"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/><line x1="2" y1="2" x2="22" y2="22"/><path d="M6.26 6.26A5.86 5.86 0 0 0 6 8c0 7-3 9-3 9h14"/></svg>
+                    <span data-i18n="qsSilent">Ticho</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Phone Page 2: Notes -->
+              <div id="screen-notes" class="phone-page">
+                <div class="phone-page-header">
+                  <span data-i18n="mockNotesTitle">Poznámky</span>
+                  <span class="phone-cloud-badge" title="mnml.havrda.dev">
+                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>
+                  </span>
+                </div>
+
+                <div class="mock-card">
+                  <div class="mock-card-label">CHECKLIST</div>
+                  <ul id="mock-checklist" class="mock-check-list">
+                    <li class="mock-check-item" data-checked="true">
+                      <span class="mock-circle"></span>
+                      <span data-i18n="mockTask1">Koupit kávu</span>
+                    </li>
+                    <li class="mock-check-item" data-checked="false">
+                      <span class="mock-circle"></span>
+                      <span data-i18n="mockTask2">Poslat fakturu</span>
+                    </li>
+                    <li class="mock-check-item" data-checked="false">
+                      <span class="mock-circle"></span>
+                      <span data-i18n="mockTask3">Nabít sluchátka</span>
+                    </li>
+                  </ul>
+                </div>
+
+                <div class="mock-card mock-note-card">
+                  <div class="mock-card-label" data-i18n="mockQuickNotes">RYCHLÉ POZNÁMKY</div>
+                  <p class="mock-note-text" data-i18n="mockNoteBody">Nápady na víkend: hory, film a otestovat nový MNML.</p>
+                  <div class="mock-sync-line">mnml.havrda.dev · synced</div>
+                </div>
+              </div>
+
+              <!-- Phone Page 3: Pages -->
+              <div id="screen-pages" class="phone-page">
+                <div class="phone-page-header">
+                  <span data-i18n="mockPagesTitle">Mini hry · 2048</span>
+                </div>
+                <div class="mock-2048" aria-label="2048 preview">
+                  <div class="tile t2">2</div>
+                  <div class="tile t4">4</div>
+                  <div class="tile t16">16</div>
+                  <div class="tile t0"></div>
+                  <div class="tile t8">8</div>
+                  <div class="tile t64">64</div>
+                  <div class="tile t32">32</div>
+                  <div class="tile t2">2</div>
+                  <div class="tile t0"></div>
+                  <div class="tile t16">16</div>
+                  <div class="tile t128">128</div>
+                  <div class="tile t4">4</div>
+                  <div class="tile t2">2</div>
+                  <div class="tile t0"></div>
+                  <div class="tile t8">8</div>
+                  <div class="tile t256">256</div>
+                </div>
+                <div class="mock-page-pills">
+                  <span data-i18n="pageCalc">Kalkulačka</span>
+                  <span data-i18n="pageTimer">Časovač</span>
+                  <span data-i18n="pageHabits">Návyky</span>
+                  <span data-i18n="pageCompass">Kompas</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="phone-indicator" aria-hidden="true"></div>
+          </div>
+
+          <div class="preview-switcher" role="tablist" aria-label="Ukázka obrazovek">
+            <button class="preview-tab active" type="button" data-screen="home" role="tab" aria-selected="true" data-i18n="tabHome">Plocha</button>
+            <button class="preview-tab" type="button" data-screen="notes" role="tab" aria-selected="false" data-i18n="tabNotes">Poznámky</button>
+            <button class="preview-tab" type="button" data-screen="pages" role="tab" aria-selected="false" data-i18n="tabPages">Stránky</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Features Section -->
+      <section id="features" class="section-wrap section-block">
+        <div class="section-head">
+          <p class="section-kicker" data-i18n="featuresKicker">FUNKCE</p>
+          <h2 class="section-title" data-i18n="featuresTitle">Všechno podstatné. Nic navíc.</h2>
+        </div>
+
+        <div class="features-grid">
+          <article class="feature-card">
+            <h3 data-i18n="feat1Title">Ovládání jednou rukou</h3>
+            <p data-i18n="feat1Body">Oblíbené aplikace hned pod palcem, abecední lišta po obou stranách displeje a chytré vyhledávání, které upřednostní aplikace, co otevíráš nejčastěji.</p>
+          </article>
+
+          <article class="feature-card">
+            <h3 data-i18n="feat2Title">Živá domovská obrazovka</h3>
+            <p data-i18n="feat2Body">Přizpůsobitelné hodiny, počasí s vyhledáváním jakéhokoliv města (12h i 5denní předpověď), Google Kalendář, přehrávač médií a rychlé zkratky.</p>
+          </article>
+
+          <article class="feature-card">
+            <h3 data-i18n="feat3Title">Čistě černobílý styl</h3>
+            <p data-i18n="feat3Body">Automatické monochromatické ikony, podpora icon packů, kolekce minimalistických tapet a výběr prémiových písem včetně JetBrains Mono a Doto.</p>
+          </article>
+
+          <article class="feature-card">
+            <h3 data-i18n="feat4Title">Stránky s nekonečnou smyčkou</h3>
+            <p data-i18n="feat4Body">Zapni jen stránky, které skutečně používáš, přetáhni si jejich pořadí a volitelně zapni nekonečnou smyčku pro plynulé přejíždění kolem dokola.</p>
+          </article>
+
+          <article class="feature-card">
+            <h3 data-i18n="feat5Title">Poznámky v telefonu i na PC</h3>
+            <p data-i18n="feat5Body">Checklist a rychlé poznámky fungují plně offline a po přihlášení se automaticky obousměrně synchronizují s webem mnml.havrda.dev.</p>
+          </article>
+
+          <article class="feature-card">
+            <h3 data-i18n="feat6Title">Soukromí &amp; OTA aktualizace</h3>
+            <p data-i18n="feat6Body">Žádné reklamy, žádné sledování a jen absolutní minimum oprávnění. Nové verze (Stable i Beta) si launcher stáhne přímo z GitHubu.</p>
+          </article>
+        </div>
+      </section>
+
+      <!-- Modular Pages Strip -->
+      <section id="pages" class="section-wrap section-block">
+        <div class="section-head">
+          <p class="section-kicker" data-i18n="pagesKicker">MODULÁRNÍ STRÁNKY</p>
+          <h2 class="section-title" data-i18n="pagesTitle">Nástroje přímo na ploše</h2>
+          <p class="section-desc" data-i18n="pagesDesc">Všechny vestavěné stránky jsou 100% offline, bez zbytečných oprávnění a v jednotném černobílém designu.</p>
+        </div>
+
+        <div class="pages-grid">
+          <div class="page-chip">
+            <strong data-i18n="pWidgetsTitle">Widgety</strong>
+            <span data-i18n="pWidgetsDesc">4-sloupcová nekonečná plocha pro libovolné Android widgety</span>
+          </div>
+          <div class="page-chip">
+            <strong data-i18n="pNotesTitle">Poznámky &amp; Checklist</strong>
+            <span data-i18n="pNotesDesc">Úkoly s drag &amp; drop a rychlé poznámky s cloud syncem</span>
+          </div>
+          <div class="page-chip">
+            <strong data-i18n="pGamesTitle">Mini hry</strong>
+            <span data-i18n="pGamesDesc">Plynulé 2048, Had, Miny a Piškvorky s režimem soustředění</span>
+          </div>
+          <div class="page-chip">
+            <strong data-i18n="pCalcTitle">Kalkulačka</strong>
+            <span data-i18n="pCalcDesc">Rychlá vědecká i základní kalkulačka s historií výpočtů</span>
+          </div>
+          <div class="page-chip">
+            <strong data-i18n="pTimerTitle">Časovač &amp; Stopky</strong>
+            <span data-i18n="pTimerDesc">Odpočet, Pomodoro presety a stopky s mezičasy</span>
+          </div>
+          <div class="page-chip">
+            <strong data-i18n="pHabitsTitle">Denní návyky</strong>
+            <span data-i18n="pHabitsDesc">Jednoduchý tracker denních sérií bez zbytečného balastu</span>
+          </div>
+          <div class="page-chip">
+            <strong data-i18n="pConvTitle">Převodník jednotek</strong>
+            <span data-i18n="pConvDesc">Délka, hmotnost, teplota, objem, rychlost a data</span>
+          </div>
+          <div class="page-chip">
+            <strong data-i18n="pCompassTitle">Kompas &amp; Vodováha</strong>
+            <span data-i18n="pCompassDesc">Přesný kompas a dvouosá vodováha ze senzorů telefonu</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Cloud Notes Spotlight -->
+      <section id="cloud" class="section-wrap section-block">
+        <div class="spotlight-card">
+          <div class="spotlight-copy">
+            <p class="section-kicker" data-i18n="cloudKicker">CLOUD SYNCHRONIZACE</p>
+            <h2 class="spotlight-title" data-i18n="cloudTitle">Poznámky v kapse i na počítači</h2>
+            <p class="spotlight-desc" data-i18n="cloudDesc">
+              Napiš si úkol v telefonu cestou domů a odškrtni ho v prohlížeči na PC. Stačí vytvořit jméno a heslo přímo v MNML Launcheru a přihlásit se na mnml.havrda.dev.
+            </p>
+            <div class="spotlight-actions">
+              <a class="primary-cta" href="https://mnml.havrda.dev">
+                <span data-i18n="openNotesCta">Otevřít MNML Poznámky</span>
+                <span aria-hidden="true">→</span>
+              </a>
+            </div>
+          </div>
+
+          <div class="spotlight-diagram" aria-hidden="true">
+            <div class="sync-node">
+              <span class="sync-node-label" data-i18n="nodePhone">Telefon</span>
+              <span class="sync-node-sub">MNML Launcher</span>
+            </div>
+            <div class="sync-arrows">⇄</div>
+            <div class="sync-node sync-node-highlight">
+              <span class="sync-node-label" data-i18n="nodeWeb">Prohlížeč</span>
+              <span class="sync-node-sub">mnml.havrda.dev</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Install Steps -->
+      <section id="install" class="section-wrap section-block">
+        <div class="section-head">
+          <p class="section-kicker" data-i18n="installKicker">INSTALACE ZA MINUTU</p>
+          <h2 class="section-title" data-i18n="installTitle">Jak začít s MNML</h2>
+        </div>
+
+        <ol class="steps-grid">
+          <li class="step-card">
+            <span class="step-num">01</span>
+            <h3 data-i18n="step1Title">Stáhni APK</h3>
+            <p data-i18n="step1Body">Klepni na Stáhnout APK výše a ulož si nejnovější stabilní verzi přímo z GitHub Releases.</p>
+          </li>
+          <li class="step-card">
+            <span class="step-num">02</span>
+            <h3 data-i18n="step2Title">Nainstaluj v Androidu</h3>
+            <p data-i18n="step2Body">Otevři stažený soubor a potvrď instalaci. Aplikace je podepsaná stabilním klíčem pro bezproblémové aktualizace.</p>
+          </li>
+          <li class="step-card">
+            <span class="step-num">03</span>
+            <h3 data-i18n="step3Title">Nastav jako plochu</h3>
+            <p data-i18n="step3Body">Vyber MNML jako výchozí aplikaci plochy. Další verze si už launcher pohlídá sám v Nastavení → Aktualizace.</p>
+          </li>
+        </ol>
+      </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="footer" role="contentinfo">
+      <div class="footer-inner">
+        <div class="footer-brand">
+          <span class="brand-name">MNML</span>
+          <span class="footer-meta" data-i18n="footerMeta">Minimalistický Android launcher</span>
+        </div>
+        <div class="footer-links">
+          <a href="https://mnml.havrda.dev" data-i18n="footerNotes">MNML Poznámky</a>
+          <a id="footer-releases-link" href="https://github.com/BoBoTM-ArchBTW/MNML-Launcher/releases" target="_blank" rel="noopener noreferrer" data-i18n="footerReleases">Vydání (APK)</a>
+          <a href="https://github.com/BoBoTM-ArchBTW/MNML-Launcher" target="_blank" rel="noopener noreferrer">GitHub</a>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <script src="/landing.js" type="module"></script>
+</body>
+</html>
