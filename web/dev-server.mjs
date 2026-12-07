@@ -53,7 +53,7 @@ export function createAppServer() {
 
     let relPath;
     if (pathname === "/") {
-      relPath = rawHost === "mnml-launcher.havrda.dev" ? "landing.html" : "index.html";
+      relPath = rawHost === "mnml-launcher.havrda.dev" ? "landing.html" : "notes.html";
     } else {
       relPath = pathname.replace(/^\/+/, "");
       if (!path.extname(relPath)) {

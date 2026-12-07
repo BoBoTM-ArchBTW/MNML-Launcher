@@ -11,6 +11,10 @@
         }
       ],
       "destination": "/landing.html"
+    },
+    {
+      "source": "/",
+      "destination": "/notes.html"
     }
   ],
   "headers": [
