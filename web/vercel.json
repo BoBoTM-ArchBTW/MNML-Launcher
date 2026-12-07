@@ -10,11 +10,11 @@
           "value": "mnml-launcher.havrda.dev"
         }
       ],
-      "destination": "/landing.html"
+      "destination": "/landing"
     },
     {
       "source": "/",
-      "destination": "/notes.html"
+      "destination": "/notes"
     }
   ],
   "headers": [
