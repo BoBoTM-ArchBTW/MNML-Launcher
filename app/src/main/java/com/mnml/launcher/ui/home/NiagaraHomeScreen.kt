@@ -140,6 +140,7 @@ fun NiagaraHomeScreen(
     onMediaPrevious: () -> Unit,
     onMediaPlayPause: () -> Unit,
     onMediaNext: () -> Unit,
+    onMediaSeekTo: (Long) -> Unit,
     onDismissMedia: () -> Unit,
     onSwipingMediaChanged: (Boolean) -> Unit,
     onQuickSettingClick: (QuickSettingTile) -> Unit,
@@ -209,6 +210,7 @@ fun NiagaraHomeScreen(
                         onMediaPrevious = onMediaPrevious,
                         onMediaPlayPause = onMediaPlayPause,
                         onMediaNext = onMediaNext,
+                        onMediaSeekTo = onMediaSeekTo,
                         onDismissMedia = onDismissMedia,
                         onSwipingMediaChanged = onSwipingMediaChanged,
                         onQuickSettingClick = onQuickSettingClick,
@@ -313,6 +315,7 @@ private fun FavoritesHomeContent(
     onMediaPrevious: () -> Unit,
     onMediaPlayPause: () -> Unit,
     onMediaNext: () -> Unit,
+    onMediaSeekTo: (Long) -> Unit,
     onDismissMedia: () -> Unit,
     onSwipingMediaChanged: (Boolean) -> Unit,
     onQuickSettingClick: (QuickSettingTile) -> Unit,
@@ -505,6 +508,7 @@ private fun FavoritesHomeContent(
                                     onPrevious = onMediaPrevious,
                                     onPlayPause = onMediaPlayPause,
                                     onNext = onMediaNext,
+                                    onSeekTo = onMediaSeekTo,
                                     onDismiss = onDismissMedia,
                                     onSwipingChanged = onSwipingMediaChanged
                                 )

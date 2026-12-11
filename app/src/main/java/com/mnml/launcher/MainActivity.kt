@@ -429,6 +429,7 @@ private fun MnmlLauncherRoot(
                             onMediaPrevious = viewModel::mediaPrevious,
                             onMediaPlayPause = viewModel::mediaPlayPause,
                             onMediaNext = viewModel::mediaNext,
+                            onMediaSeekTo = viewModel::mediaSeekTo,
                             onDismissMedia = viewModel::dismissMedia,
                             onSwipingMediaChanged = { swiping -> isSwipingMediaCard = swiping },
                             onQuickSettingClick = viewModel::onQuickSettingClick,

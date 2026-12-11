@@ -1088,6 +1088,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         MnmlMediaController.skipToNext()
     }
 
+    fun mediaSeekTo(positionMs: Long) {
+        MnmlMediaController.seekTo(positionMs)
+    }
+
     fun dismissMedia() {
         MnmlMediaController.dismissCurrentMedia()
     }

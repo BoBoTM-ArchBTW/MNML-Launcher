@@ -1,5 +1,6 @@
 package com.mnml.launcher.data.media
 
+import android.app.ActivityOptions
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -8,8 +9,10 @@ import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
@@ -17,6 +20,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.ConcurrentHashMap
 
 @Immutable
 data class ActiveMediaState(
@@ -24,8 +28,23 @@ data class ActiveMediaState(
     val artist: String,
     val albumArt: ImageBitmap?,
     val isPlaying: Boolean,
-    val packageName: String
-)
+    val packageName: String,
+    val appName: String = "",
+    val durationMs: Long = 0L,
+    val positionMs: Long = 0L,
+    val positionUpdateElapsedMs: Long = 0L,
+    val playbackSpeed: Float = 1f,
+    val canSeek: Boolean = false
+) {
+    fun currentPositionMs(nowElapsedMs: Long = SystemClock.elapsedRealtime()): Long {
+        if (durationMs <= 0L) return 0L
+        val base = positionMs.coerceIn(0L, durationMs)
+        if (!isPlaying || positionUpdateElapsedMs <= 0L) return base
+        val elapsed = (nowElapsedMs - positionUpdateElapsedMs).coerceAtLeast(0L)
+        val speed = if (playbackSpeed > 0f) playbackSpeed else 1f
+        return (base + (elapsed * speed).toLong()).coerceIn(0L, durationMs)
+    }
+}
 
 /**
  * Observes active Android MediaSessions via [MnmlMediaNotificationListener] so MNML can
@@ -39,6 +58,8 @@ object MnmlMediaController {
 
     private val _activeMedia = MutableStateFlow<ActiveMediaState?>(null)
     val activeMedia: StateFlow<ActiveMediaState?> = _activeMedia.asStateFlow()
+
+    private val appLabelCache = ConcurrentHashMap<String, String>()
 
     @Volatile
     private var appContext: Context? = null
@@ -193,6 +214,18 @@ object MnmlMediaController {
         runCatching { currentController?.transportControls?.skipToNext() }
     }
 
+    fun seekTo(positionMs: Long) {
+        val clamped = positionMs.coerceAtLeast(0L)
+        runCatching { currentController?.transportControls?.seekTo(clamped) }
+        val current = _activeMedia.value ?: return
+        if (current.durationMs > 0L) {
+            _activeMedia.value = current.copy(
+                positionMs = clamped.coerceIn(0L, current.durationMs),
+                positionUpdateElapsedMs = SystemClock.elapsedRealtime()
+            )
+        }
+    }
+
     /**
      * Dismisses the media card like swiping away an Android media notification:
      * pauses playback if currently playing and hides this track until a new track starts or playback resumes.
@@ -211,23 +244,62 @@ object MnmlMediaController {
         _activeMedia.value = null
     }
 
+    /**
+     * Reliably opens the app currently playing media on Android 9 through Android 15.
+     * Launches the source package directly via PackageManager first (avoiding Android 14/15
+     * Background Activity Launch drops on PendingIntent.send()), falling back to sessionActivity
+     * with explicit BAL opt-in if the package has no launcher activity.
+     */
     fun openActiveMediaApp(context: Context) {
-        val ctrl = currentController ?: return
-        val launchedPending = runCatching {
-            ctrl.sessionActivity?.send()
-            ctrl.sessionActivity != null
-        }.getOrDefault(false)
-        if (launchedPending) return
+        val ctrl = currentController
+        val pkg = ctrl?.packageName?.takeIf { it.isNotBlank() }
+            ?: _activeMedia.value?.packageName.orEmpty()
 
-        val pkg = ctrl.packageName
         if (pkg.isNotBlank()) {
-            runCatching {
-                context.packageManager.getLaunchIntentForPackage(pkg)?.apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    context.startActivity(this)
+            val launchedPkg = runCatching {
+                val intent = context.packageManager.getLaunchIntentForPackage(pkg)?.apply {
+                    addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+                    )
                 }
+                if (intent != null) {
+                    context.startActivity(intent)
+                    true
+                } else {
+                    false
+                }
+            }.getOrDefault(false)
+            if (launchedPkg) return
+        }
+
+        val pending = ctrl?.sessionActivity ?: return
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val opts = ActivityOptions.makeBasic()
+                    .setPendingIntentBackgroundActivityStartMode(
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                    )
+                    .toBundle()
+                pending.send(context, 0, null, null, null, null, opts)
+            } else {
+                pending.send()
             }
         }
+    }
+
+    private fun resolveAppLabel(packageName: String): String {
+        if (packageName.isBlank()) return ""
+        appLabelCache[packageName]?.let { return it }
+        val ctx = appContext ?: return ""
+        val label = runCatching {
+            val appInfo = ctx.packageManager.getApplicationInfo(packageName, 0)
+            ctx.packageManager.getApplicationLabel(appInfo)?.toString()?.trim().orEmpty()
+        }.getOrDefault("")
+        if (label.isNotEmpty()) {
+            appLabelCache[packageName] = label
+        }
+        return label
     }
 
     private fun bindBestController(controllers: List<MediaController>) {
@@ -316,12 +388,27 @@ object MnmlMediaController {
             }
         }
 
+        val playbackState = controller.playbackState
+        val durationMs = (meta?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L).coerceAtLeast(0L)
+        val positionMs = (playbackState?.position ?: 0L).coerceAtLeast(0L)
+        val updateElapsed = playbackState?.lastPositionUpdateTime?.takeIf { it > 0L }
+            ?: SystemClock.elapsedRealtime()
+        val speed = playbackState?.playbackSpeed ?: 1f
+        val canSeek = durationMs > 0L &&
+            (((playbackState?.actions ?: 0L) and PlaybackState.ACTION_SEEK_TO) != 0L)
+
         _activeMedia.value = ActiveMediaState(
             title = cleanTitle,
             artist = cleanArtist,
             albumArt = scaledArt,
             isPlaying = isPlaying,
-            packageName = controller.packageName
+            packageName = controller.packageName,
+            appName = resolveAppLabel(controller.packageName),
+            durationMs = durationMs,
+            positionMs = positionMs,
+            positionUpdateElapsedMs = updateElapsed,
+            playbackSpeed = speed,
+            canSeek = canSeek
         )
     }
 

@@ -12,6 +12,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,17 +37,27 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -57,14 +69,15 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.mnml.launcher.data.media.ActiveMediaState
 import com.mnml.launcher.ui.theme.MnmlColors
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /**
  * Minimalist B&W Media Player card shown above Favorites whenever media is active on the device.
- * Features a spinning vinyl-record album disc (pausing cleanly in place when paused or when the
- * launcher leaves RESUMED state on screen-off), centered Track Title, Artist, Prev / Play-Pause / Next
- * controls, and notification-style sideways swipe-to-dismiss.
+ * Uses a balanced editorial layout: larger spinning vinyl disc on the left, full-width Track Title,
+ * Artist + source app badge, live interactive progress bar with timestamps, larger Prev/Play-Pause/Next
+ * controls, tap-anywhere-outside-controls to open the playing app, and sideways swipe-to-dismiss.
  */
 @Composable
 fun VinylMediaPlayerCard(
@@ -73,6 +86,7 @@ fun VinylMediaPlayerCard(
     onPrevious: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
+    onSeekTo: (Long) -> Unit,
     onDismiss: () -> Unit,
     onSwipingChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
@@ -88,8 +102,35 @@ fun VinylMediaPlayerCard(
     val flingOffPx = with(density) { 380.dp.toPx() }
     val fadeDistancePx = with(density) { 210.dp.toPx() }
 
+    // Live track position ticker (strictly scoped to RESUMED so zero wakeups when screen is off)
+    var livePositionMs by remember(media.packageName, media.title, media.positionMs, media.positionUpdateElapsedMs) {
+        mutableLongStateOf(media.currentPositionMs())
+    }
+    var isScrubbingProgress by remember { mutableStateOf(false) }
+    var scrubFraction by remember { mutableFloatStateOf(0f) }
+
     LaunchedEffect(media.packageName, media.title) {
         swipeOffsetX.snapTo(0f)
+        isScrubbingProgress = false
+    }
+
+    LaunchedEffect(
+        media.isPlaying,
+        media.durationMs,
+        media.positionMs,
+        media.positionUpdateElapsedMs,
+        media.playbackSpeed,
+        lifecycleOwner
+    ) {
+        livePositionMs = media.currentPositionMs()
+        if (media.isPlaying && media.durationMs > 0L) {
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (true) {
+                    livePositionMs = media.currentPositionMs()
+                    delay(500L)
+                }
+            }
+        }
     }
 
     LaunchedEffect(media.isPlaying, lifecycleOwner) {
@@ -113,6 +154,7 @@ fun VinylMediaPlayerCard(
     }
 
     val swipeAlpha = (1f - (abs(swipeOffsetX.value) / fadeDistancePx) * 0.80f).coerceIn(0.15f, 1f)
+    val latestIsScrubbing by rememberUpdatedState(isScrubbingProgress)
 
     Row(
         modifier = modifier
@@ -134,6 +176,10 @@ fun VinylMediaPlayerCard(
                         while (true) {
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (latestIsScrubbing) {
+                                // Progress bar owns this horizontal gesture
+                                break
+                            }
                             if (!change.pressed) {
                                 if (swiping) {
                                     change.consume()
@@ -162,12 +208,15 @@ fun VinylMediaPlayerCard(
                                 break
                             }
 
+                            if (!swiping && change.isConsumed) {
+                                break
+                            }
+
                             val dx = change.position.x - startX
                             val dy = change.position.y - startY
 
                             if (!swiping) {
                                 if (abs(dy) > touchSlop && abs(dy) > abs(dx) * 1.1f) {
-                                    // Vertical scroll/swipe -> let Home LazyColumn / swipe gestures handle it
                                     break
                                 }
                                 if (abs(dx) > touchSlop && abs(dx) > abs(dy) * 1.15f) {
@@ -190,39 +239,37 @@ fun VinylMediaPlayerCard(
                     }
                 }
             }
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(24.dp))
             .background(MnmlColors.FrostedCardStrong)
-            .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(22.dp))
+            .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(24.dp))
             .clickable(onClick = onOpenMediaApp)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Spinning Vinyl Record Disc with Album Art + Center Spindle Hole
+        // Larger Spinning Vinyl Record Disc with Album Art + Center Spindle Hole
         Box(
             modifier = Modifier
-                .size(72.dp)
+                .size(82.dp)
                 .graphicsLayer { rotationZ = rotation.value }
                 .clip(CircleShape)
                 .background(Color(0xFF0A0A0C))
-                .border(1.dp, Color(0x30FFFFFF), CircleShape),
+                .border(1.dp, Color(0x32FFFFFF), CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            // Subtle vinyl grooves
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val r = size.minDimension / 2f
                 drawCircle(
-                    color = Color(0x1EFFFFFF),
-                    radius = r * 0.90f,
+                    color = Color(0x20FFFFFF),
+                    radius = r * 0.91f,
                     style = Stroke(width = 1.2f)
                 )
                 drawCircle(
                     color = Color(0x16FFFFFF),
-                    radius = r * 0.80f,
+                    radius = r * 0.82f,
                     style = Stroke(width = 1f)
                 )
             }
 
-            // Album Art Label
             val art = media.albumArt
             if (art != null) {
                 Image(
@@ -230,13 +277,13 @@ fun VinylMediaPlayerCard(
                     contentDescription = media.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
-                        .size(52.dp)
+                        .size(58.dp)
                         .clip(CircleShape)
                 )
             } else {
                 Box(
                     modifier = Modifier
-                        .size(52.dp)
+                        .size(58.dp)
                         .clip(CircleShape)
                         .background(MnmlColors.ElevatedSurface),
                     contentAlignment = Alignment.Center
@@ -245,88 +292,148 @@ fun VinylMediaPlayerCard(
                         imageVector = Icons.Rounded.MusicNote,
                         contentDescription = null,
                         tint = MnmlColors.MutedWhite,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(24.dp)
                     )
                 }
             }
 
-            // Center Vinyl Spindle Hole
             Box(
                 modifier = Modifier
-                    .size(11.dp)
+                    .size(12.dp)
                     .clip(CircleShape)
                     .background(Color(0xFF0B0B0D))
-                    .border(1.dp, Color(0x55FFFFFF), CircleShape)
+                    .border(1.dp, Color(0x5AFFFFFF), CircleShape)
             )
         }
 
-        Spacer(modifier = Modifier.width(15.dp))
+        Spacer(modifier = Modifier.width(14.dp))
 
-        // Right column: Track Title, Artist, and Transport Controls centered in remaining space
+        // Full-width editorial column: Title + App badge, Artist, Live Progress Bar, Spread Controls
         Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(end = 4.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.Center
         ) {
-            Text(
-                text = media.title,
-                color = MnmlColors.PureWhite,
-                fontSize = 15.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth()
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = media.title,
+                    color = MnmlColors.PureWhite,
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (media.appName.isNotBlank()) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = media.appName,
+                        color = MnmlColors.MutedWhite.copy(alpha = 0.82f),
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
             if (media.artist.isNotBlank()) {
                 Spacer(modifier = Modifier.height(1.dp))
                 Text(
                     text = media.artist,
                     color = MnmlColors.MutedWhite,
-                    fontSize = 13.sp,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    fontSize = 12.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            if (media.durationMs > 0L) {
+                Spacer(modifier = Modifier.height(7.dp))
+                val displayedMs = if (isScrubbingProgress) {
+                    (scrubFraction * media.durationMs).toLong().coerceIn(0L, media.durationMs)
+                } else {
+                    livePositionMs.coerceIn(0L, media.durationMs)
+                }
+                val progress = if (media.durationMs > 0L) {
+                    (displayedMs.toFloat() / media.durationMs.toFloat()).coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
+
+                MediaProgressRow(
+                    progress = progress,
+                    elapsedText = formatMediaTime(displayedMs),
+                    durationText = formatMediaTime(media.durationMs),
+                    canSeek = media.canSeek,
+                    isScrubbing = isScrubbingProgress,
+                    onScrubStart = { fraction ->
+                        isScrubbingProgress = true
+                        scrubFraction = fraction
+                        onSwipingChanged(true)
+                    },
+                    onScrubChange = { fraction ->
+                        scrubFraction = fraction
+                    },
+                    onScrubEnd = { fraction ->
+                        val targetMs = (fraction * media.durationMs).toLong().coerceIn(0L, media.durationMs)
+                        livePositionMs = targetMs
+                        isScrubbingProgress = false
+                        onSwipingChanged(false)
+                        onSeekTo(targetMs)
+                    },
+                    onScrubCancel = {
+                        isScrubbingProgress = false
+                        onSwipingChanged(false)
+                    }
+                )
+                Spacer(modifier = Modifier.height(5.dp))
+            } else {
+                Spacer(modifier = Modifier.height(10.dp))
+            }
 
             Row(
-                horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                MediaControlButton(onClick = onPrevious) {
+                MediaControlButton(
+                    sizeDp = 36,
+                    onClick = onPrevious
+                ) {
                     Icon(
                         imageVector = Icons.Rounded.SkipPrevious,
                         contentDescription = "Previous",
                         tint = MnmlColors.SoftWhite,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(23.dp)
                     )
                 }
 
                 MediaControlButton(
-                    bg = Color(0x22FFFFFF),
+                    sizeDp = 40,
+                    bg = MnmlColors.PureWhite,
                     onClick = onPlayPause
                 ) {
                     Icon(
                         imageVector = if (media.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = if (media.isPlaying) "Pause" else "Play",
-                        tint = MnmlColors.PureWhite,
-                        modifier = Modifier.size(23.dp)
+                        tint = MnmlColors.OnLight,
+                        modifier = Modifier.size(24.dp)
                     )
                 }
 
-                MediaControlButton(onClick = onNext) {
+                MediaControlButton(
+                    sizeDp = 36,
+                    onClick = onNext
+                ) {
                     Icon(
                         imageVector = Icons.Rounded.SkipNext,
                         contentDescription = "Next",
                         tint = MnmlColors.SoftWhite,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(23.dp)
                     )
                 }
             }
@@ -335,14 +442,141 @@ fun VinylMediaPlayerCard(
 }
 
 @Composable
+private fun MediaProgressRow(
+    progress: Float,
+    elapsedText: String,
+    durationText: String,
+    canSeek: Boolean,
+    isScrubbing: Boolean,
+    onScrubStart: (Float) -> Unit,
+    onScrubChange: (Float) -> Unit,
+    onScrubEnd: (Float) -> Unit,
+    onScrubCancel: () -> Unit
+) {
+    var barWidthPx by remember { mutableFloatStateOf(1f) }
+    var currentFraction by remember { mutableFloatStateOf(progress) }
+    val latestOnStart by rememberUpdatedState(onScrubStart)
+    val latestOnChange by rememberUpdatedState(onScrubChange)
+    val latestOnEnd by rememberUpdatedState(onScrubEnd)
+    val latestOnCancel by rememberUpdatedState(onScrubCancel)
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        Text(
+            text = elapsedText,
+            color = MnmlColors.MutedWhite,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1
+        )
+
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(18.dp)
+                .onSizeChanged { if (it.width > 0) barWidthPx = it.width.toFloat() }
+                .then(
+                    if (canSeek) {
+                        Modifier
+                            .pointerInput(Unit) {
+                                detectTapGestures { offset ->
+                                    val frac = (offset.x / barWidthPx).coerceIn(0f, 1f)
+                                    latestOnEnd(frac)
+                                }
+                            }
+                            .pointerInput(Unit) {
+                                detectHorizontalDragGestures(
+                                    onDragStart = { offset ->
+                                        currentFraction = (offset.x / barWidthPx).coerceIn(0f, 1f)
+                                        latestOnStart(currentFraction)
+                                    },
+                                    onHorizontalDrag = { change, _ ->
+                                        change.consume()
+                                        currentFraction = (change.position.x / barWidthPx).coerceIn(0f, 1f)
+                                        latestOnChange(currentFraction)
+                                    },
+                                    onDragEnd = {
+                                        latestOnEnd(currentFraction)
+                                    },
+                                    onDragCancel = {
+                                        latestOnCancel()
+                                    }
+                                )
+                            }
+                    } else {
+                        Modifier
+                    }
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(modifier = Modifier.fillMaxWidth().height(10.dp)) {
+                val trackHeight = if (isScrubbing) 3.5.dp.toPx() else 2.5.dp.toPx()
+                val cy = size.height / 2f
+                val corner = CornerRadius(trackHeight / 2f, trackHeight / 2f)
+
+                drawRoundRect(
+                    color = Color(0x2EFFFFFF),
+                    topLeft = Offset(0f, cy - trackHeight / 2f),
+                    size = Size(size.width, trackHeight),
+                    cornerRadius = corner
+                )
+
+                val fillW = (size.width * progress).coerceIn(0f, size.width)
+                if (fillW > 0f) {
+                    drawRoundRect(
+                        color = MnmlColors.PureWhite,
+                        topLeft = Offset(0f, cy - trackHeight / 2f),
+                        size = Size(fillW, trackHeight),
+                        cornerRadius = corner
+                    )
+                }
+
+                if (canSeek) {
+                    val thumbRadius = if (isScrubbing) 5.dp.toPx() else 3.2.dp.toPx()
+                    drawCircle(
+                        color = MnmlColors.PureWhite,
+                        radius = thumbRadius,
+                        center = Offset(fillW.coerceIn(thumbRadius, (size.width - thumbRadius).coerceAtLeast(thumbRadius)), cy)
+                    )
+                }
+            }
+        }
+
+        Text(
+            text = durationText,
+            color = MnmlColors.MutedWhite,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1
+        )
+    }
+}
+
+private fun formatMediaTime(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val hrs = totalSec / 3600L
+    val mins = (totalSec % 3600L) / 60L
+    val secs = totalSec % 60L
+    return if (hrs > 0L) {
+        "%d:%02d:%02d".format(hrs, mins, secs)
+    } else {
+        "%d:%02d".format(mins, secs)
+    }
+}
+
+@Composable
 private fun MediaControlButton(
+    sizeDp: Int,
     onClick: () -> Unit,
     bg: Color = Color.Transparent,
     content: @Composable () -> Unit
 ) {
     Box(
         modifier = Modifier
-            .size(34.dp)
+            .size(sizeDp.dp)
             .clip(CircleShape)
             .background(bg)
             .clickable(onClick = onClick),
