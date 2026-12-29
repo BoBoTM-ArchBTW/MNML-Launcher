@@ -15,6 +15,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -61,9 +62,8 @@ fun quickSettingIconFor(
 
 /**
  * Vertical column of circular Pure B&W Quick Settings buttons placed on the right side of the
- * Home screen opposite the favorite apps. Active states illuminate in crisp solid white.
+ * phone Home screen opposite the favorite apps. Active states illuminate in crisp solid white.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HomeQuickSettingsColumn(
     tiles: List<QuickSettingTile>,
@@ -72,74 +72,116 @@ fun HomeQuickSettingsColumn(
     onTileLongClick: (QuickSettingTile) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val haptic = LocalHapticFeedback.current
-    val isCz = LocalStrings.current.isCzech
-
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         tiles.forEach { tile ->
-            val isActive = tile in quickSettings.activeTiles
-            val interactionSource = remember { MutableInteractionSource() }
-            val isPressed by interactionSource.collectIsPressedAsState()
-            val pressScale by animateFloatAsState(
-                targetValue = if (isPressed) 0.90f else 1f,
-                animationSpec = spring(stiffness = Spring.StiffnessMedium),
-                label = "qs_press_${tile.id}"
+            QuickSettingCircleButton(
+                tile = tile,
+                quickSettings = quickSettings,
+                onTileClick = onTileClick,
+                onTileLongClick = onTileLongClick
             )
-            val bgColor by animateColorAsState(
-                targetValue = if (isActive) MnmlColors.PureWhite else MnmlColors.FrostedCard,
-                animationSpec = tween(170),
-                label = "qs_bg_${tile.id}"
-            )
-            val iconTint by animateColorAsState(
-                targetValue = if (isActive) MnmlColors.OnLight else MnmlColors.SoftWhite,
-                animationSpec = tween(170),
-                label = "qs_tint_${tile.id}"
-            )
-            val borderColor by animateColorAsState(
-                targetValue = if (isActive) Color.Transparent else Color(0x2EFFFFFF),
-                animationSpec = tween(170),
-                label = "qs_border_${tile.id}"
-            )
-
-            Box(
-                modifier = Modifier
-                    .size(46.dp)
-                    .graphicsLayer {
-                        scaleX = pressScale
-                        scaleY = pressScale
-                    }
-                    .clip(CircleShape)
-                    .background(bgColor)
-                    .border(0.85.dp, borderColor, CircleShape)
-                    .combinedClickable(
-                        interactionSource = interactionSource,
-                        indication = null,
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onTileClick(tile)
-                        },
-                        onLongClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onTileLongClick(tile)
-                        }
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = quickSettingIconFor(
-                        tile = tile,
-                        isActive = isActive,
-                        ringerMode = quickSettings.ringerMode
-                    ),
-                    contentDescription = tile.label(isCz),
-                    tint = iconTint,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
         }
+    }
+}
+
+/**
+ * Horizontal row of circular Pure B&W Quick Settings buttons used in tablet landscape mode.
+ */
+@Composable
+fun HomeQuickSettingsRow(
+    tiles: List<QuickSettingTile>,
+    quickSettings: QuickSettingsUiState,
+    onTileClick: (QuickSettingTile) -> Unit,
+    onTileLongClick: (QuickSettingTile) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        tiles.forEach { tile ->
+            QuickSettingCircleButton(
+                tile = tile,
+                quickSettings = quickSettings,
+                onTileClick = onTileClick,
+                onTileLongClick = onTileLongClick
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun QuickSettingCircleButton(
+    tile: QuickSettingTile,
+    quickSettings: QuickSettingsUiState,
+    onTileClick: (QuickSettingTile) -> Unit,
+    onTileLongClick: (QuickSettingTile) -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+    val isCz = LocalStrings.current.isCzech
+    val isActive = tile in quickSettings.activeTiles
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.90f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        label = "qs_press_${tile.id}"
+    )
+    val bgColor by animateColorAsState(
+        targetValue = if (isActive) MnmlColors.PureWhite else MnmlColors.FrostedCard,
+        animationSpec = tween(170),
+        label = "qs_bg_${tile.id}"
+    )
+    val iconTint by animateColorAsState(
+        targetValue = if (isActive) MnmlColors.OnLight else MnmlColors.SoftWhite,
+        animationSpec = tween(170),
+        label = "qs_tint_${tile.id}"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (isActive) Color.Transparent else Color(0x2EFFFFFF),
+        animationSpec = tween(170),
+        label = "qs_border_${tile.id}"
+    )
+
+    Box(
+        modifier = Modifier
+            .size(46.dp)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .clip(CircleShape)
+            .background(bgColor)
+            .border(0.85.dp, borderColor, CircleShape)
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onTileClick(tile)
+                },
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onTileLongClick(tile)
+                }
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = quickSettingIconFor(
+                tile = tile,
+                isActive = isActive,
+                ringerMode = quickSettings.ringerMode
+            ),
+            contentDescription = tile.label(isCz),
+            tint = iconTint,
+            modifier = Modifier.size(20.dp)
+        )
     }
 }

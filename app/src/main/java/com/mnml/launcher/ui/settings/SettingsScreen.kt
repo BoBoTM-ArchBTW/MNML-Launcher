@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -48,6 +49,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Public
@@ -144,6 +146,7 @@ fun SettingsScreen(
     onOpenSearchTargetsPicker: () -> Unit,
     onOpenQuickSettingsPicker: () -> Unit,
     onOpenPagesPicker: () -> Unit,
+    onOpenMediaAppsPicker: () -> Unit,
     onSelectWallpaper: (String?) -> Unit,
     onImportCustomWallpaper: (Uri, (String?) -> Unit) -> Unit,
     onApplyWallpaper: (wallpaperId: String, target: WallpaperTarget, onComplete: (Boolean) -> Unit) -> Unit,
@@ -165,6 +168,12 @@ fun SettingsScreen(
     onHideAlphabetChange: (Boolean) -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
     onOpenNotificationListenerSettings: () -> Unit,
+    onMediaPlayerEnabledChange: (Boolean) -> Unit,
+    onMediaShowVinylChange: (Boolean) -> Unit,
+    onMediaSpinVinylChange: (Boolean) -> Unit,
+    onMediaShowProgressChange: (Boolean) -> Unit,
+    onMediaShowControlsChange: (Boolean) -> Unit,
+    onMediaShowArtistChange: (Boolean) -> Unit,
     onLanguageChange: (AppLanguage) -> Unit,
     onUpdateChannelChange: (UpdateChannel) -> Unit,
     onCheckForUpdates: () -> Unit,
@@ -184,131 +193,151 @@ fun SettingsScreen(
     val pageTitle = when (currentPage) {
         SettingsPage.MAIN -> strings.settingsTitle
         SettingsPage.HOME_AND_GESTURES -> strings.homeAndGesturesTitle
+        SettingsPage.MEDIA_PLAYER -> if (strings.isCzech) "Přehrávač médií" else "Media Player"
         SettingsPage.WALLPAPERS -> strings.wallpapersTitle
         SettingsPage.ICONS_AND_THEME -> strings.iconsAndStyleTitle
         SettingsPage.WEATHER_AND_CALENDAR -> strings.weatherAndCalendarTitle
         SettingsPage.SYSTEM_AND_UPDATES -> strings.languageAndUpdatesTitle
     }
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(MnmlColors.OledBlack)
             .statusBarsPadding()
-            .navigationBarsPadding()
+            .navigationBarsPadding(),
+        contentAlignment = Alignment.TopCenter
     ) {
-        // Unified B&W Minimal Top Header
-        Row(
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(
-                    start = if (currentPage == SettingsPage.MAIN) 22.dp else 10.dp,
-                    end = 12.dp,
-                    top = 14.dp,
-                    bottom = 12.dp
-                ),
-            verticalAlignment = Alignment.CenterVertically
+                .widthIn(max = 720.dp)
+                .fillMaxSize()
         ) {
-            if (currentPage != SettingsPage.MAIN) {
-                IconButton(onClick = { onSettingsPageChange(SettingsPage.MAIN) }) {
+            // Unified B&W Minimal Top Header
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = if (currentPage == SettingsPage.MAIN) 22.dp else 10.dp,
+                        end = 12.dp,
+                        top = 14.dp,
+                        bottom = 12.dp
+                    ),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (currentPage != SettingsPage.MAIN) {
+                    IconButton(onClick = { onSettingsPageChange(SettingsPage.MAIN) }) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = null,
+                            tint = MnmlColors.PureWhite
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(2.dp))
+                }
+                Text(
+                    text = pageTitle,
+                    color = MnmlColors.PureWhite,
+                    fontSize = if (currentPage == SettingsPage.MAIN) 26.sp else 21.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = (-0.3).sp,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = onClose) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = null,
-                        tint = MnmlColors.PureWhite
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = strings.done,
+                        tint = MnmlColors.SoftWhite
                     )
                 }
-                Spacer(modifier = Modifier.width(2.dp))
             }
-            Text(
-                text = pageTitle,
-                color = MnmlColors.PureWhite,
-                fontSize = if (currentPage == SettingsPage.MAIN) 26.sp else 21.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = (-0.3).sp,
-                modifier = Modifier.weight(1f)
-            )
-            IconButton(onClick = onClose) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = strings.done,
-                    tint = MnmlColors.SoftWhite
-                )
-            }
-        }
 
-        AnimatedContent(
-            targetState = currentPage,
-            transitionSpec = {
-                if (targetState != SettingsPage.MAIN) {
-                    (fadeIn(tween(180)) + slideInHorizontally(tween(200)) { it / 10 }) togetherWith
-                        (fadeOut(tween(130)) + slideOutHorizontally(tween(160)) { -it / 16 })
-                } else {
-                    (fadeIn(tween(180)) + slideInHorizontally(tween(200)) { -it / 10 }) togetherWith
-                        (fadeOut(tween(130)) + slideOutHorizontally(tween(160)) { it / 16 })
+            AnimatedContent(
+                targetState = currentPage,
+                transitionSpec = {
+                    if (targetState != SettingsPage.MAIN) {
+                        (fadeIn(tween(180)) + slideInHorizontally(tween(200)) { it / 10 }) togetherWith
+                            (fadeOut(tween(130)) + slideOutHorizontally(tween(160)) { -it / 16 })
+                    } else {
+                        (fadeIn(tween(180)) + slideInHorizontally(tween(200)) { -it / 10 }) togetherWith
+                            (fadeOut(tween(130)) + slideOutHorizontally(tween(160)) { it / 16 })
+                    }
+                },
+                label = "settings_subpage",
+                modifier = Modifier.fillMaxSize()
+            ) { page ->
+                when (page) {
+                    SettingsPage.MAIN -> MainSettingsPage(
+                        state = state,
+                        onOpenDefaultHome = onOpenDefaultHome,
+                        onOpenFavoritesPicker = onOpenFavoritesPicker,
+                        onOpenSearchTargetsPicker = onOpenSearchTargetsPicker,
+                        onNavigate = onSettingsPageChange
+                    )
+
+                    SettingsPage.HOME_AND_GESTURES -> HomeAndGesturesPage(
+                        state = state,
+                        onOpenFavoritesPicker = onOpenFavoritesPicker,
+                        onOpenSearchTargetsPicker = onOpenSearchTargetsPicker,
+                        onOpenQuickSettingsPicker = onOpenQuickSettingsPicker,
+                        onOpenPagesPicker = onOpenPagesPicker,
+                        onOpenMediaPlayerSettings = { onSettingsPageChange(SettingsPage.MEDIA_PLAYER) },
+                        onShowQuickSettingsChange = onShowQuickSettingsChange,
+                        onHideAlphabetChange = onHideAlphabetChange,
+                        onOpenAccessibilitySettings = onOpenAccessibilitySettings,
+                        onUnhideApp = onUnhideApp
+                    )
+
+                    SettingsPage.MEDIA_PLAYER -> MediaPlayerSettingsPage(
+                        state = state,
+                        onOpenNotificationListenerSettings = onOpenNotificationListenerSettings,
+                        onOpenMediaAppsPicker = onOpenMediaAppsPicker,
+                        onMediaPlayerEnabledChange = onMediaPlayerEnabledChange,
+                        onMediaShowVinylChange = onMediaShowVinylChange,
+                        onMediaSpinVinylChange = onMediaSpinVinylChange,
+                        onMediaShowProgressChange = onMediaShowProgressChange,
+                        onMediaShowControlsChange = onMediaShowControlsChange,
+                        onMediaShowArtistChange = onMediaShowArtistChange
+                    )
+
+                    SettingsPage.WALLPAPERS -> WallpapersPage(
+                        selectedWallpaperId = prefs.selectedWallpaperId,
+                        onSelectSystemWallpaper = { onSelectWallpaper(null) },
+                        onImportCustomWallpaper = onImportCustomWallpaper,
+                        onApplyWallpaper = onApplyWallpaper
+                    )
+
+                    SettingsPage.ICONS_AND_THEME -> IconsAndThemePage(
+                        state = state,
+                        onHomeAppDisplayModeChange = onHomeAppDisplayModeChange,
+                        onIconStyleChange = onIconStyleChange,
+                        onAppFontChange = onAppFontChange,
+                        onAutoMonochromeUnthemedChange = onAutoMonochromeUnthemedChange,
+                        onCircularIconsChange = onCircularIconsChange
+                    )
+
+                    SettingsPage.WEATHER_AND_CALENDAR -> WeatherAndCalendarPage(
+                        state = state,
+                        onSelectAutoWeather = onSelectAutoWeather,
+                        onRequestLocationPermission = onRequestLocationPermission,
+                        onCityQueryChange = onCityQueryChange,
+                        onSelectCity = onSelectCity,
+                        onRefreshWeather = onRefreshWeather,
+                        onTemperatureUnitChange = onTemperatureUnitChange,
+                        onRequestCalendarPermission = onRequestCalendarPermission,
+                        onToggleCalendar = onToggleCalendar
+                    )
+
+                    SettingsPage.SYSTEM_AND_UPDATES -> SystemAndUpdatesPage(
+                        state = state,
+                        onLanguageChange = onLanguageChange,
+                        onUpdateChannelChange = onUpdateChannelChange,
+                        onCheckForUpdates = onCheckForUpdates,
+                        onDownloadUpdate = onDownloadUpdate,
+                        onInstallUpdate = onInstallUpdate,
+                        onReplayOnboarding = onReplayOnboarding
+                    )
                 }
-            },
-            label = "settings_subpage",
-            modifier = Modifier.fillMaxSize()
-        ) { page ->
-            when (page) {
-                SettingsPage.MAIN -> MainSettingsPage(
-                    state = state,
-                    onOpenDefaultHome = onOpenDefaultHome,
-                    onOpenFavoritesPicker = onOpenFavoritesPicker,
-                    onOpenSearchTargetsPicker = onOpenSearchTargetsPicker,
-                    onNavigate = onSettingsPageChange
-                )
-
-                SettingsPage.HOME_AND_GESTURES -> HomeAndGesturesPage(
-                    state = state,
-                    onOpenFavoritesPicker = onOpenFavoritesPicker,
-                    onOpenSearchTargetsPicker = onOpenSearchTargetsPicker,
-                    onOpenQuickSettingsPicker = onOpenQuickSettingsPicker,
-                    onOpenPagesPicker = onOpenPagesPicker,
-                    onShowQuickSettingsChange = onShowQuickSettingsChange,
-                    onHideAlphabetChange = onHideAlphabetChange,
-                    onOpenAccessibilitySettings = onOpenAccessibilitySettings,
-                    onOpenNotificationListenerSettings = onOpenNotificationListenerSettings,
-                    onUnhideApp = onUnhideApp
-                )
-
-                SettingsPage.WALLPAPERS -> WallpapersPage(
-                    selectedWallpaperId = prefs.selectedWallpaperId,
-                    onSelectSystemWallpaper = { onSelectWallpaper(null) },
-                    onImportCustomWallpaper = onImportCustomWallpaper,
-                    onApplyWallpaper = onApplyWallpaper
-                )
-
-                SettingsPage.ICONS_AND_THEME -> IconsAndThemePage(
-                    state = state,
-                    onHomeAppDisplayModeChange = onHomeAppDisplayModeChange,
-                    onIconStyleChange = onIconStyleChange,
-                    onAppFontChange = onAppFontChange,
-                    onAutoMonochromeUnthemedChange = onAutoMonochromeUnthemedChange,
-                    onCircularIconsChange = onCircularIconsChange
-                )
-
-                SettingsPage.WEATHER_AND_CALENDAR -> WeatherAndCalendarPage(
-                    state = state,
-                    onSelectAutoWeather = onSelectAutoWeather,
-                    onRequestLocationPermission = onRequestLocationPermission,
-                    onCityQueryChange = onCityQueryChange,
-                    onSelectCity = onSelectCity,
-                    onRefreshWeather = onRefreshWeather,
-                    onTemperatureUnitChange = onTemperatureUnitChange,
-                    onRequestCalendarPermission = onRequestCalendarPermission,
-                    onToggleCalendar = onToggleCalendar
-                )
-
-                SettingsPage.SYSTEM_AND_UPDATES -> SystemAndUpdatesPage(
-                    state = state,
-                    onLanguageChange = onLanguageChange,
-                    onUpdateChannelChange = onUpdateChannelChange,
-                    onCheckForUpdates = onCheckForUpdates,
-                    onDownloadUpdate = onDownloadUpdate,
-                    onInstallUpdate = onInstallUpdate,
-                    onReplayOnboarding = onReplayOnboarding
-                )
             }
         }
     }
@@ -412,6 +441,23 @@ private fun MainSettingsPage(
                     },
                     onClick = { onNavigate(SettingsPage.HOME_AND_GESTURES) }
                 )
+                GroupDivider()
+                val mediaSubtitle = when {
+                    !prefs.mediaPlayerEnabled -> if (strings.isCzech) "Vypnuto" else "Disabled"
+                    !state.isMediaListenerEnabled -> strings.mediaPlayerEnableHint
+                    else -> formatMediaAllowedAppsSummary(
+                        allApps = state.allApps,
+                        hasCustomFilter = prefs.mediaHasCustomAllowedApps,
+                        allowedPackages = prefs.mediaAllowedPackages,
+                        isCzech = strings.isCzech
+                    )
+                }
+                SettingsNavRow(
+                    icon = Icons.Rounded.MusicNote,
+                    title = if (strings.isCzech) "Přehrávač médií" else "Media Player",
+                    subtitle = mediaSubtitle,
+                    onClick = { onNavigate(SettingsPage.MEDIA_PLAYER) }
+                )
             }
         }
 
@@ -475,10 +521,10 @@ private fun HomeAndGesturesPage(
     onOpenSearchTargetsPicker: () -> Unit,
     onOpenQuickSettingsPicker: () -> Unit,
     onOpenPagesPicker: () -> Unit,
+    onOpenMediaPlayerSettings: () -> Unit,
     onShowQuickSettingsChange: (Boolean) -> Unit,
     onHideAlphabetChange: (Boolean) -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
-    onOpenNotificationListenerSettings: () -> Unit,
     onUnhideApp: (AppInfo) -> Unit
 ) {
     val strings = LocalStrings.current
@@ -566,28 +612,23 @@ private fun HomeAndGesturesPage(
                     )
                 }
                 GroupDivider()
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onOpenNotificationListenerSettings)
-                        .padding(horizontal = 16.dp, vertical = 14.dp)
-                ) {
-                    Text(
-                        text = strings.mediaPlayerLabel,
-                        color = MnmlColors.PureWhite,
-                        fontSize = 15.sp
-                    )
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = if (state.isMediaListenerEnabled) {
-                            strings.mediaPlayerEnabled
-                        } else {
-                            strings.mediaPlayerEnableHint
-                        },
-                        color = if (state.isMediaListenerEnabled) MnmlColors.BatteryGood else MnmlColors.MutedWhite,
-                        fontSize = 12.5.sp
-                    )
-                }
+                SettingsNavRow(
+                    icon = Icons.Rounded.MusicNote,
+                    title = if (strings.isCzech) "Přehrávač médií" else "Media Player",
+                    subtitle = if (!prefs.mediaPlayerEnabled) {
+                        if (strings.isCzech) "Vypnuto" else "Disabled"
+                    } else if (state.isMediaListenerEnabled) {
+                        formatMediaAllowedAppsSummary(
+                            allApps = state.allApps,
+                            hasCustomFilter = prefs.mediaHasCustomAllowedApps,
+                            allowedPackages = prefs.mediaAllowedPackages,
+                            isCzech = strings.isCzech
+                        )
+                    } else {
+                        strings.mediaPlayerEnableHint
+                    },
+                    onClick = onOpenMediaPlayerSettings
+                )
             }
         }
 
@@ -658,7 +699,9 @@ private fun WallpapersPage(
 ) {
     val strings = LocalStrings.current
     val context = LocalContext.current
-    val rows = remember { WallpaperCatalog.ALL.chunked(3) }
+    val layout = com.mnml.launcher.ui.theme.rememberMnmlWindowLayout()
+    val columns = layout.wallpaperGridColumns
+    val rows = remember(columns) { WallpaperCatalog.ALL.chunked(columns) }
 
     var pendingWallpaperId by remember { mutableStateOf<String?>(null) }
     var pendingWallpaperLabel by remember { mutableStateOf("") }
@@ -823,7 +866,7 @@ private fun WallpapersPage(
                         modifier = Modifier.weight(1f)
                     )
                 }
-                repeat(3 - rowItems.size) {
+                repeat(columns - rowItems.size) {
                     Spacer(modifier = Modifier.weight(1f))
                 }
             }
@@ -1770,7 +1813,7 @@ private fun SystemAndUpdatesPage(
 // --- Shared Unified B&W Minimal Settings Components ---
 
 @Composable
-private fun SettingsSectionLabel(text: String) {
+internal fun SettingsSectionLabel(text: String) {
     Text(
         text = text.uppercase(),
         color = MnmlColors.MutedWhite,
@@ -1782,7 +1825,7 @@ private fun SettingsSectionLabel(text: String) {
 }
 
 @Composable
-private fun SettingsGroupCard(
+internal fun SettingsGroupCard(
     padding: androidx.compose.ui.unit.Dp = 0.dp,
     content: @Composable () -> Unit
 ) {
@@ -1799,7 +1842,7 @@ private fun SettingsGroupCard(
 }
 
 @Composable
-private fun GroupDivider() {
+internal fun GroupDivider() {
     HorizontalDivider(
         color = MnmlColors.Divider,
         modifier = Modifier.padding(horizontal = 16.dp)
@@ -1807,7 +1850,7 @@ private fun GroupDivider() {
 }
 
 @Composable
-private fun SettingsNavRow(
+internal fun SettingsNavRow(
     icon: ImageVector,
     title: String,
     subtitle: String?,
@@ -1867,7 +1910,7 @@ private fun SettingsNavRow(
 }
 
 @Composable
-private fun ToggleRow(
+internal fun ToggleRow(
     label: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
@@ -2023,13 +2066,19 @@ fun FavoritesPickerScreen(
     }
     val latestOnCommit by rememberUpdatedState(onCommitFavoritesOrder)
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(MnmlColors.OledBlack)
             .statusBarsPadding()
-            .navigationBarsPadding()
+            .navigationBarsPadding(),
+        contentAlignment = Alignment.TopCenter
     ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 720.dp)
+                .fillMaxSize()
+        ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -2282,6 +2331,7 @@ fun FavoritesPickerScreen(
                 )
             }
         }
+        }
     }
 }
 
@@ -2327,13 +2377,19 @@ fun SearchTargetsPickerScreen(
     }
     val latestOnCommit by rememberUpdatedState(onCommitOrder)
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(MnmlColors.OledBlack)
             .statusBarsPadding()
-            .navigationBarsPadding()
+            .navigationBarsPadding(),
+        contentAlignment = Alignment.TopCenter
     ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 720.dp)
+                .fillMaxSize()
+        ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -2473,6 +2529,7 @@ fun SearchTargetsPickerScreen(
                     modifier = Modifier.animateItem()
                 )
             }
+        }
         }
     }
 }
@@ -2624,13 +2681,19 @@ fun QuickSettingsPickerScreen(
     }
     val isFull = localEnabled.size >= QuickSettingTile.MAX_TILES
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(MnmlColors.OledBlack)
             .statusBarsPadding()
-            .navigationBarsPadding()
+            .navigationBarsPadding(),
+        contentAlignment = Alignment.TopCenter
     ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 720.dp)
+                .fillMaxSize()
+        ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -2857,6 +2920,7 @@ fun QuickSettingsPickerScreen(
             }
 
             item { Spacer(modifier = Modifier.height(24.dp)) }
+        }
         }
     }
 }

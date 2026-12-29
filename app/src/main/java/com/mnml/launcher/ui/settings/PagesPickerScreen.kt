@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -110,13 +111,19 @@ fun PagesPickerScreen(
         LauncherPage.entries.filter { it !in localEnabled }
     }
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(MnmlColors.OledBlack)
             .statusBarsPadding()
-            .navigationBarsPadding()
+            .navigationBarsPadding(),
+        contentAlignment = Alignment.TopCenter
     ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 720.dp)
+                .fillMaxSize()
+        ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -450,6 +457,7 @@ fun PagesPickerScreen(
             item(key = "pages_bottom_spacer") {
                 Spacer(modifier = Modifier.height(24.dp))
             }
+        }
         }
     }
 }

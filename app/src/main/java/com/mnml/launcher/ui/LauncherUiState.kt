@@ -23,6 +23,7 @@ enum class HomeMode {
 enum class SettingsPage {
     MAIN,
     HOME_AND_GESTURES,
+    MEDIA_PLAYER,
     WALLPAPERS,
     ICONS_AND_THEME,
     WEATHER_AND_CALENDAR,
@@ -49,6 +50,7 @@ data class LauncherUiState(
     val isSearchTargetsPickerOpen: Boolean = false,
     val isQuickSettingsPickerOpen: Boolean = false,
     val isPagesPickerOpen: Boolean = false,
+    val isMediaAppsPickerOpen: Boolean = false,
     val isWidgetPickerOpen: Boolean = false,
     val availableWidgetGroups: List<AvailableWidgetGroup> = emptyList(),
     val selectedAppForActions: AppInfo? = null,

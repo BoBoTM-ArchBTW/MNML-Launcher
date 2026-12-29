@@ -94,7 +94,9 @@ import com.mnml.launcher.ui.HomeMode
 import com.mnml.launcher.ui.LauncherUiState
 import com.mnml.launcher.ui.theme.LocalStrings
 import com.mnml.launcher.ui.theme.MnmlColors
+import com.mnml.launcher.ui.theme.MnmlWindowLayout
 import com.mnml.launcher.ui.theme.WallpaperTextShadow
+import com.mnml.launcher.ui.theme.rememberMnmlWindowLayout
 import kotlin.math.abs
 
 /**
@@ -150,6 +152,7 @@ fun NiagaraHomeScreen(
     onScrubbingChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val layout = rememberMnmlWindowLayout()
     // 0 = none, 1 = left rail active, 2 = right rail active
     var activeScrubSide by remember { mutableIntStateOf(0) }
     val isScrubbingLocal = activeScrubSide != 0
@@ -158,7 +161,14 @@ fun NiagaraHomeScreen(
         animationSpec = tween(durationMillis = 140),
         label = "scrub_content_dim"
     )
-    val endPadding = if (state.preferences.hideAlphabetOnHome) 28.dp else 48.dp
+    val startPadding = if (layout.isExpandedLandscape) 52.dp else 30.dp
+    val endPadding = when {
+        layout.isExpandedLandscape && state.preferences.hideAlphabetOnHome -> 52.dp
+        layout.isExpandedLandscape -> 62.dp
+        state.preferences.hideAlphabetOnHome -> 28.dp
+        else -> 48.dp
+    }
+    val railHeightFraction = if (layout.isLandscape) 0.78f else 0.64f
     // Read nav-bar inset without clipping the outer Box so scrollable app icons glide cleanly behind it
     val navBarBottomDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
@@ -184,13 +194,14 @@ fun NiagaraHomeScreen(
             label = "home_mode_animated",
             modifier = Modifier
                 .fillMaxSize()
-                .padding(start = 30.dp, end = endPadding)
+                .padding(start = startPadding, end = endPadding)
                 .graphicsLayer { alpha = contentAlpha }
         ) { mode ->
             when (mode) {
                 HomeMode.FAVORITES -> {
                     FavoritesHomeContent(
                         state = state,
+                        layout = layout,
                         navBarBottomDp = navBarBottomDp,
                         getCachedIcon = getCachedIcon,
                         loadIcon = loadIcon,
@@ -224,6 +235,7 @@ fun NiagaraHomeScreen(
                     AlphabetAppsContent(
                         sections = state.alphabetSections,
                         activeLetter = state.activeLetter,
+                        columns = layout.alphabetGridColumns,
                         navBarBottomDp = navBarBottomDp,
                         iconCacheKey = state.preferences.iconCacheKey,
                         circularIcons = state.preferences.circularIcons,
@@ -260,8 +272,8 @@ fun NiagaraHomeScreen(
                 },
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .fillMaxHeight(0.64f)
-                    .padding(end = 4.dp, bottom = 14.dp + navBarBottomDp)
+                    .fillMaxHeight(railHeightFraction)
+                    .padding(end = if (layout.isTablet) 10.dp else 4.dp, bottom = 14.dp + navBarBottomDp)
             )
 
             // Left-edge Alphabet Rail — hides temporarily while user holds the right rail
@@ -285,8 +297,8 @@ fun NiagaraHomeScreen(
                 },
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .fillMaxHeight(0.64f)
-                    .padding(start = 4.dp, bottom = 14.dp + navBarBottomDp)
+                    .fillMaxHeight(railHeightFraction)
+                    .padding(start = if (layout.isTablet) 10.dp else 4.dp, bottom = 14.dp + navBarBottomDp)
             )
         }
     }
@@ -296,6 +308,7 @@ fun NiagaraHomeScreen(
 @Composable
 private fun FavoritesHomeContent(
     state: LauncherUiState,
+    layout: MnmlWindowLayout,
     navBarBottomDp: Dp,
     getCachedIcon: (String) -> ImageBitmap?,
     loadIcon: suspend (AppInfo) -> ImageBitmap?,
@@ -333,31 +346,24 @@ private fun FavoritesHomeContent(
         prefs.appRowSpacingDp
     }
 
-    val listState = rememberLazyListState()
     val density = LocalDensity.current
     val triggerThresholdPx = with(density) { 48.dp.toPx() }
     val latestIsSearchOpen by androidx.compose.runtime.rememberUpdatedState(state.isSearchOpen)
 
+    val showMediaPlayer = prefs.mediaPlayerEnabled && state.activeMedia != null
     var lastMedia by remember { mutableStateOf<ActiveMediaState?>(null) }
-    if (state.activeMedia != null) {
+    if (showMediaPlayer) {
         lastMedia = state.activeMedia
     }
 
-    // Live measured heights (in dp) so Home smartly slides the clock up to fit all favorites before scrolling
-    var measuredHeaderDp by remember { mutableFloatStateOf(154f) }
-    var measuredMediaDp by remember { mutableFloatStateOf(112f) }
-    var measuredBodyDp by remember { mutableFloatStateOf(260f) }
-
-    val homeSwipeConnection = remember(listState, triggerThresholdPx, onOpenSearch, onExpandNotifications) {
-        object : NestedScrollConnection {
+    fun buildSwipeConnection(listState: androidx.compose.foundation.lazy.LazyListState): NestedScrollConnection {
+        return object : NestedScrollConnection {
             private var overscrollY = 0f
             private var gestureTriggered = false
-            private var gestureDirection = 0 // -1 = up (search), +1 = down (notifications)
+            private var gestureDirection = 0
 
             private fun accumulateBoundarySwipe(deltaY: Float) {
                 if (deltaY == 0f || gestureTriggered || latestIsSearchOpen) return
-                // Reset accumulated distance if user reverses BEFORE triggering,
-                // but NEVER re-arm gestureTriggered mid-gesture once an action has fired.
                 if ((overscrollY > 0f && deltaY < 0f) || (overscrollY < 0f && deltaY > 0f)) {
                     overscrollY = 0f
                 }
@@ -379,7 +385,6 @@ private fun FavoritesHomeContent(
                 }
                 if (abs(available.y) <= abs(available.x) || available.y == 0f) return Offset.Zero
 
-                // If already resting at the very top (swipe down) or very bottom (swipe up), track immediately
                 if (available.y > 0f && !listState.canScrollBackward) {
                     accumulateBoundarySwipe(available.y)
                 } else if (available.y < 0f && !listState.canScrollForward) {
@@ -397,7 +402,6 @@ private fun FavoritesHomeContent(
                     return Offset.Zero
                 }
                 if (abs(available.y) <= abs(available.x) || available.y == 0f) return Offset.Zero
-                // Avoid double-counting when onPreScroll already captured the exact same boundary delta
                 if (consumed.y != 0f) {
                     accumulateBoundarySwipe(available.y)
                 }
@@ -420,9 +424,175 @@ private fun FavoritesHomeContent(
         }
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    if (layout.isExpandedLandscape) {
+        val leftListState = rememberLazyListState()
+        val rightListState = rememberLazyListState()
+        val leftSwipeConnection = remember(leftListState, triggerThresholdPx, onOpenSearch, onExpandNotifications) {
+            buildSwipeConnection(leftListState)
+        }
+        val rightSwipeConnection = remember(rightListState, triggerThresholdPx, onOpenSearch, onExpandNotifications) {
+            buildSwipeConnection(rightListState)
+        }
+
+        CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(36.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Left Pane: Monumental Clock + Weather/Calendar + Media Player + Horizontal Quick Settings
+                LazyColumn(
+                    state = leftListState,
+                    modifier = Modifier
+                        .weight(1.08f)
+                        .fillMaxHeight()
+                        .nestedScroll(leftSwipeConnection),
+                    contentPadding = PaddingValues(top = 28.dp, bottom = 28.dp + navBarBottomDp),
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    item(key = "tablet_at_a_glance") {
+                        AtAGlanceHeader(
+                            nowMillis = state.nowMillis,
+                            use24HourClock = prefs.use24HourClock,
+                            clockStyle = prefs.clockStyle,
+                            clockScale = prefs.clockScale,
+                            clockCentered = prefs.clockCentered,
+                            showWeather = prefs.showWeather,
+                            showCalendar = prefs.showCalendar,
+                            temperatureUnit = prefs.temperatureUnit,
+                            weather = state.weather,
+                            weatherNeedsPermission = state.weatherNeedsPermission,
+                            weatherNeedsManualCity = state.weatherNeedsManualCity,
+                            nextEvent = state.nextEvent,
+                            calendarNeedsPermission = state.calendarNeedsPermission,
+                            showDefaultHomeBanner = !state.isDefaultHome && !prefs.dismissedHomeBanner,
+                            onClockClick = onClockClick,
+                            onClockLongClick = onClockLongClick,
+                            onDateClick = onDateClick,
+                            onWeatherClick = onWeatherClick,
+                            onEventClick = onEventClick,
+                            onRequestCalendarPermission = onRequestCalendarPermission,
+                            onSetDefaultHomeClick = onSetDefaultHome,
+                            onDismissHomeBanner = onDismissHomeBanner
+                        )
+                    }
+
+                    item(key = "tablet_media_player") {
+                        AnimatedVisibility(
+                            visible = showMediaPlayer,
+                            enter = fadeIn(tween(220)) + expandVertically(tween(240)),
+                            exit = fadeOut(tween(180)) + shrinkVertically(tween(200))
+                        ) {
+                            val mediaToShow = state.activeMedia ?: lastMedia
+                            if (mediaToShow != null) {
+                                Column {
+                                    Spacer(modifier = Modifier.height(20.dp))
+                                    VinylMediaPlayerCard(
+                                        media = mediaToShow,
+                                        onOpenMediaApp = onOpenMediaApp,
+                                        onPrevious = onMediaPrevious,
+                                        onPlayPause = onMediaPlayPause,
+                                        onNext = onMediaNext,
+                                        onSeekTo = onMediaSeekTo,
+                                        onDismiss = onDismissMedia,
+                                        onSwipingChanged = onSwipingMediaChanged,
+                                        showVinyl = prefs.mediaShowVinyl,
+                                        spinVinyl = prefs.mediaSpinVinyl,
+                                        showProgress = prefs.mediaShowProgress,
+                                        showControls = prefs.mediaShowControls,
+                                        showArtist = prefs.mediaShowArtist,
+                                        modifier = Modifier.widthIn(max = 430.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (showQuickSettings) {
+                        item(key = "tablet_quick_settings") {
+                            Spacer(modifier = Modifier.height(22.dp))
+                            HomeQuickSettingsRow(
+                                tiles = prefs.quickSettingTiles,
+                                quickSettings = state.quickSettings,
+                                onTileClick = onQuickSettingClick,
+                                onTileLongClick = onQuickSettingLongClick
+                            )
+                        }
+                    }
+                }
+
+                // Right Pane: Clean Favorite Apps list right within thumb reach of the right edge
+                LazyColumn(
+                    state = rightListState,
+                    modifier = Modifier
+                        .weight(0.92f)
+                        .fillMaxHeight()
+                        .nestedScroll(rightSwipeConnection),
+                    contentPadding = PaddingValues(top = 28.dp, bottom = 28.dp + navBarBottomDp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.End
+                ) {
+                    item(key = "tablet_favorites_block") {
+                        Column(
+                            modifier = Modifier
+                                .widthIn(max = 360.dp)
+                                .fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(effectiveRowSpacingDp.dp)
+                        ) {
+                            if (state.favoriteApps.isEmpty()) {
+                                EmptyFavoritesCard(
+                                    onOpenFavoritesPicker = onOpenFavoritesPicker
+                                )
+                            } else if (displayMode == HomeAppDisplayMode.ICONS_ONLY) {
+                                HomeIconsOnlyGrid(
+                                    apps = state.favoriteApps,
+                                    iconCacheKey = prefs.iconCacheKey,
+                                    circularIcons = prefs.circularIcons,
+                                    getCachedIcon = getCachedIcon,
+                                    loadIcon = loadIcon,
+                                    onAppClick = onAppClick,
+                                    onAppLongClick = onAppLongClick
+                                )
+                            } else {
+                                state.favoriteApps.forEach { app ->
+                                    AppRowItem(
+                                        app = app,
+                                        iconCacheKey = prefs.iconCacheKey,
+                                        circularIcons = prefs.circularIcons,
+                                        cachedIcon = getCachedIcon(app.key),
+                                        loadIcon = loadIcon,
+                                        iconSize = prefs.iconSizeDp.dp,
+                                        showIcon = displayMode == HomeAppDisplayMode.ICON_AND_TEXT,
+                                        compactHitbox = true,
+                                        onClick = { onAppClick(app) },
+                                        onLongClick = { onAppLongClick(app) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    val listState = rememberLazyListState()
+    val homeSwipeConnection = remember(listState, triggerThresholdPx, onOpenSearch, onExpandNotifications) {
+        buildSwipeConnection(listState)
+    }
+
+    // Live measured heights (in dp) so Home smartly slides the clock up to fit all favorites before scrolling
+    var measuredHeaderDp by remember { mutableFloatStateOf(154f) }
+    var measuredMediaDp by remember { mutableFloatStateOf(112f) }
+    var measuredBodyDp by remember { mutableFloatStateOf(260f) }
+
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
+    ) {
         val viewportHeightDp = maxHeight.value
-        val mediaContributionDp = if (state.activeMedia != null) measuredMediaDp + 2f else 0f
+        val mediaContributionDp = if (showMediaPlayer) measuredMediaDp + 2f else 0f
         val contentHeightDp = measuredHeaderDp + mediaContributionDp + measuredBodyDp + navBarBottomDp.value + 20f
 
         val targetTopDp = HomeLayoutMath.computeAdaptiveTopOffsetDp(
@@ -442,6 +612,7 @@ private fun FavoritesHomeContent(
             LazyColumn(
                 state = listState,
                 modifier = Modifier
+                    .then(if (layout.isTablet) Modifier.widthIn(max = 560.dp) else Modifier)
                     .fillMaxSize()
                     .nestedScroll(homeSwipeConnection),
                 contentPadding = PaddingValues(
@@ -489,7 +660,7 @@ private fun FavoritesHomeContent(
                 // Spinning Vinyl Media Player — swipe left/right to dismiss like a notification
                 item(key = "vinyl_media_player") {
                     AnimatedVisibility(
-                        visible = state.activeMedia != null,
+                        visible = showMediaPlayer,
                         enter = fadeIn(tween(220)) + expandVertically(tween(240)),
                         exit = fadeOut(tween(180)) + shrinkVertically(tween(200))
                     ) {
@@ -510,7 +681,12 @@ private fun FavoritesHomeContent(
                                     onNext = onMediaNext,
                                     onSeekTo = onMediaSeekTo,
                                     onDismiss = onDismissMedia,
-                                    onSwipingChanged = onSwipingMediaChanged
+                                    onSwipingChanged = onSwipingMediaChanged,
+                                    showVinyl = prefs.mediaShowVinyl,
+                                    spinVinyl = prefs.mediaSpinVinyl,
+                                    showProgress = prefs.mediaShowProgress,
+                                    showControls = prefs.mediaShowControls,
+                                    showArtist = prefs.mediaShowArtist
                                 )
                                 Spacer(modifier = Modifier.height(14.dp))
                             }
@@ -518,7 +694,7 @@ private fun FavoritesHomeContent(
                     }
                 }
 
-                // Favorites / Pinned Notes (left) + Optional Right-Side Quick Settings Circles (bottom-aligned for 1-thumb reach)
+                // Favorites (left) + Optional Right-Side Quick Settings Circles (bottom-aligned for 1-thumb reach)
                 item(key = "favorites_and_quick_settings") {
                     Row(
                         modifier = Modifier
@@ -535,46 +711,9 @@ private fun FavoritesHomeContent(
                             verticalArrangement = Arrangement.spacedBy(effectiveRowSpacingDp.dp)
                         ) {
                             if (state.favoriteApps.isEmpty()) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(18.dp))
-                                        .background(MnmlColors.FrostedCard)
-                                        .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(18.dp))
-                                        .clickable(onClick = onOpenFavoritesPicker)
-                                        .padding(horizontal = 16.dp, vertical = 16.dp)
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(34.dp)
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(Color(0x2BFFFFFF)),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Add,
-                                                contentDescription = null,
-                                                tint = MnmlColors.PureWhite,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                        Text(
-                                            text = strings.addFavorites,
-                                            color = MnmlColors.PureWhite,
-                                            fontSize = 15.sp,
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Text(
-                                        text = strings.addFavoritesSubtitle,
-                                        color = MnmlColors.MutedWhite,
-                                        fontSize = 13.sp,
-                                        lineHeight = 18.sp
-                                    )
-                                }
+                                EmptyFavoritesCard(
+                                    onOpenFavoritesPicker = onOpenFavoritesPicker
+                                )
                             } else if (displayMode == HomeAppDisplayMode.ICONS_ONLY) {
                                 HomeIconsOnlyGrid(
                                     apps = state.favoriteApps,
@@ -617,6 +756,53 @@ private fun FavoritesHomeContent(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun EmptyFavoritesCard(
+    onOpenFavoritesPicker: () -> Unit
+) {
+    val strings = LocalStrings.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(MnmlColors.FrostedCard)
+            .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(18.dp))
+            .clickable(onClick = onOpenFavoritesPicker)
+            .padding(horizontal = 16.dp, vertical = 16.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0x2BFFFFFF)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = null,
+                    tint = MnmlColors.PureWhite,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = strings.addFavorites,
+                color = MnmlColors.PureWhite,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium
+            )
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = strings.addFavoritesSubtitle,
+            color = MnmlColors.MutedWhite,
+            fontSize = 13.sp,
+            lineHeight = 18.sp
+        )
     }
 }
 
@@ -786,8 +972,8 @@ private sealed interface AlphabetListItem {
         override val key: String = "header_$letter"
     }
 
-    data class App(val app: AppInfo) : AlphabetListItem {
-        override val key: String = "app_${app.key}"
+    data class AppRow(val letter: Char, val rowIndex: Int, val apps: List<AppInfo>) : AlphabetListItem {
+        override val key: String = "row_${letter}_${rowIndex}_${apps.first().key}"
     }
 }
 
@@ -796,6 +982,7 @@ private sealed interface AlphabetListItem {
 private fun AlphabetAppsContent(
     sections: List<AlphabetSection>,
     activeLetter: Char?,
+    columns: Int,
     navBarBottomDp: Dp,
     iconCacheKey: String,
     circularIcons: Boolean,
@@ -807,12 +994,15 @@ private fun AlphabetAppsContent(
     onAppLongClick: (AppInfo) -> Unit
 ) {
     val listState = rememberLazyListState()
+    val safeCols = columns.coerceAtLeast(1)
 
-    val flatItems = remember(sections) {
+    val flatItems = remember(sections, safeCols) {
         buildList {
             sections.forEach { section ->
                 add(AlphabetListItem.Header(section.letter))
-                section.apps.forEach { app -> add(AlphabetListItem.App(app)) }
+                section.apps.chunked(safeCols).forEachIndexed { rowIdx, rowApps ->
+                    add(AlphabetListItem.AppRow(section.letter, rowIdx, rowApps))
+                }
             }
         }
     }
@@ -858,19 +1048,47 @@ private fun AlphabetAppsContent(
                     )
                 }
 
-                is AlphabetListItem.App -> {
-                    AppRowItem(
-                        app = item.app,
-                        iconCacheKey = iconCacheKey,
-                        circularIcons = circularIcons,
-                        cachedIcon = getCachedIcon(item.app.key),
-                        loadIcon = loadIcon,
-                        iconSize = iconSize,
-                        showIcon = showAppIcons,
-                        onClick = { onAppClick(item.app) },
-                        onLongClick = { onAppLongClick(item.app) },
-                        modifier = Modifier.animateItem()
-                    )
+                is AlphabetListItem.AppRow -> {
+                    if (safeCols == 1) {
+                        val app = item.apps.first()
+                        AppRowItem(
+                            app = app,
+                            iconCacheKey = iconCacheKey,
+                            circularIcons = circularIcons,
+                            cachedIcon = getCachedIcon(app.key),
+                            loadIcon = loadIcon,
+                            iconSize = iconSize,
+                            showIcon = showAppIcons,
+                            onClick = { onAppClick(app) },
+                            onLongClick = { onAppLongClick(app) },
+                            modifier = Modifier.animateItem()
+                        )
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .animateItem(),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            item.apps.forEach { app ->
+                                AppRowItem(
+                                    app = app,
+                                    iconCacheKey = iconCacheKey,
+                                    circularIcons = circularIcons,
+                                    cachedIcon = getCachedIcon(app.key),
+                                    loadIcon = loadIcon,
+                                    iconSize = iconSize,
+                                    showIcon = showAppIcons,
+                                    onClick = { onAppClick(app) },
+                                    onLongClick = { onAppLongClick(app) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            repeat(safeCols - item.apps.size) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
                 }
             }
         }

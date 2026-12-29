@@ -5,6 +5,9 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.os.Build
+import android.view.Surface
+import android.view.WindowManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,12 +18,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,6 +49,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -52,6 +58,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.mnml.launcher.ui.theme.LocalStrings
 import com.mnml.launcher.ui.theme.MnmlColors
 import com.mnml.launcher.ui.theme.WallpaperTextShadow
+import com.mnml.launcher.ui.theme.rememberMnmlWindowLayout
 import kotlinx.coroutines.awaitCancellation
 import kotlin.math.abs
 import kotlin.math.cos
@@ -74,6 +81,7 @@ fun CompassPageScreen(
     modifier: Modifier = Modifier
 ) {
     val isCz = LocalStrings.current.isCzech
+    val layout = rememberMnmlWindowLayout()
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -101,12 +109,24 @@ fun CompassPageScreen(
         }
 
         val rotMatrix = FloatArray(9)
+        val remappedMatrix = FloatArray(9)
         val orientation = FloatArray(3)
         var lastAccel: FloatArray? = null
         var lastMag: FloatArray? = null
         var smoothSin = 0f
         var smoothCos = 1f
         var initialized = false
+
+        fun currentDisplayRotation(): Int {
+            return runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    context.display?.rotation
+                } else {
+                    @Suppress("DEPRECATION")
+                    (context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager)?.defaultDisplay?.rotation
+                }
+            }.getOrNull() ?: Surface.ROTATION_0
+        }
 
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
@@ -129,7 +149,39 @@ fun CompassPageScreen(
                 }
                 if (!valid) return
 
-                SensorManager.getOrientation(rotMatrix, orientation)
+                // Remap axes for landscape / reverse tablet orientations
+                val matrixForOrientation = when (currentDisplayRotation()) {
+                    Surface.ROTATION_90 -> {
+                        SensorManager.remapCoordinateSystem(
+                            rotMatrix,
+                            SensorManager.AXIS_Y,
+                            SensorManager.AXIS_MINUS_X,
+                            remappedMatrix
+                        )
+                        remappedMatrix
+                    }
+                    Surface.ROTATION_180 -> {
+                        SensorManager.remapCoordinateSystem(
+                            rotMatrix,
+                            SensorManager.AXIS_MINUS_X,
+                            SensorManager.AXIS_MINUS_Y,
+                            remappedMatrix
+                        )
+                        remappedMatrix
+                    }
+                    Surface.ROTATION_270 -> {
+                        SensorManager.remapCoordinateSystem(
+                            rotMatrix,
+                            SensorManager.AXIS_MINUS_Y,
+                            SensorManager.AXIS_X,
+                            remappedMatrix
+                        )
+                        remappedMatrix
+                    }
+                    else -> rotMatrix
+                }
+
+                SensorManager.getOrientation(matrixForOrientation, orientation)
                 val rawAzimuthRad = orientation[0]
                 val s = sin(rawAzimuthRad.toDouble()).toFloat()
                 val c = cos(rawAzimuthRad.toDouble()).toFloat()
@@ -177,29 +229,10 @@ fun CompassPageScreen(
         wasLevel = isDeadLevel
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 18.dp)
-            .padding(bottom = 14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            text = if (isCz) "Kompas a vodováha" else "Compass & Level",
-            color = MnmlColors.PureWhite,
-            fontSize = 21.sp,
-            fontWeight = FontWeight.SemiBold,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 14.dp, bottom = 14.dp)
-        )
-
-        // Mode selector
+    @Composable
+    fun ModeSwitcher(modifier: Modifier = Modifier) {
         Row(
-            modifier = Modifier
+            modifier = modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
                 .background(MnmlColors.FrostedCardStrong)
@@ -233,243 +266,332 @@ fun CompassPageScreen(
                 }
             }
         }
+    }
 
-        Spacer(modifier = Modifier.weight(0.5f))
+    @Composable
+    fun CompassDial(dialModifier: Modifier) {
+        val roundedDeg = (azimuthDeg.roundToInt() % 360 + 360) % 360
+        val cardinal = cardinalLabel(roundedDeg, isCz)
 
-        if (!hasSensor) {
-            Text(
-                text = if (isCz) "Senzor orientace není v tomto zařízení dostupný." else "Orientation sensors unavailable on this device.",
-                color = MnmlColors.MutedWhite,
-                fontSize = 14.sp
-            )
-        } else if (mode == InstrumentMode.COMPASS) {
-            val roundedDeg = (azimuthDeg.roundToInt() % 360 + 360) % 360
-            val cardinal = cardinalLabel(roundedDeg, isCz)
+        Box(
+            modifier = dialModifier
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(999.dp))
+                .background(MnmlColors.FrostedCardStrong)
+                .border(1.dp, MnmlColors.SubtleBorder, RoundedCornerShape(999.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize().padding(18.dp)) {
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val radius = size.minDimension / 2f
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(0.84f)
-                    .aspectRatio(1f)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(MnmlColors.FrostedCardStrong)
-                    .border(1.dp, MnmlColors.SubtleBorder, RoundedCornerShape(999.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Canvas(modifier = Modifier.fillMaxSize().padding(18.dp)) {
-                    val center = Offset(size.width / 2f, size.height / 2f)
-                    val radius = size.minDimension / 2f
+                // Fixed top lubber line (heading pointer)
+                drawLine(
+                    color = Color.White,
+                    start = Offset(center.x, center.y - radius - 8.dp.toPx()),
+                    end = Offset(center.x, center.y - radius + 14.dp.toPx()),
+                    strokeWidth = 2.6.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
 
-                    // Fixed top lubber line (heading pointer)
-                    drawLine(
-                        color = Color.White,
-                        start = Offset(center.x, center.y - radius - 8.dp.toPx()),
-                        end = Offset(center.x, center.y - radius + 14.dp.toPx()),
-                        strokeWidth = 2.6.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
-
-                    // Rotating dial ticks + North needle
-                    rotate(degrees = -azimuthDeg, pivot = center) {
-                        for (deg in 0 until 360 step 5) {
-                            val rad = Math.toRadians((deg - 90).toDouble())
-                            val isMajor = deg % 90 == 0
-                            val isMed = deg % 30 == 0
-                            val tickLen = when {
-                                isMajor -> 16.dp.toPx()
-                                isMed -> 10.dp.toPx()
-                                else -> 5.dp.toPx()
-                            }
-                            val startR = radius - 6.dp.toPx()
-                            val endR = startR - tickLen
-                            val start = Offset(
-                                center.x + (startR * cos(rad)).toFloat(),
-                                center.y + (startR * sin(rad)).toFloat()
-                            )
-                            val end = Offset(
-                                center.x + (endR * cos(rad)).toFloat(),
-                                center.y + (endR * sin(rad)).toFloat()
-                            )
-                            drawLine(
-                                color = when {
-                                    deg == 0 -> Color.White
-                                    isMajor -> Color(0xCCFFFFFF)
-                                    isMed -> Color(0x77FFFFFF)
-                                    else -> Color(0x33FFFFFF)
-                                },
-                                start = start,
-                                end = end,
-                                strokeWidth = if (isMajor) 2.2.dp.toPx() else 1.dp.toPx(),
-                                cap = StrokeCap.Round
-                            )
+                // Rotating dial ticks + North needle
+                rotate(degrees = -azimuthDeg, pivot = center) {
+                    for (deg in 0 until 360 step 5) {
+                        val rad = Math.toRadians((deg - 90).toDouble())
+                        val isMajor = deg % 90 == 0
+                        val isMed = deg % 30 == 0
+                        val tickLen = when {
+                            isMajor -> 16.dp.toPx()
+                            isMed -> 10.dp.toPx()
+                            else -> 5.dp.toPx()
                         }
-
-                        // North triangle indicator
-                        val tipY = center.y - radius + 30.dp.toPx()
-                        val tri = Path().apply {
-                            moveTo(center.x, tipY)
-                            lineTo(center.x - 8.dp.toPx(), tipY + 14.dp.toPx())
-                            lineTo(center.x + 8.dp.toPx(), tipY + 14.dp.toPx())
-                            close()
-                        }
-                        drawPath(path = tri, color = Color.White)
+                        val startR = radius - 6.dp.toPx()
+                        val endR = startR - tickLen
+                        val start = Offset(
+                            center.x + (startR * cos(rad)).toFloat(),
+                            center.y + (startR * sin(rad)).toFloat()
+                        )
+                        val end = Offset(
+                            center.x + (endR * cos(rad)).toFloat(),
+                            center.y + (endR * sin(rad)).toFloat()
+                        )
+                        drawLine(
+                            color = when {
+                                deg == 0 -> Color.White
+                                isMajor -> Color(0xCCFFFFFF)
+                                isMed -> Color(0x77FFFFFF)
+                                else -> Color(0x33FFFFFF)
+                            },
+                            start = start,
+                            end = end,
+                            strokeWidth = if (isMajor) 2.2.dp.toPx() else 1.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
                     }
 
-                    // Inner crosshair circle
-                    drawCircle(
-                        color = Color(0x28FFFFFF),
-                        radius = radius * 0.42f,
-                        center = center,
-                        style = Stroke(width = 1.dp.toPx())
-                    )
-                }
-
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = "${roundedDeg}°",
-                        color = MnmlColors.PureWhite,
-                        fontSize = 40.sp,
-                        fontWeight = FontWeight.Light,
-                        style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
-                    )
-                    Text(
-                        text = cardinal,
-                        color = MnmlColors.MutedWhite,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 1.5.sp
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            Text(
-                text = if (isCz) "Bílá šipka na kotouči ukazuje sever (S)" else "White triangle on the dial points North (N)",
-                color = MnmlColors.MutedWhite,
-                fontSize = 12.sp
-            )
-        } else {
-            // 2D Bubble Level
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(0.84f)
-                    .aspectRatio(1f)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(MnmlColors.FrostedCardStrong)
-                    .border(
-                        if (isDeadLevel) 1.6.dp else 1.dp,
-                        if (isDeadLevel) MnmlColors.PureWhite else MnmlColors.SubtleBorder,
-                        RoundedCornerShape(999.dp)
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Canvas(modifier = Modifier.fillMaxSize().padding(18.dp)) {
-                    val center = Offset(size.width / 2f, size.height / 2f)
-                    val radius = size.minDimension / 2f
-
-                    // Crosshair lines
-                    drawLine(
-                        color = Color(0x30FFFFFF),
-                        start = Offset(center.x - radius, center.y),
-                        end = Offset(center.x + radius, center.y),
-                        strokeWidth = 1.dp.toPx()
-                    )
-                    drawLine(
-                        color = Color(0x30FFFFFF),
-                        start = Offset(center.x, center.y - radius),
-                        end = Offset(center.x, center.y + radius),
-                        strokeWidth = 1.dp.toPx()
-                    )
-
-                    // Concentric target rings
-                    drawCircle(
-                        color = Color(0x28FFFFFF),
-                        radius = radius * 0.65f,
-                        center = center,
-                        style = Stroke(width = 1.dp.toPx())
-                    )
-                    drawCircle(
-                        color = if (isDeadLevel) Color.White else Color(0x66FFFFFF),
-                        radius = radius * 0.22f,
-                        center = center,
-                        style = Stroke(width = if (isDeadLevel) 2.dp.toPx() else 1.2.dp.toPx())
-                    )
-
-                    // Bubble position (clamped within circle, 45° = full travel)
-                    val normX = (rollDeg / 45f).coerceIn(-1f, 1f)
-                    val normY = (-pitchDeg / 45f).coerceIn(-1f, 1f)
-                    val maxTravel = radius * 0.72f
-                    var bx = normX * maxTravel
-                    var by = normY * maxTravel
-                    val dist = kotlin.math.hypot(bx.toDouble(), by.toDouble()).toFloat()
-                    if (dist > maxTravel && dist > 0f) {
-                        val scale = maxTravel / dist
-                        bx *= scale
-                        by *= scale
+                    // North triangle indicator
+                    val tipY = center.y - radius + 30.dp.toPx()
+                    val tri = Path().apply {
+                        moveTo(center.x, tipY)
+                        lineTo(center.x - 8.dp.toPx(), tipY + 14.dp.toPx())
+                        lineTo(center.x + 8.dp.toPx(), tipY + 14.dp.toPx())
+                        close()
                     }
-
-                    val bubbleCenter = Offset(center.x + bx, center.y + by)
-                    drawCircle(
-                        color = if (isDeadLevel) Color.White else Color(0xCCFFFFFF),
-                        radius = 22.dp.toPx(),
-                        center = bubbleCenter
-                    )
-                    drawCircle(
-                        color = if (isDeadLevel) MnmlColors.OnLight else Color.Black.copy(alpha = 0.25f),
-                        radius = 4.dp.toPx(),
-                        center = bubbleCenter
-                    )
+                    drawPath(path = tri, color = Color.White)
                 }
+
+                // Inner crosshair circle
+                drawCircle(
+                    color = Color(0x28FFFFFF),
+                    radius = radius * 0.42f,
+                    center = center,
+                    style = Stroke(width = 1.dp.toPx())
+                )
             }
 
-            Spacer(modifier = Modifier.height(22.dp))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MnmlColors.FrostedCardStrong)
-                    .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(16.dp))
-                    .padding(vertical = 14.dp, horizontal = 20.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("X", color = MnmlColors.MutedWhite, fontSize = 11.sp)
-                    Text(
-                        text = String.format(java.util.Locale.US, "%+.1f°", rollDeg),
-                        color = MnmlColors.PureWhite,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Medium,
-                        style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
-                    )
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Y", color = MnmlColors.MutedWhite, fontSize = 11.sp)
-                    Text(
-                        text = String.format(java.util.Locale.US, "%+.1f°", pitchDeg),
-                        color = MnmlColors.PureWhite,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Medium,
-                        style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
-                    )
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(if (isCz) "Stav" else "Status", color = MnmlColors.MutedWhite, fontSize = 11.sp)
-                    Text(
-                        text = if (isDeadLevel) {
-                            if (isCz) "ROVINA" else "LEVEL"
-                        } else {
-                            if (isCz) "SKLON" else "TILT"
-                        },
-                        color = if (isDeadLevel) MnmlColors.PureWhite else MnmlColors.MutedWhite,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = "${roundedDeg}°",
+                    color = MnmlColors.PureWhite,
+                    fontSize = 40.sp,
+                    fontWeight = FontWeight.Light,
+                    style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
+                )
+                Text(
+                    text = cardinal,
+                    color = MnmlColors.MutedWhite,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.5.sp
+                )
             }
         }
+    }
 
-        Spacer(modifier = Modifier.weight(1f))
+    @Composable
+    fun LevelDial(dialModifier: Modifier) {
+        Box(
+            modifier = dialModifier
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(999.dp))
+                .background(MnmlColors.FrostedCardStrong)
+                .border(
+                    if (isDeadLevel) 1.6.dp else 1.dp,
+                    if (isDeadLevel) MnmlColors.PureWhite else MnmlColors.SubtleBorder,
+                    RoundedCornerShape(999.dp)
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize().padding(18.dp)) {
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val radius = size.minDimension / 2f
+
+                // Crosshair lines
+                drawLine(
+                    color = Color(0x30FFFFFF),
+                    start = Offset(center.x - radius, center.y),
+                    end = Offset(center.x + radius, center.y),
+                    strokeWidth = 1.dp.toPx()
+                )
+                drawLine(
+                    color = Color(0x30FFFFFF),
+                    start = Offset(center.x, center.y - radius),
+                    end = Offset(center.x, center.y + radius),
+                    strokeWidth = 1.dp.toPx()
+                )
+
+                // Concentric target rings
+                drawCircle(
+                    color = Color(0x28FFFFFF),
+                    radius = radius * 0.65f,
+                    center = center,
+                    style = Stroke(width = 1.dp.toPx())
+                )
+                drawCircle(
+                    color = if (isDeadLevel) Color.White else Color(0x66FFFFFF),
+                    radius = radius * 0.22f,
+                    center = center,
+                    style = Stroke(width = if (isDeadLevel) 2.dp.toPx() else 1.2.dp.toPx())
+                )
+
+                // Bubble position (clamped within circle, 45° = full travel)
+                val normX = (rollDeg / 45f).coerceIn(-1f, 1f)
+                val normY = (-pitchDeg / 45f).coerceIn(-1f, 1f)
+                val maxTravel = radius * 0.72f
+                var bx = normX * maxTravel
+                var by = normY * maxTravel
+                val dist = kotlin.math.hypot(bx.toDouble(), by.toDouble()).toFloat()
+                if (dist > maxTravel && dist > 0f) {
+                    val scale = maxTravel / dist
+                    bx *= scale
+                    by *= scale
+                }
+
+                val bubbleCenter = Offset(center.x + bx, center.y + by)
+                drawCircle(
+                    color = if (isDeadLevel) Color.White else Color(0xCCFFFFFF),
+                    radius = 22.dp.toPx(),
+                    center = bubbleCenter
+                )
+                drawCircle(
+                    color = if (isDeadLevel) MnmlColors.OnLight else Color.Black.copy(alpha = 0.25f),
+                    radius = 4.dp.toPx(),
+                    center = bubbleCenter
+                )
+            }
+        }
+    }
+
+    @Composable
+    fun LevelReadoutCard() {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(MnmlColors.FrostedCardStrong)
+                .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(16.dp))
+                .padding(vertical = 14.dp, horizontal = 20.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("X", color = MnmlColors.MutedWhite, fontSize = 11.sp)
+                Text(
+                    text = String.format(java.util.Locale.US, "%+.1f°", rollDeg),
+                    color = MnmlColors.PureWhite,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Medium,
+                    style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
+                )
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Y", color = MnmlColors.MutedWhite, fontSize = 11.sp)
+                Text(
+                    text = String.format(java.util.Locale.US, "%+.1f°", pitchDeg),
+                    color = MnmlColors.PureWhite,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Medium,
+                    style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
+                )
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(if (isCz) "Stav" else "Status", color = MnmlColors.MutedWhite, fontSize = 11.sp)
+                Text(
+                    text = if (isDeadLevel) {
+                        if (isCz) "ROVINA" else "LEVEL"
+                    } else {
+                        if (isCz) "SKLON" else "TILT"
+                    },
+                    color = if (isDeadLevel) MnmlColors.PureWhite else MnmlColors.MutedWhite,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = if (layout.isExpandedLandscape) 880.dp else 560.dp)
+                .fillMaxSize()
+                .padding(horizontal = if (layout.isExpandedLandscape) 24.dp else 18.dp)
+                .padding(bottom = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = if (isCz) "Kompas a vodováha" else "Compass & Level",
+                color = MnmlColors.PureWhite,
+                fontSize = 21.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 14.dp, bottom = 14.dp)
+            )
+
+            if (layout.isExpandedLandscape) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(28.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(0.52f)
+                            .fillMaxHeight(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (!hasSensor) {
+                            Text(
+                                text = if (isCz) "Senzor orientace není v tomto zařízení dostupný." else "Orientation sensors unavailable on this device.",
+                                color = MnmlColors.MutedWhite,
+                                fontSize = 14.sp,
+                                textAlign = TextAlign.Center
+                            )
+                        } else if (mode == InstrumentMode.COMPASS) {
+                            CompassDial(Modifier.fillMaxHeight(0.88f))
+                        } else {
+                            LevelDial(Modifier.fillMaxHeight(0.88f))
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier.weight(0.48f),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        ModeSwitcher()
+                        Spacer(modifier = Modifier.height(22.dp))
+                        if (hasSensor) {
+                            if (mode == InstrumentMode.COMPASS) {
+                                Text(
+                                    text = if (isCz) "Bílá šipka na kotouči ukazuje sever (S)" else "White triangle on the dial points North (N)",
+                                    color = MnmlColors.MutedWhite,
+                                    fontSize = 13.sp,
+                                    textAlign = TextAlign.Center
+                                )
+                            } else {
+                                LevelReadoutCard()
+                            }
+                        }
+                    }
+                }
+            } else {
+                ModeSwitcher()
+
+                Spacer(modifier = Modifier.weight(0.5f))
+
+                if (!hasSensor) {
+                    Text(
+                        text = if (isCz) "Senzor orientace není v tomto zařízení dostupný." else "Orientation sensors unavailable on this device.",
+                        color = MnmlColors.MutedWhite,
+                        fontSize = 14.sp
+                    )
+                } else if (mode == InstrumentMode.COMPASS) {
+                    CompassDial(Modifier.widthIn(max = 340.dp).fillMaxWidth(0.84f))
+                    Spacer(modifier = Modifier.height(20.dp))
+                    Text(
+                        text = if (isCz) "Bílá šipka na kotouči ukazuje sever (S)" else "White triangle on the dial points North (N)",
+                        color = MnmlColors.MutedWhite,
+                        fontSize = 12.sp
+                    )
+                } else {
+                    LevelDial(Modifier.widthIn(max = 340.dp).fillMaxWidth(0.84f))
+                    Spacer(modifier = Modifier.height(22.dp))
+                    LevelReadoutCard()
+                }
+
+                Spacer(modifier = Modifier.weight(1f))
+            }
+        }
     }
 }
 

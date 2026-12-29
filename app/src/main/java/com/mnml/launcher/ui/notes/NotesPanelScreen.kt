@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,13 +24,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
@@ -80,6 +84,7 @@ import com.mnml.launcher.data.notes.NotesSnapshot
 import com.mnml.launcher.data.notes.NotesSyncUiState
 import com.mnml.launcher.ui.theme.LocalStrings
 import com.mnml.launcher.ui.theme.MnmlColors
+import com.mnml.launcher.ui.theme.rememberMnmlWindowLayout
 import kotlinx.coroutines.delay
 import java.util.UUID
 import kotlin.math.roundToInt
@@ -87,6 +92,7 @@ import kotlin.math.roundToInt
 /**
  * Page 2 (swipe left from Home): Local offline Checklist (unchanged, content-sized)
  * & title-less inline Quick Notes rectangles that scroll cleanly to the top when focused.
+ * Adapts to a 2-column split on landscape tablets (Checklist left, Quick Notes right).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -116,6 +122,7 @@ fun NotesPanelScreen(
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
+    val layout = rememberMnmlWindowLayout()
     val listState = rememberLazyListState()
     var newTaskText by remember { mutableStateOf("") }
     var starterId by remember { mutableStateOf(UUID.randomUUID().toString()) }
@@ -161,12 +168,25 @@ fun NotesPanelScreen(
     }
 
     // Smoothly scroll the focused note rectangle right to the top when keyboard opens
-    LaunchedEffect(activeFocusedNoteId, displayNotes.size) {
+    LaunchedEffect(activeFocusedNoteId, displayNotes.size, layout.isExpandedLandscape) {
         val targetId = activeFocusedNoteId ?: return@LaunchedEffect
         val idx = displayNotes.indexOfFirst { it.id == targetId }
         if (idx >= 0) {
             delay(130L)
-            listState.animateScrollToItem(index = 2 + idx, scrollOffset = 0)
+            val targetIndex = if (layout.isExpandedLandscape) idx else 2 + idx
+            listState.animateScrollToItem(index = targetIndex, scrollOffset = 0)
+        }
+    }
+
+    val addOrFocusNewNote: () -> Unit = {
+        if (firstNoteHasContent) {
+            val createdId = onCreateEmptyNote()
+            focusNoteId = createdId
+            activeFocusedNoteId = createdId
+        } else {
+            val targetId = displayNotes.firstOrNull()?.id ?: starterId
+            focusNoteId = targetId
+            activeFocusedNoteId = targetId
         }
     }
 
@@ -175,12 +195,14 @@ fun NotesPanelScreen(
             .fillMaxSize()
             .statusBarsPadding()
             .navigationBarsPadding()
-            .imePadding()
+            .imePadding(),
+        contentAlignment = Alignment.TopCenter
     ) {
         Column(
             modifier = Modifier
+                .widthIn(max = if (layout.isExpandedLandscape) 1120.dp else 680.dp)
                 .fillMaxSize()
-                .padding(horizontal = 18.dp)
+                .padding(horizontal = if (layout.isExpandedLandscape) 24.dp else 18.dp)
         ) {
             // Centered "Notes" / "Poznámky" title with subtle Cloud Sync button on the right
             Box(
@@ -230,106 +252,210 @@ fun NotesPanelScreen(
                 }
             }
 
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    bottom = if (activeFocusedNoteId != null) 340.dp else 44.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                item(key = "checklist_card") {
-                    ChecklistCard(
-                        items = notesSnapshot.checklist,
-                        newTaskText = newTaskText,
-                        onNewTaskTextChange = { newTaskText = it },
-                        onSubmitTask = {
-                            if (newTaskText.isNotBlank()) {
-                                onAddChecklistItem(newTaskText)
-                                newTaskText = ""
-                            }
-                        },
-                        onToggle = onToggleChecklistItem,
-                        onUpdateText = onUpdateChecklistItemText,
-                        onReorder = onReorderChecklist,
-                        onDelete = onDeleteChecklistItem,
-                        onClearCompleted = onClearCompletedChecklist
-                    )
-                }
-
-                item(key = "notes_section_header") {
-                    Row(
+            if (layout.isExpandedLandscape) {
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp)
+                ) {
+                    // Left column: Checklist
+                    Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp, vertical = 2.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                            .weight(0.43f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
+                            .padding(bottom = 36.dp)
                     ) {
-                        Text(
-                            text = strings.freeNotesTitle.uppercase(),
-                            color = MnmlColors.MutedWhite,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.8.sp
+                        ChecklistCard(
+                            items = notesSnapshot.checklist,
+                            newTaskText = newTaskText,
+                            onNewTaskTextChange = { newTaskText = it },
+                            onSubmitTask = {
+                                if (newTaskText.isNotBlank()) {
+                                    onAddChecklistItem(newTaskText)
+                                    newTaskText = ""
+                                }
+                            },
+                            onToggle = onToggleChecklistItem,
+                            onUpdateText = onUpdateChecklistItemText,
+                            onReorder = onReorderChecklist,
+                            onDelete = onDeleteChecklistItem,
+                            onClearCompleted = onClearCompletedChecklist
                         )
+                    }
 
-                        Box(
+                    // Right column: Quick Notes
+                    Column(
+                        modifier = Modifier
+                            .weight(0.57f)
+                            .fillMaxHeight()
+                    ) {
+                        Row(
                             modifier = Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(MnmlColors.FrostedCardStrong)
-                                .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(10.dp))
-                                .clickable {
-                                    if (firstNoteHasContent) {
-                                        val createdId = onCreateEmptyNote()
-                                        focusNoteId = createdId
-                                        activeFocusedNoteId = createdId
-                                    } else {
-                                        val targetId = displayNotes.firstOrNull()?.id ?: starterId
-                                        focusNoteId = targetId
-                                        activeFocusedNoteId = targetId
-                                    }
-                                },
-                            contentAlignment = Alignment.Center
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = strings.newNote,
-                                tint = MnmlColors.PureWhite,
-                                modifier = Modifier.size(18.dp)
+                            Text(
+                                text = strings.freeNotesTitle.uppercase(),
+                                color = MnmlColors.MutedWhite,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.8.sp
                             )
+
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MnmlColors.FrostedCardStrong)
+                                    .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(10.dp))
+                                    .clickable(onClick = addOrFocusNewNote),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = strings.newNote,
+                                    tint = MnmlColors.PureWhite,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                bottom = if (activeFocusedNoteId != null) 260.dp else 44.dp
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            items(items = displayNotes, key = { "note_${it.id}" }) { note ->
+                                val isPersisted = notesSnapshot.notes.any { it.id == note.id }
+                                InlineNoteCard(
+                                    note = note,
+                                    canDelete = isPersisted && (notesSnapshot.notes.size > 1 || note.title.isNotBlank() || note.content.isNotBlank()),
+                                    requestFocus = focusNoteId == note.id,
+                                    onFocusConsumed = {
+                                        if (focusNoteId == note.id) focusNoteId = null
+                                    },
+                                    onFocusChanged = { focused ->
+                                        if (focused) {
+                                            activeFocusedNoteId = note.id
+                                        } else if (activeFocusedNoteId == note.id) {
+                                            activeFocusedNoteId = null
+                                        }
+                                    },
+                                    onSave = { content ->
+                                        onSaveNote(note.id, "", content, false)
+                                    },
+                                    onDelete = {
+                                        if (activeFocusedNoteId == note.id) activeFocusedNoteId = null
+                                        onDeleteNote(note.id)
+                                        if (notesSnapshot.notes.size <= 1) {
+                                            starterId = UUID.randomUUID().toString()
+                                        }
+                                    },
+                                    modifier = Modifier.animateItem()
+                                )
+                            }
                         }
                     }
                 }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        bottom = if (activeFocusedNoteId != null) 340.dp else 44.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    item(key = "checklist_card") {
+                        ChecklistCard(
+                            items = notesSnapshot.checklist,
+                            newTaskText = newTaskText,
+                            onNewTaskTextChange = { newTaskText = it },
+                            onSubmitTask = {
+                                if (newTaskText.isNotBlank()) {
+                                    onAddChecklistItem(newTaskText)
+                                    newTaskText = ""
+                                }
+                            },
+                            onToggle = onToggleChecklistItem,
+                            onUpdateText = onUpdateChecklistItemText,
+                            onReorder = onReorderChecklist,
+                            onDelete = onDeleteChecklistItem,
+                            onClearCompleted = onClearCompletedChecklist
+                        )
+                    }
 
-                items(items = displayNotes, key = { "note_${it.id}" }) { note ->
-                    val isPersisted = notesSnapshot.notes.any { it.id == note.id }
-                    InlineNoteCard(
-                        note = note,
-                        canDelete = isPersisted && (notesSnapshot.notes.size > 1 || note.title.isNotBlank() || note.content.isNotBlank()),
-                        requestFocus = focusNoteId == note.id,
-                        onFocusConsumed = {
-                            if (focusNoteId == note.id) focusNoteId = null
-                        },
-                        onFocusChanged = { focused ->
-                            if (focused) {
-                                activeFocusedNoteId = note.id
-                            } else if (activeFocusedNoteId == note.id) {
-                                activeFocusedNoteId = null
+                    item(key = "notes_section_header") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = strings.freeNotesTitle.uppercase(),
+                                color = MnmlColors.MutedWhite,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.8.sp
+                            )
+
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MnmlColors.FrostedCardStrong)
+                                    .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(10.dp))
+                                    .clickable(onClick = addOrFocusNewNote),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = strings.newNote,
+                                    tint = MnmlColors.PureWhite,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
-                        },
-                        onSave = { content ->
-                            onSaveNote(note.id, "", content, false)
-                        },
-                        onDelete = {
-                            if (activeFocusedNoteId == note.id) activeFocusedNoteId = null
-                            onDeleteNote(note.id)
-                            if (notesSnapshot.notes.size <= 1) {
-                                starterId = UUID.randomUUID().toString()
-                            }
-                        },
-                        modifier = Modifier.animateItem()
-                    )
+                        }
+                    }
+
+                    items(items = displayNotes, key = { "note_${it.id}" }) { note ->
+                        val isPersisted = notesSnapshot.notes.any { it.id == note.id }
+                        InlineNoteCard(
+                            note = note,
+                            canDelete = isPersisted && (notesSnapshot.notes.size > 1 || note.title.isNotBlank() || note.content.isNotBlank()),
+                            requestFocus = focusNoteId == note.id,
+                            onFocusConsumed = {
+                                if (focusNoteId == note.id) focusNoteId = null
+                            },
+                            onFocusChanged = { focused ->
+                                if (focused) {
+                                    activeFocusedNoteId = note.id
+                                } else if (activeFocusedNoteId == note.id) {
+                                    activeFocusedNoteId = null
+                                }
+                            },
+                            onSave = { content ->
+                                onSaveNote(note.id, "", content, false)
+                            },
+                            onDelete = {
+                                if (activeFocusedNoteId == note.id) activeFocusedNoteId = null
+                                onDeleteNote(note.id)
+                                if (notesSnapshot.notes.size <= 1) {
+                                    starterId = UUID.randomUUID().toString()
+                                }
+                            },
+                            modifier = Modifier.animateItem()
+                        )
+                    }
                 }
             }
         }

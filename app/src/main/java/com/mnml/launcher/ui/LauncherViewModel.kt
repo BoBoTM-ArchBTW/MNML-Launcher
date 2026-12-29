@@ -159,8 +159,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     )
                 }
 
+                MnmlMediaController.setAllowedPackagesFilter(
+                    enabled = prefs.mediaHasCustomAllowedApps,
+                    packages = prefs.mediaAllowedPackages
+                )
+
                 if (isStarted) {
                     syncQuickSettingsListeners(prefs)
+                    syncMediaObserver(prefs)
                 }
 
                 val calKey = prefs.showCalendar to prefs.selectedCalendarIds
@@ -234,13 +240,29 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private fun syncMediaObserver(prefs: LauncherPreferences) {
+        MnmlMediaController.setAllowedPackagesFilter(
+            enabled = prefs.mediaHasCustomAllowedApps,
+            packages = prefs.mediaAllowedPackages
+        )
+        if (isStarted && prefs.mediaPlayerEnabled) {
+            MnmlMediaController.startObserving(getApplication())
+        } else {
+            MnmlMediaController.stopObserving()
+            if (!prefs.mediaPlayerEnabled) {
+                MnmlMediaController.clearActiveMedia()
+            }
+        }
+    }
+
     fun onStart() {
         isStarted = true
         widgetManager.startListening()
-        syncQuickSettingsListeners(_uiState.value.preferences)
+        val prefs = _uiState.value.preferences
+        syncQuickSettingsListeners(prefs)
         viewModelScope.launch(Dispatchers.Default) {
             if (isStarted) {
-                MnmlMediaController.startObserving(getApplication())
+                syncMediaObserver(prefs)
             }
         }
     }
@@ -277,7 +299,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             val hasCalendarPerm = calendarRepo.hasCalendarPermission()
 
             if (isStarted) {
-                MnmlMediaController.refreshSessions(app)
+                if (prefs.mediaPlayerEnabled) {
+                    MnmlMediaController.refreshSessions(app)
+                } else {
+                    MnmlMediaController.clearActiveMedia()
+                }
                 if (prefs.showQuickSettingsOnHome) {
                     quickSettingsController.refreshState()
                 }
@@ -593,6 +619,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             }
             s.isPagesPickerOpen -> {
                 closePagesPicker()
+                true
+            }
+            s.isMediaAppsPickerOpen -> {
+                closeMediaAppsPicker()
                 true
             }
             s.isQuickSettingsPickerOpen -> {
@@ -1098,6 +1128,46 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun openNotificationListenerSettings() {
         MnmlMediaController.openNotificationListenerSettings(getApplication())
+    }
+
+    fun openMediaAppsPicker() {
+        _uiState.update { it.copy(isMediaAppsPickerOpen = true) }
+    }
+
+    fun closeMediaAppsPicker() {
+        _uiState.update { it.copy(isMediaAppsPickerOpen = false) }
+    }
+
+    fun setMediaPlayerEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefsRepo.setMediaPlayerEnabled(enabled) }
+    }
+
+    fun setMediaShowVinyl(show: Boolean) {
+        viewModelScope.launch { prefsRepo.setMediaShowVinyl(show) }
+    }
+
+    fun setMediaSpinVinyl(spin: Boolean) {
+        viewModelScope.launch { prefsRepo.setMediaSpinVinyl(spin) }
+    }
+
+    fun setMediaShowProgress(show: Boolean) {
+        viewModelScope.launch { prefsRepo.setMediaShowProgress(show) }
+    }
+
+    fun setMediaShowControls(show: Boolean) {
+        viewModelScope.launch { prefsRepo.setMediaShowControls(show) }
+    }
+
+    fun setMediaShowArtist(show: Boolean) {
+        viewModelScope.launch { prefsRepo.setMediaShowArtist(show) }
+    }
+
+    fun setMediaAllowAllApps() {
+        viewModelScope.launch { prefsRepo.setMediaAllowAllApps() }
+    }
+
+    fun toggleMediaAllowedApp(packageName: String) {
+        viewModelScope.launch { prefsRepo.toggleMediaAllowedPackage(packageName) }
     }
 
     // --- App & System Intents ---

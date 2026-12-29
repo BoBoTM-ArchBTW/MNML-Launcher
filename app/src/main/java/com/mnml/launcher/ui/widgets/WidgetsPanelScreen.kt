@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -107,13 +108,19 @@ fun WidgetsPanelScreen(
     val density = LocalDensity.current
     var isEditMode by remember { mutableStateOf(false) }
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 16.dp)
+            .navigationBarsPadding(),
+        contentAlignment = Alignment.TopCenter
     ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 820.dp)
+                .fillMaxSize()
+                .padding(horizontal = 16.dp)
+        ) {
         // Centered "Widgets" title matching Notes page typography
         Text(
             text = strings.widgetsTitle,
@@ -517,6 +524,7 @@ fun WidgetsPanelScreen(
                 }
             }
         }
+        }
     }
 }
 
@@ -661,13 +669,19 @@ fun WidgetPickerScreen(
         }
     }
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(MnmlColors.OledBlack)
             .statusBarsPadding()
-            .navigationBarsPadding()
+            .navigationBarsPadding(),
+        contentAlignment = Alignment.TopCenter
     ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 720.dp)
+                .fillMaxSize()
+        ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -808,6 +822,7 @@ fun WidgetPickerScreen(
                     }
                 }
             }
+        }
         }
     }
 }

@@ -87,6 +87,14 @@ data class LauncherPreferences(
     val hasCustomInAppSearch: Boolean = false,
     val selectedWallpaperId: String? = null,
     val appLaunchCounts: Map<String, Int> = emptyMap(),
+    val mediaPlayerEnabled: Boolean = true,
+    val mediaShowVinyl: Boolean = true,
+    val mediaSpinVinyl: Boolean = true,
+    val mediaShowProgress: Boolean = true,
+    val mediaShowControls: Boolean = true,
+    val mediaShowArtist: Boolean = true,
+    val mediaHasCustomAllowedApps: Boolean = false,
+    val mediaAllowedPackages: Set<String> = emptySet(),
     val onboardingCompleted: Boolean = false,
     val onboardingPage: Int = 0
 ) {

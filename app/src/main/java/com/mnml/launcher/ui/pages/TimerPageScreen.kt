@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -61,6 +63,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.mnml.launcher.ui.theme.LocalStrings
 import com.mnml.launcher.ui.theme.MnmlColors
 import com.mnml.launcher.ui.theme.WallpaperTextShadow
+import com.mnml.launcher.ui.theme.rememberMnmlWindowLayout
 import kotlinx.coroutines.delay
 
 private enum class TimerTab {
@@ -80,6 +83,7 @@ fun TimerPageScreen(
     modifier: Modifier = Modifier
 ) {
     val isCz = LocalStrings.current.isCzech
+    val layout = rememberMnmlWindowLayout()
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -145,142 +149,82 @@ fun TimerPageScreen(
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 18.dp)
-            .padding(bottom = 14.dp)
-    ) {
-        Text(
-            text = if (isCz) "Časovač a stopky" else "Timer & Stopwatch",
-            color = MnmlColors.PureWhite,
-            fontSize = 21.sp,
-            fontWeight = FontWeight.SemiBold,
-            textAlign = TextAlign.Center,
+    @Composable
+    fun TimerDisplayCard() {
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 14.dp, bottom = 14.dp)
-        )
-
-        // Segmented switch
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(24.dp))
                 .background(MnmlColors.FrostedCardStrong)
-                .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(14.dp))
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                .border(
+                    if (timerFinishedFlash) 1.2.dp else 0.85.dp,
+                    if (timerFinishedFlash) MnmlColors.PureWhite else MnmlColors.SubtleBorder,
+                    RoundedCornerShape(24.dp)
+                )
+                .padding(horizontal = 20.dp, vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            listOf(
-                TimerTab.TIMER to if (isCz) "Časovač" else "Timer",
-                TimerTab.STOPWATCH to if (isCz) "Stopky" else "Stopwatch"
-            ).forEach { (tab, label) ->
-                val selected = activeTab == tab
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (selected) MnmlColors.PureWhite else Color.Transparent)
-                        .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            activeTab = tab
-                        }
-                        .padding(vertical = 9.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = label,
-                        color = if (selected) MnmlColors.OnLight else MnmlColors.MutedWhite,
-                        fontSize = 13.5.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                    )
-                }
+            Text(
+                text = formatTimerMs(remainingMs),
+                color = MnmlColors.PureWhite,
+                fontSize = 54.sp,
+                fontWeight = FontWeight.Light,
+                style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+                textAlign = TextAlign.Center
+            )
+            if (timerFinishedFlash) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = if (isCz) "Čas vypršel" else "Time's up",
+                    color = MnmlColors.SoftWhite,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                )
             }
-        }
-
-        Spacer(modifier = Modifier.height(18.dp))
-
-        if (activeTab == TimerTab.TIMER) {
-            // Timer display card
-            Column(
+            Spacer(modifier = Modifier.height(16.dp))
+            val progress = if (totalDurationMs > 0L) {
+                (remainingMs.toFloat() / totalDurationMs.toFloat()).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+            LinearProgressIndicator(
+                progress = { progress },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(MnmlColors.FrostedCardStrong)
-                    .border(
-                        if (timerFinishedFlash) 1.2.dp else 0.85.dp,
-                        if (timerFinishedFlash) MnmlColors.PureWhite else MnmlColors.SubtleBorder,
-                        RoundedCornerShape(24.dp)
-                    )
-                    .padding(horizontal = 20.dp, vertical = 28.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = formatTimerMs(remainingMs),
-                    color = MnmlColors.PureWhite,
-                    fontSize = 54.sp,
-                    fontWeight = FontWeight.Light,
-                    style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
-                    textAlign = TextAlign.Center
-                )
-                if (timerFinishedFlash) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = if (isCz) "Čas vypršel" else "Time's up",
-                        color = MnmlColors.SoftWhite,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-                Spacer(modifier = Modifier.height(18.dp))
-                val progress = if (totalDurationMs > 0L) {
-                    (remainingMs.toFloat() / totalDurationMs.toFloat()).coerceIn(0f, 1f)
-                } else {
-                    0f
-                }
-                LinearProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(5.dp)
-                        .clip(RoundedCornerShape(4.dp)),
-                    color = MnmlColors.PureWhite,
-                    trackColor = Color(0x26FFFFFF),
-                    strokeCap = StrokeCap.Round
-                )
+                    .height(5.dp)
+                    .clip(RoundedCornerShape(4.dp)),
+                color = MnmlColors.PureWhite,
+                trackColor = Color(0x26FFFFFF),
+                strokeCap = StrokeCap.Round
+            )
 
-                Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-                // Quick +/- adjustments
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf("-1m" to -60, "+10s" to 10, "+1m" to 60, "+5m" to 300).forEach { (lbl, sec) ->
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0x18FFFFFF))
-                                .clickable { adjustTimerSeconds(sec) }
-                                .padding(horizontal = 12.dp, vertical = 7.dp)
-                        ) {
-                            Text(
-                                text = lbl,
-                                color = MnmlColors.SoftWhite,
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
-                            )
-                        }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("-1m" to -60, "+10s" to 10, "+1m" to 60, "+5m" to 300).forEach { (lbl, sec) ->
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0x18FFFFFF))
+                            .clickable { adjustTimerSeconds(sec) }
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                    ) {
+                        Text(
+                            text = lbl,
+                            color = MnmlColors.SoftWhite,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
+                        )
                     }
                 }
             }
+        }
+    }
 
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // Presets grid (Pomodoro + everyday durations)
+    @Composable
+    fun TimerPresetsSection() {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Text(
                 text = if (isCz) "Rychlé předvolby" else "Quick Presets",
                 color = MnmlColors.MutedWhite,
@@ -322,204 +266,348 @@ fun TimerPageScreen(
                     }
                 }
             }
+        }
+    }
 
-            Spacer(modifier = Modifier.weight(1f))
-
-            // Controls
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(54.dp)
-                        .clip(CircleShape)
-                        .background(MnmlColors.FrostedCardStrong)
-                        .border(0.85.dp, MnmlColors.SubtleBorder, CircleShape)
-                        .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            timerRunning = false
-                            timerFinishedFlash = false
-                            remainingMs = totalDurationMs
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = if (isCz) "Reset" else "Reset",
-                        tint = MnmlColors.SoftWhite,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(20.dp))
-
-                Box(
-                    modifier = Modifier
-                        .size(72.dp)
-                        .clip(CircleShape)
-                        .background(MnmlColors.PureWhite)
-                        .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            timerFinishedFlash = false
-                            if (timerRunning) {
-                                remainingMs = (timerEndElapsedMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
-                                timerRunning = false
-                            } else {
-                                val startMs = if (remainingMs <= 0L) totalDurationMs else remainingMs
-                                remainingMs = startMs
-                                timerEndElapsedMs = SystemClock.elapsedRealtime() + startMs
-                                timerRunning = true
-                            }
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = if (timerRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        tint = MnmlColors.OnLight,
-                        modifier = Modifier.size(32.dp)
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-        } else {
-            // Stopwatch view
-            Column(
+    @Composable
+    fun TimerControlsRow() {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
+                    .size(54.dp)
+                    .clip(CircleShape)
                     .background(MnmlColors.FrostedCardStrong)
-                    .border(0.85.dp, MnmlColors.SubtleBorder, RoundedCornerShape(24.dp))
-                    .padding(horizontal = 20.dp, vertical = 28.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .border(0.85.dp, MnmlColors.SubtleBorder, CircleShape)
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        timerRunning = false
+                        timerFinishedFlash = false
+                        remainingMs = totalDurationMs
+                    },
+                contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = formatStopwatchMs(swDisplayMs),
-                    color = MnmlColors.PureWhite,
-                    fontSize = 48.sp,
-                    fontWeight = FontWeight.Light,
-                    style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
-                    textAlign = TextAlign.Center
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = if (isCz) "Reset" else "Reset",
+                    tint = MnmlColors.SoftWhite,
+                    modifier = Modifier.size(22.dp)
                 )
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.width(20.dp))
 
-            // Laps list
-            LazyColumn(
+            Box(
+                modifier = Modifier
+                    .size(72.dp)
+                    .clip(CircleShape)
+                    .background(MnmlColors.PureWhite)
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        timerFinishedFlash = false
+                        if (timerRunning) {
+                            remainingMs = (timerEndElapsedMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+                            timerRunning = false
+                        } else {
+                            val startMs = if (remainingMs <= 0L) totalDurationMs else remainingMs
+                            remainingMs = startMs
+                            timerEndElapsedMs = SystemClock.elapsedRealtime() + startMs
+                            timerRunning = true
+                        }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (timerRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = null,
+                    tint = MnmlColors.OnLight,
+                    modifier = Modifier.size(32.dp)
+                )
+            }
+        }
+    }
+
+    @Composable
+    fun StopwatchDisplayCard() {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(MnmlColors.FrostedCardStrong)
+                .border(0.85.dp, MnmlColors.SubtleBorder, RoundedCornerShape(24.dp))
+                .padding(horizontal = 20.dp, vertical = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = formatStopwatchMs(swDisplayMs),
+                color = MnmlColors.PureWhite,
+                fontSize = 48.sp,
+                fontWeight = FontWeight.Light,
+                style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+
+    @Composable
+    fun StopwatchControlsRow() {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(54.dp)
+                    .clip(CircleShape)
+                    .background(MnmlColors.FrostedCardStrong)
+                    .border(0.85.dp, MnmlColors.SubtleBorder, CircleShape)
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        if (swRunning) {
+                            val currentTotal = swAccumulatedMs + (SystemClock.elapsedRealtime() - swStartElapsedMs)
+                            val prevTotal = laps.firstOrNull()?.totalMs ?: 0L
+                            val lap = StopwatchLap(
+                                lapNumber = laps.size + 1,
+                                splitMs = (currentTotal - prevTotal).coerceAtLeast(0L),
+                                totalMs = currentTotal
+                            )
+                            laps = listOf(lap) + laps
+                        } else {
+                            swAccumulatedMs = 0L
+                            swDisplayMs = 0L
+                            laps = emptyList()
+                        }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (swRunning) Icons.Rounded.Flag else Icons.Rounded.Refresh,
+                    contentDescription = null,
+                    tint = MnmlColors.SoftWhite,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.width(20.dp))
+
+            Box(
+                modifier = Modifier
+                    .size(72.dp)
+                    .clip(CircleShape)
+                    .background(MnmlColors.PureWhite)
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        val now = SystemClock.elapsedRealtime()
+                        if (swRunning) {
+                            swAccumulatedMs += (now - swStartElapsedMs)
+                            swDisplayMs = swAccumulatedMs
+                            swRunning = false
+                        } else {
+                            swStartElapsedMs = now
+                            swRunning = true
+                        }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (swRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = null,
+                    tint = MnmlColors.OnLight,
+                    modifier = Modifier.size(32.dp)
+                )
+            }
+        }
+    }
+
+    @Composable
+    fun StopwatchLapsList(modifier: Modifier = Modifier) {
+        LazyColumn(
+            modifier = modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            itemsIndexed(laps) { _, lap ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MnmlColors.FrostedCard)
+                        .border(0.65.dp, MnmlColors.SubtleBorder, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "#${lap.lapNumber}",
+                        color = MnmlColors.MutedWhite,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.width(36.dp)
+                    )
+                    Text(
+                        text = "+${formatStopwatchMs(lap.splitMs)}",
+                        color = MnmlColors.SoftWhite,
+                        fontSize = 14.sp,
+                        style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = formatStopwatchMs(lap.totalMs),
+                        color = MnmlColors.PureWhite,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
+                    )
+                }
+            }
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = if (layout.isExpandedLandscape) 920.dp else 560.dp)
+                .fillMaxSize()
+                .padding(horizontal = if (layout.isExpandedLandscape) 24.dp else 18.dp)
+                .padding(bottom = 14.dp)
+        ) {
+            Text(
+                text = if (isCz) "Časovač a stopky" else "Timer & Stopwatch",
+                color = MnmlColors.PureWhite,
+                fontSize = 21.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                    .padding(top = 14.dp, bottom = 14.dp)
+            )
+
+            // Segmented switch
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center
             ) {
-                itemsIndexed(laps) { _, lap ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MnmlColors.FrostedCard)
-                            .border(0.65.dp, MnmlColors.SubtleBorder, RoundedCornerShape(12.dp))
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "#${lap.lapNumber}",
-                            color = MnmlColors.MutedWhite,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.width(36.dp)
-                        )
-                        Text(
-                            text = "+${formatStopwatchMs(lap.splitMs)}",
-                            color = MnmlColors.SoftWhite,
-                            fontSize = 14.sp,
-                            style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = formatStopwatchMs(lap.totalMs),
-                            color = MnmlColors.PureWhite,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
-                        )
+                Row(
+                    modifier = Modifier
+                        .widthIn(max = 460.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MnmlColors.FrostedCardStrong)
+                        .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(14.dp))
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf(
+                        TimerTab.TIMER to if (isCz) "Časovač" else "Timer",
+                        TimerTab.STOPWATCH to if (isCz) "Stopky" else "Stopwatch"
+                    ).forEach { (tab, label) ->
+                        val selected = activeTab == tab
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) MnmlColors.PureWhite else Color.Transparent)
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    activeTab = tab
+                                }
+                                .padding(vertical = 9.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (selected) MnmlColors.OnLight else MnmlColors.MutedWhite,
+                                fontSize = 13.5.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                            )
+                        }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
-            // Stopwatch controls
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
+            if (layout.isExpandedLandscape) {
+                Row(
                     modifier = Modifier
-                        .size(54.dp)
-                        .clip(CircleShape)
-                        .background(MnmlColors.FrostedCardStrong)
-                        .border(0.85.dp, MnmlColors.SubtleBorder, CircleShape)
-                        .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            if (swRunning) {
-                                val currentTotal = swAccumulatedMs + (SystemClock.elapsedRealtime() - swStartElapsedMs)
-                                val prevTotal = laps.firstOrNull()?.totalMs ?: 0L
-                                val lap = StopwatchLap(
-                                    lapNumber = laps.size + 1,
-                                    splitMs = (currentTotal - prevTotal).coerceAtLeast(0L),
-                                    totalMs = currentTotal
-                                )
-                                laps = listOf(lap) + laps
-                            } else {
-                                swAccumulatedMs = 0L
-                                swDisplayMs = 0L
-                                laps = emptyList()
-                            }
-                        },
-                    contentAlignment = Alignment.Center
+                        .fillMaxWidth()
+                        .weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(24.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = if (swRunning) Icons.Rounded.Flag else Icons.Rounded.Refresh,
-                        contentDescription = null,
-                        tint = MnmlColors.SoftWhite,
-                        modifier = Modifier.size(22.dp)
-                    )
+                    if (activeTab == TimerTab.TIMER) {
+                        Column(
+                            modifier = Modifier.weight(0.52f),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            TimerDisplayCard()
+                            Spacer(modifier = Modifier.height(22.dp))
+                            TimerControlsRow()
+                        }
+                        Column(
+                            modifier = Modifier.weight(0.48f),
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            TimerPresetsSection()
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier.weight(0.50f),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            StopwatchDisplayCard()
+                            Spacer(modifier = Modifier.height(22.dp))
+                            StopwatchControlsRow()
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(0.50f)
+                                .fillMaxHeight()
+                        ) {
+                            if (laps.isEmpty()) {
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (isCz) "Mezičasy se zobrazí zde" else "Laps will appear here",
+                                        color = MnmlColors.MutedWhite,
+                                        fontSize = 13.sp
+                                    )
+                                }
+                            } else {
+                                StopwatchLapsList(modifier = Modifier.fillMaxSize())
+                            }
+                        }
+                    }
                 }
-
-                Spacer(modifier = Modifier.width(20.dp))
-
-                Box(
-                    modifier = Modifier
-                        .size(72.dp)
-                        .clip(CircleShape)
-                        .background(MnmlColors.PureWhite)
-                        .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            val now = SystemClock.elapsedRealtime()
-                            if (swRunning) {
-                                swAccumulatedMs += (now - swStartElapsedMs)
-                                swDisplayMs = swAccumulatedMs
-                                swRunning = false
-                            } else {
-                                swStartElapsedMs = now
-                                swRunning = true
-                            }
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = if (swRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        tint = MnmlColors.OnLight,
-                        modifier = Modifier.size(32.dp)
-                    )
+            } else {
+                if (activeTab == TimerTab.TIMER) {
+                    TimerDisplayCard()
+                    Spacer(modifier = Modifier.height(14.dp))
+                    TimerPresetsSection()
+                    Spacer(modifier = Modifier.weight(1f))
+                    TimerControlsRow()
+                    Spacer(modifier = Modifier.height(10.dp))
+                } else {
+                    StopwatchDisplayCard()
+                    Spacer(modifier = Modifier.height(14.dp))
+                    StopwatchLapsList(modifier = Modifier.weight(1f))
+                    Spacer(modifier = Modifier.height(12.dp))
+                    StopwatchControlsRow()
+                    Spacer(modifier = Modifier.height(10.dp))
                 }
             }
-            Spacer(modifier = Modifier.height(10.dp))
         }
     }
 }

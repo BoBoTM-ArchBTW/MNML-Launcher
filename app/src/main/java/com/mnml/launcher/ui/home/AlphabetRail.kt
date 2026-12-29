@@ -182,7 +182,9 @@ fun AlphabetRail(
     )
 
     val baseShiftPx = with(density) { 104.dp.toPx() }
-    val maxAllowedShiftPx = with(density) { (screenWidthDp - 44.dp).toPx() }.coerceAtLeast(baseShiftPx)
+    val maxAllowedShiftPx = with(density) {
+        (screenWidthDp - 44.dp).coerceAtMost(280.dp).toPx()
+    }.coerceAtLeast(baseShiftPx)
     val dynamicShiftPx = (baseShiftPx + extraInwardPullPx).coerceIn(baseShiftPx, maxAllowedShiftPx)
     val waveDirection = if (isLeftSide) 1f else -1f
     val fingerIndex = if (entries.isNotEmpty()) {

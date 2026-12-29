@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -87,6 +89,7 @@ import com.mnml.launcher.data.pages.TttMode
 import com.mnml.launcher.ui.theme.LocalStrings
 import com.mnml.launcher.ui.theme.MnmlColors
 import com.mnml.launcher.ui.theme.WallpaperTextShadow
+import com.mnml.launcher.ui.theme.rememberMnmlWindowLayout
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 
@@ -117,6 +120,7 @@ fun GamesPageScreen(
     modifier: Modifier = Modifier
 ) {
     val isCz = LocalStrings.current.isCzech
+    val layout = rememberMnmlWindowLayout()
     val haptic = LocalHapticFeedback.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -183,150 +187,161 @@ fun GamesPageScreen(
 
     val containerBg = if (isFullscreenFocus) MnmlColors.OledBlack else Color.Transparent
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(containerBg)
             .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 18.dp)
-            .padding(bottom = 12.dp)
+            .navigationBarsPadding(),
+        contentAlignment = Alignment.TopCenter
     ) {
-        // Centered header matching Widgets & Notes with Focus Lock pill pinned to the end
-        Box(
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 14.dp, bottom = 6.dp),
-            contentAlignment = Alignment.Center
+                .widthIn(max = if (layout.isExpandedLandscape) 980.dp else 560.dp)
+                .fillMaxSize()
+                .padding(horizontal = if (layout.isExpandedLandscape) 24.dp else 18.dp)
+                .padding(bottom = 12.dp)
         ) {
-            Text(
-                text = if (isCz) "Mini hry" else "Mini Games",
-                color = MnmlColors.PureWhite,
-                fontSize = 21.sp,
-                fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center
-            )
+            // Centered header matching Widgets & Notes with Focus Lock pill pinned to the end
             Box(
                 modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(if (isFullscreenFocus) MnmlColors.PureWhite else MnmlColors.FrostedCardStrong)
-                    .border(
-                        0.85.dp,
-                        if (isFullscreenFocus) Color.Transparent else Color(0x40FFFFFF),
-                        RoundedCornerShape(12.dp)
-                    )
-                    .clickable {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onToggleFullscreenFocus()
-                    }
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    .fillMaxWidth()
+                    .padding(top = 14.dp, bottom = 6.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = if (isFullscreenFocus) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
-                        contentDescription = if (isCz) "Fokus režim" else "Focus Lock",
-                        tint = if (isFullscreenFocus) MnmlColors.OnLight else MnmlColors.PureWhite,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = if (isFullscreenFocus) {
-                            if (isCz) "Zamčeno" else "Locked"
-                        } else {
-                            if (isCz) "Fokus" else "Focus"
-                        },
-                        color = if (isFullscreenFocus) MnmlColors.OnLight else MnmlColors.PureWhite,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-        }
-        Text(
-            text = if (isFullscreenFocus) {
-                if (isCz) "Zamčený fullscreen fokus · gesta jen pro hru" else "Fullscreen focus locked · swipes stay in game"
-            } else {
-                if (isCz) "Klepni na Fokus pro fullscreen bez přepnutí stránky" else "Tap Focus for fullscreen without accidental swipes"
-            },
-            color = MnmlColors.MutedWhite,
-            fontSize = 11.5.sp,
-            textAlign = TextAlign.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 10.dp)
-        )
-
-        // Top game switcher bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(7.dp)
-        ) {
-            MiniGameType.entries.forEach { game ->
-                val selected = session.selectedGame == game
+                Text(
+                    text = if (isCz) "Mini hry" else "Mini Games",
+                    color = MnmlColors.PureWhite,
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center
+                )
                 Box(
                     modifier = Modifier
+                        .align(Alignment.CenterEnd)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(if (selected) MnmlColors.PureWhite else MnmlColors.FrostedCardStrong)
+                        .background(if (isFullscreenFocus) MnmlColors.PureWhite else MnmlColors.FrostedCardStrong)
                         .border(
-                            0.75.dp,
-                            if (selected) Color.Transparent else MnmlColors.SubtleBorder,
+                            0.85.dp,
+                            if (isFullscreenFocus) Color.Transparent else Color(0x40FFFFFF),
                             RoundedCornerShape(12.dp)
                         )
                         .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            if (session.selectedGame == MiniGameType.SNAKE && game != MiniGameType.SNAKE) {
-                                session.snake = session.snake.copy(isRunning = false)
-                            }
-                            session.selectedGame = game
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onToggleFullscreenFocus()
                         }
-                        .padding(horizontal = 13.dp, vertical = 8.dp)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = game.label(isCz),
-                        color = if (selected) MnmlColors.OnLight else MnmlColors.SoftWhite,
-                        fontSize = 13.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = if (isFullscreenFocus) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                            contentDescription = if (isCz) "Fokus režim" else "Focus Lock",
+                            tint = if (isFullscreenFocus) MnmlColors.OnLight else MnmlColors.PureWhite,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = if (isFullscreenFocus) {
+                                if (isCz) "Zamčeno" else "Locked"
+                            } else {
+                                if (isCz) "Fokus" else "Focus"
+                            },
+                            color = if (isFullscreenFocus) MnmlColors.OnLight else MnmlColors.PureWhite,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
-        }
+            Text(
+                text = if (isFullscreenFocus) {
+                    if (isCz) "Zamčený fullscreen fokus · gesta jen pro hru" else "Fullscreen focus locked · swipes stay in game"
+                } else {
+                    if (isCz) "Klepni na Fokus pro fullscreen bez přepnutí stránky" else "Tap Focus for fullscreen without accidental swipes"
+                },
+                color = MnmlColors.MutedWhite,
+                fontSize = 11.5.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 10.dp)
+            )
 
-        Spacer(modifier = Modifier.height(12.dp))
+            // Top game switcher bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                MiniGameType.entries.forEach { game ->
+                    val selected = session.selectedGame == game
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (selected) MnmlColors.PureWhite else MnmlColors.FrostedCardStrong)
+                            .border(
+                                0.75.dp,
+                                if (selected) Color.Transparent else MnmlColors.SubtleBorder,
+                                RoundedCornerShape(12.dp)
+                            )
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                if (session.selectedGame == MiniGameType.SNAKE && game != MiniGameType.SNAKE) {
+                                    session.snake = session.snake.copy(isRunning = false)
+                                }
+                                session.selectedGame = game
+                            }
+                            .padding(horizontal = 13.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = game.label(isCz),
+                            color = if (selected) MnmlColors.OnLight else MnmlColors.SoftWhite,
+                            fontSize = 13.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                        )
+                    }
+                }
+            }
 
-        // Active game content
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-        ) {
-            when (session.selectedGame) {
-                MiniGameType.GAME_2048 -> Game2048View(
-                    session = session,
-                    bestScore = bestScores.best2048,
-                    isCzech = isCz,
-                    isFullscreenFocus = isFullscreenFocus,
-                    onRecordScore = onRecord2048Score
-                )
-                MiniGameType.SNAKE -> SnakeGameView(
-                    session = session,
-                    bestScore = bestScores.bestSnake,
-                    isCzech = isCz,
-                    isFullscreenFocus = isFullscreenFocus
-                )
-                MiniGameType.MINESWEEPER -> MinesweeperView(
-                    session = session,
-                    bestSeconds = bestScores.bestMinesSeconds,
-                    isCzech = isCz,
-                    onWinTime = onRecordMinesWinTime
-                )
-                MiniGameType.TIC_TAC_TOE -> TicTacToeView(
-                    session = session,
-                    isCzech = isCz
-                )
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Active game content
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            ) {
+                when (session.selectedGame) {
+                    MiniGameType.GAME_2048 -> Game2048View(
+                        session = session,
+                        bestScore = bestScores.best2048,
+                        isCzech = isCz,
+                        isFullscreenFocus = isFullscreenFocus,
+                        isExpandedLandscape = layout.isExpandedLandscape,
+                        onRecordScore = onRecord2048Score
+                    )
+                    MiniGameType.SNAKE -> SnakeGameView(
+                        session = session,
+                        bestScore = bestScores.bestSnake,
+                        isCzech = isCz,
+                        isFullscreenFocus = isFullscreenFocus,
+                        isExpandedLandscape = layout.isExpandedLandscape
+                    )
+                    MiniGameType.MINESWEEPER -> MinesweeperView(
+                        session = session,
+                        bestSeconds = bestScores.bestMinesSeconds,
+                        isCzech = isCz,
+                        isExpandedLandscape = layout.isExpandedLandscape,
+                        onWinTime = onRecordMinesWinTime
+                    )
+                    MiniGameType.TIC_TAC_TOE -> TicTacToeView(
+                        session = session,
+                        isCzech = isCz,
+                        isExpandedLandscape = layout.isExpandedLandscape
+                    )
+                }
             }
         }
     }
@@ -342,6 +357,7 @@ private fun Game2048View(
     bestScore: Int,
     isCzech: Boolean,
     isFullscreenFocus: Boolean,
+    isExpandedLandscape: Boolean,
     onRecordScore: (Int) -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
@@ -373,11 +389,8 @@ private fun Game2048View(
         }
     }
 
-    Column(
-        modifier = Modifier.fillMaxSize(),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        // Score & actions bar
+    @Composable
+    fun ScoreAndActionsBar() {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -410,18 +423,16 @@ private fun Game2048View(
                 }
             )
         }
+    }
 
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // 4x4 Animated Board (fits cleanly above the larger D-pad on all screen heights)
+    @Composable
+    fun Board2048(boardModifier: Modifier) {
         var dragX = 0f
         var dragY = 0f
         var consumedSwipe = false
 
         Box(
-            modifier = Modifier
-                .weight(1f, fill = false)
-                .aspectRatio(1f)
+            modifier = boardModifier
                 .clip(RoundedCornerShape(20.dp))
                 .background(MnmlColors.FrostedCardStrong)
                 .border(0.85.dp, MnmlColors.SubtleBorder, RoundedCornerShape(20.dp))
@@ -579,17 +590,66 @@ private fun Game2048View(
                 }
             }
         }
+    }
 
-        Spacer(modifier = Modifier.height(14.dp))
+    if (isExpandedLandscape) {
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+                contentAlignment = Alignment.Center
+            ) {
+                val side = minOf(maxWidth, maxHeight)
+                Board2048(Modifier.size(side))
+            }
 
-        if (!isFullscreenFocus) {
-            CompactDPad(onDirection = ::doMove)
-        } else {
-            Text(
-                text = if (isCzech) "Přejížděj prstem po desce pro posun dlaždic" else "Swipe anywhere on the board to slide tiles",
-                color = MnmlColors.MutedWhite,
-                fontSize = 12.sp
+            Column(
+                modifier = Modifier
+                    .weight(0.85f)
+                    .widthIn(max = 360.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
+                ScoreAndActionsBar()
+                if (!isFullscreenFocus) {
+                    CompactDPad(onDirection = ::doMove)
+                } else {
+                    Text(
+                        text = if (isCzech) "Přejížděj prstem po desce pro posun dlaždic" else "Swipe anywhere on the board to slide tiles",
+                        color = MnmlColors.MutedWhite,
+                        fontSize = 12.5.sp,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        }
+    } else {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            ScoreAndActionsBar()
+            Spacer(modifier = Modifier.height(12.dp))
+            Board2048(
+                Modifier
+                    .weight(1f, fill = false)
+                    .aspectRatio(1f)
             )
+            Spacer(modifier = Modifier.height(14.dp))
+            if (!isFullscreenFocus) {
+                CompactDPad(onDirection = ::doMove)
+            } else {
+                Text(
+                    text = if (isCzech) "Přejížděj prstem po desce pro posun dlaždic" else "Swipe anywhere on the board to slide tiles",
+                    color = MnmlColors.MutedWhite,
+                    fontSize = 12.sp
+                )
+            }
         }
     }
 }
@@ -659,7 +719,8 @@ private fun SnakeGameView(
     session: MiniGamesSessionState,
     bestScore: Int,
     isCzech: Boolean,
-    isFullscreenFocus: Boolean
+    isFullscreenFocus: Boolean,
+    isExpandedLandscape: Boolean
 ) {
     val haptic = LocalHapticFeedback.current
     val state = session.snake
@@ -670,10 +731,8 @@ private fun SnakeGameView(
         session.snake = SnakeEngine.queueDirection(session.snake, dir)
     }
 
-    Column(
-        modifier = Modifier.fillMaxSize(),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
+    @Composable
+    fun ScoreAndActionsBar() {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -706,16 +765,15 @@ private fun SnakeGameView(
                 }
             )
         }
+    }
 
-        Spacer(modifier = Modifier.height(12.dp))
-
+    @Composable
+    fun SnakeBoard(boardModifier: Modifier) {
         var dragX = 0f
         var dragY = 0f
 
         Box(
-            modifier = Modifier
-                .weight(1f, fill = false)
-                .aspectRatio(1f)
+            modifier = boardModifier
                 .clip(RoundedCornerShape(18.dp))
                 .background(MnmlColors.FrostedCardStrong)
                 .border(0.85.dp, MnmlColors.SubtleBorder, RoundedCornerShape(18.dp))
@@ -818,21 +876,62 @@ private fun SnakeGameView(
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = if (isFullscreenFocus) {
-                                if (isCzech) "Ovládání gesty i šipkami níže" else "Swipe or use arrows below"
+                                if (isCzech) "Ovládání gesty i šipkami" else "Swipe or use arrows"
                             } else {
-                                if (isCzech) "Šipky níže · nebo zapni Fokus pro gesta" else "Arrows below · or tap Focus for swipes"
+                                if (isCzech) "Ovládej šipkami · nebo zapni Fokus pro gesta" else "Use arrows · or tap Focus for swipes"
                             },
                             color = MnmlColors.MutedWhite,
-                            fontSize = 11.5.sp
+                            fontSize = 11.5.sp,
+                            textAlign = TextAlign.Center
                         )
                     }
                 }
             }
         }
+    }
 
-        Spacer(modifier = Modifier.height(10.dp))
+    if (isExpandedLandscape) {
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+                contentAlignment = Alignment.Center
+            ) {
+                val side = minOf(maxWidth, maxHeight)
+                SnakeBoard(Modifier.size(side))
+            }
 
-        CompactDPad(onDirection = ::steer)
+            Column(
+                modifier = Modifier
+                    .weight(0.85f)
+                    .widthIn(max = 360.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
+                ScoreAndActionsBar()
+                CompactDPad(onDirection = ::steer)
+            }
+        }
+    } else {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            ScoreAndActionsBar()
+            Spacer(modifier = Modifier.height(12.dp))
+            SnakeBoard(
+                Modifier
+                    .weight(1f, fill = false)
+                    .aspectRatio(1f)
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            CompactDPad(onDirection = ::steer)
+        }
     }
 }
 
@@ -846,6 +945,7 @@ private fun MinesweeperView(
     session: MiniGamesSessionState,
     bestSeconds: Int?,
     isCzech: Boolean,
+    isExpandedLandscape: Boolean,
     onWinTime: (Int) -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
@@ -874,10 +974,8 @@ private fun MinesweeperView(
         }
     }
 
-    Column(
-        modifier = Modifier.fillMaxSize(),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
+    @Composable
+    fun MinesHeaderBar() {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -933,14 +1031,12 @@ private fun MinesweeperView(
                 }
             )
         }
+    }
 
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // 9x9 Grid
+    @Composable
+    fun MinesBoard(boardModifier: Modifier) {
         Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f)
+            modifier = boardModifier
                 .clip(RoundedCornerShape(18.dp))
                 .background(MnmlColors.FrostedCardStrong)
                 .border(0.85.dp, MnmlColors.SubtleBorder, RoundedCornerShape(18.dp))
@@ -1014,23 +1110,70 @@ private fun MinesweeperView(
                 }
             }
         }
+    }
 
-        Spacer(modifier = Modifier.height(10.dp))
+    val statusText = when (state.status) {
+        MinesStatus.WON -> if (isCzech) "Výhra za ${state.elapsedSeconds}s! Klepni na ↻ pro další hru" else "You won in ${state.elapsedSeconds}s! Tap ↻ to play again"
+        MinesStatus.LOST -> if (isCzech) "Bum! Klepni na ↻ pro novou hru" else "Boom! Tap ↻ to restart"
+        else -> if (flagMode) {
+            if (isCzech) "Režim vlajky zapnut · klepnutím označuj miny" else "Flag mode active · tap cells to flag mines"
+        } else {
+            if (isCzech) "Klepnutím odkryj · dlouhým podržením dej vlajku" else "Tap to reveal · long-press to place flag"
+        }
+    }
 
-        Text(
-            text = when (state.status) {
-                MinesStatus.WON -> if (isCzech) "Výhra za ${state.elapsedSeconds}s! Klepni na ↻ pro další hru" else "You won in ${state.elapsedSeconds}s! Tap ↻ to play again"
-                MinesStatus.LOST -> if (isCzech) "Bum! Klepni na ↻ pro novou hru" else "Boom! Tap ↻ to restart"
-                else -> if (flagMode) {
-                    if (isCzech) "Režim vlajky zapnut · klepnutím označuj miny" else "Flag mode active · tap cells to flag mines"
-                } else {
-                    if (isCzech) "Klepnutím odkryj · dlouhým podržením dej vlajku" else "Tap to reveal · long-press to place flag"
-                }
-            },
-            color = if (state.status == MinesStatus.WON) MnmlColors.PureWhite else MnmlColors.MutedWhite,
-            fontSize = 12.sp,
-            textAlign = TextAlign.Center
-        )
+    if (isExpandedLandscape) {
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+                contentAlignment = Alignment.Center
+            ) {
+                val side = minOf(maxWidth, maxHeight)
+                MinesBoard(Modifier.size(side))
+            }
+
+            Column(
+                modifier = Modifier
+                    .weight(0.85f)
+                    .widthIn(max = 360.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                MinesHeaderBar()
+                Text(
+                    text = statusText,
+                    color = if (state.status == MinesStatus.WON) MnmlColors.PureWhite else MnmlColors.MutedWhite,
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+    } else {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            MinesHeaderBar()
+            Spacer(modifier = Modifier.height(12.dp))
+            MinesBoard(
+                Modifier
+                    .weight(1f, fill = false)
+                    .aspectRatio(1f)
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = statusText,
+                color = if (state.status == MinesStatus.WON) MnmlColors.PureWhite else MnmlColors.MutedWhite,
+                fontSize = 12.sp,
+                textAlign = TextAlign.Center
+            )
+        }
     }
 }
 
@@ -1041,79 +1184,77 @@ private fun MinesweeperView(
 @Composable
 private fun TicTacToeView(
     session: MiniGamesSessionState,
-    isCzech: Boolean
+    isCzech: Boolean,
+    isExpandedLandscape: Boolean
 ) {
     val haptic = LocalHapticFeedback.current
     val state = session.ttt
 
-    Column(
-        modifier = Modifier.fillMaxSize(),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        // Mode switch (vs AI / 2 Players)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(MnmlColors.FrostedCardStrong)
-                .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(12.dp))
-                .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+    @Composable
+    fun ModeAndScoreControls() {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            listOf(
-                TttMode.VS_AI to if (isCzech) "Proti AI" else "vs. AI",
-                TttMode.TWO_PLAYERS to if (isCzech) "2 hráči" else "2 Players"
-            ).forEach { (mode, label) ->
-                val selected = state.mode == mode
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(if (selected) MnmlColors.PureWhite else Color.Transparent)
-                        .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            session.ttt = TicTacToeEngine.switchMode(state, mode)
-                        }
-                        .padding(vertical = 7.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = label,
-                        color = if (selected) MnmlColors.OnLight else MnmlColors.MutedWhite,
-                        fontSize = 12.5.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                    )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MnmlColors.FrostedCardStrong)
+                    .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(12.dp))
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                listOf(
+                    TttMode.VS_AI to if (isCzech) "Proti AI" else "vs. AI",
+                    TttMode.TWO_PLAYERS to if (isCzech) "2 hráči" else "2 Players"
+                ).forEach { (mode, label) ->
+                    val selected = state.mode == mode
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(if (selected) MnmlColors.PureWhite else Color.Transparent)
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                session.ttt = TicTacToeEngine.switchMode(state, mode)
+                            }
+                            .padding(vertical = 7.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (selected) MnmlColors.OnLight else MnmlColors.MutedWhite,
+                            fontSize = 12.5.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                        )
+                    }
                 }
             }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ScoreBadge("X", state.xWins.toString(), Modifier.weight(1f))
+                ScoreBadge(if (isCzech) "REMÍZA" else "DRAW", state.draws.toString(), Modifier.weight(1f))
+                ScoreBadge(if (state.mode == TttMode.VS_AI) "AI (O)" else "O", state.oWins.toString(), Modifier.weight(1f))
+                SmallIconAction(
+                    icon = Icons.Rounded.Refresh,
+                    enabled = true,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        session.ttt = TicTacToeEngine.resetRound(state)
+                    }
+                )
+            }
         }
+    }
 
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // Scoreboard
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            ScoreBadge("X", state.xWins.toString(), Modifier.weight(1f))
-            ScoreBadge(if (isCzech) "REMÍZA" else "DRAW", state.draws.toString(), Modifier.weight(1f))
-            ScoreBadge(if (state.mode == TttMode.VS_AI) "AI (O)" else "O", state.oWins.toString(), Modifier.weight(1f))
-            SmallIconAction(
-                icon = Icons.Rounded.Refresh,
-                enabled = true,
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    session.ttt = TicTacToeEngine.resetRound(state)
-                }
-            )
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // 3x3 Board
+    @Composable
+    fun TttBoard(boardModifier: Modifier) {
         Box(
-            modifier = Modifier
-                .fillMaxWidth(0.86f)
-                .aspectRatio(1f)
+            modifier = boardModifier
                 .clip(RoundedCornerShape(22.dp))
                 .background(MnmlColors.FrostedCardStrong)
                 .border(0.85.dp, MnmlColors.SubtleBorder, RoundedCornerShape(22.dp))
@@ -1172,22 +1313,70 @@ private fun TicTacToeView(
                 }
             }
         }
+    }
 
-        Spacer(modifier = Modifier.height(14.dp))
+    val turnText = when {
+        state.winner != null -> {
+            val who = if (state.winner == TttMark.O && state.mode == TttMode.VS_AI) "AI (O)" else state.winner.name
+            if (isCzech) "Vyhrál $who · klepni na desku pro další kolo" else "$who wins · tap board for next round"
+        }
+        state.isDraw -> if (isCzech) "Remíza · klepni na desku pro další kolo" else "Draw · tap board for next round"
+        else -> if (isCzech) "Na tahu: ${state.currentTurn.name}" else "Turn: ${state.currentTurn.name}"
+    }
 
-        Text(
-            text = when {
-                state.winner != null -> {
-                    val who = if (state.winner == TttMark.O && state.mode == TttMode.VS_AI) "AI (O)" else state.winner.name
-                    if (isCzech) "Vyhrál $who · klepni na desku pro další kolo" else "$who wins · tap board for next round"
-                }
-                state.isDraw -> if (isCzech) "Remíza · klepni na desku pro další kolo" else "Draw · tap board for next round"
-                else -> if (isCzech) "Na tahu: ${state.currentTurn.name}" else "Turn: ${state.currentTurn.name}"
-            },
-            color = if (state.isRoundOver) MnmlColors.PureWhite else MnmlColors.MutedWhite,
-            fontSize = 13.sp,
-            textAlign = TextAlign.Center
-        )
+    if (isExpandedLandscape) {
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+                contentAlignment = Alignment.Center
+            ) {
+                val side = minOf(maxWidth, maxHeight)
+                TttBoard(Modifier.size(side))
+            }
+
+            Column(
+                modifier = Modifier
+                    .weight(0.85f)
+                    .widthIn(max = 360.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(18.dp)
+            ) {
+                ModeAndScoreControls()
+                Text(
+                    text = turnText,
+                    color = if (state.isRoundOver) MnmlColors.PureWhite else MnmlColors.MutedWhite,
+                    fontSize = 13.5.sp,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+    } else {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            ModeAndScoreControls()
+            Spacer(modifier = Modifier.height(16.dp))
+            TttBoard(
+                Modifier
+                    .weight(1f, fill = false)
+                    .fillMaxWidth(0.86f)
+                    .aspectRatio(1f)
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                text = turnText,
+                color = if (state.isRoundOver) MnmlColors.PureWhite else MnmlColors.MutedWhite,
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center
+            )
+        }
     }
 }
 

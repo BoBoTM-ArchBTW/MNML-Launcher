@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -209,7 +210,7 @@ fun SearchOverlay(
         }
     }
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .graphicsLayer {
@@ -246,9 +247,15 @@ fun SearchOverlay(
             }
             .statusBarsPadding()
             .navigationBarsPadding()
-            .imePadding()
-            .padding(horizontal = 20.dp, vertical = 14.dp)
+            .imePadding(),
+        contentAlignment = Alignment.TopCenter
     ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 680.dp)
+                .fillMaxSize()
+                .padding(horizontal = 20.dp, vertical = 14.dp)
+        ) {
         // Search Input Bar
         Row(
             modifier = Modifier
@@ -405,6 +412,7 @@ fun SearchOverlay(
                     }
                 }
             }
+        }
         }
     }
 }

@@ -47,6 +47,48 @@ data class ActiveMediaState(
 }
 
 /**
+ * Pure filter helper controlling which apps are allowed to trigger the Home Media Player card.
+ * When [customFilterEnabled] is false, every media session is allowed (default).
+ */
+object MediaPackageFilter {
+    val KNOWN_MEDIA_PACKAGES: Set<String> = setOf(
+        "com.google.android.apps.youtube.music",
+        "com.google.android.youtube",
+        "com.spotify.music",
+        "com.apple.android.music",
+        "com.aspiro.tidal",
+        "deezer.android.app",
+        "com.soundcloud.android",
+        "com.amazon.mp3",
+        "au.com.shiftyjelly.pocketcasts",
+        "com.audible.application",
+        "org.videolan.vlc",
+        "com.mxtech.videoplayer.ad",
+        "com.mxtech.videoplayer.pro",
+        "com.bandcamp.android",
+        "app.revanced.android.youtube",
+        "app.revanced.android.apps.youtube.music",
+        "app.rvx.android.youtube",
+        "app.rvx.android.apps.youtube.music",
+        "com.plexapp.android",
+        "tv.twitch.android.app",
+        "com.netflix.mediaclient",
+        "com.hbo.hbonow",
+        "com.disney.disneyplus"
+    )
+
+    fun isAllowed(
+        packageName: String,
+        customFilterEnabled: Boolean,
+        allowedPackages: Set<String>
+    ): Boolean {
+        if (!customFilterEnabled) return true
+        if (packageName.isBlank()) return false
+        return packageName in allowedPackages
+    }
+}
+
+/**
  * Observes active Android MediaSessions via [MnmlMediaNotificationListener] so MNML can
  * display the spinning-vinyl media player widget above Favorites whenever media is playing.
  * Strictly lifecycle-scoped via [startObserving] / [stopObserving] so zero callbacks fire while
@@ -66,6 +108,12 @@ object MnmlMediaController {
 
     @Volatile
     private var isForegroundObserving: Boolean = false
+
+    @Volatile
+    private var customFilterEnabled: Boolean = false
+
+    @Volatile
+    private var allowedPackages: Set<String> = emptySet()
 
     @Volatile
     private var currentController: MediaController? = null
@@ -181,6 +229,25 @@ object MnmlMediaController {
     fun stopObserving() {
         isForegroundObserving = false
         detachListenersOnly()
+    }
+
+    fun clearActiveMedia() {
+        _activeMedia.value = null
+    }
+
+    fun setAllowedPackagesFilter(enabled: Boolean, packages: Set<String>) {
+        if (customFilterEnabled == enabled && allowedPackages == packages) return
+        customFilterEnabled = enabled
+        allowedPackages = packages
+        val ctx = appContext
+        if (ctx != null && isForegroundObserving) {
+            refreshSessions(ctx)
+        } else {
+            val current = _activeMedia.value
+            if (current != null && !MediaPackageFilter.isAllowed(current.packageName, enabled, packages)) {
+                _activeMedia.value = null
+            }
+        }
     }
 
     private fun detachListenersOnly() {
@@ -303,9 +370,16 @@ object MnmlMediaController {
     }
 
     private fun bindBestController(controllers: List<MediaController>) {
+        val eligible = controllers.filter {
+            MediaPackageFilter.isAllowed(
+                packageName = it.packageName,
+                customFilterEnabled = customFilterEnabled,
+                allowedPackages = allowedPackages
+            )
+        }
         // Prefer actively playing session; fallback to paused session with real metadata
-        val playing = controllers.firstOrNull { isControllerPlaying(it) && hasDisplayMetadata(it) }
-        val pausedWithMeta = controllers.firstOrNull { isControllerActiveOrPaused(it) && hasDisplayMetadata(it) }
+        val playing = eligible.firstOrNull { isControllerPlaying(it) && hasDisplayMetadata(it) }
+        val pausedWithMeta = eligible.firstOrNull { isControllerActiveOrPaused(it) && hasDisplayMetadata(it) }
         val chosen = playing ?: pausedWithMeta
 
         if (chosen?.sessionToken != currentController?.sessionToken) {
@@ -326,7 +400,10 @@ object MnmlMediaController {
     }
 
     private fun updateStateFromController(controller: MediaController?) {
-        if (controller == null || !isControllerActiveOrPaused(controller)) {
+        if (controller == null ||
+            !isControllerActiveOrPaused(controller) ||
+            !MediaPackageFilter.isAllowed(controller.packageName, customFilterEnabled, allowedPackages)
+        ) {
             _activeMedia.value = null
             return
         }

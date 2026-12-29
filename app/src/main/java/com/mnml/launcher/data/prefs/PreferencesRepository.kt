@@ -65,6 +65,14 @@ class PreferencesRepository(private val context: Context) {
         val HAS_CUSTOM_IN_APP_SEARCH = booleanPreferencesKey("has_custom_in_app_search")
         val SELECTED_WALLPAPER_ID = stringPreferencesKey("selected_wallpaper_id")
         val APP_LAUNCH_COUNTS_JSON = stringPreferencesKey("app_launch_counts_json")
+        val MEDIA_PLAYER_ENABLED = booleanPreferencesKey("media_player_enabled")
+        val MEDIA_SHOW_VINYL = booleanPreferencesKey("media_show_vinyl")
+        val MEDIA_SPIN_VINYL = booleanPreferencesKey("media_spin_vinyl")
+        val MEDIA_SHOW_PROGRESS = booleanPreferencesKey("media_show_progress")
+        val MEDIA_SHOW_CONTROLS = booleanPreferencesKey("media_show_controls")
+        val MEDIA_SHOW_ARTIST = booleanPreferencesKey("media_show_artist")
+        val MEDIA_HAS_CUSTOM_ALLOWED_APPS = booleanPreferencesKey("media_has_custom_allowed_apps")
+        val MEDIA_ALLOWED_PACKAGES = stringSetPreferencesKey("media_allowed_packages")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val ONBOARDING_PAGE = intPreferencesKey("onboarding_page")
 
@@ -179,6 +187,14 @@ class PreferencesRepository(private val context: Context) {
             hasCustomInAppSearch = prefs[Keys.HAS_CUSTOM_IN_APP_SEARCH] ?: false,
             selectedWallpaperId = prefs[Keys.SELECTED_WALLPAPER_ID]?.takeIf { it.isNotBlank() },
             appLaunchCounts = decodeLaunchCounts(prefs[Keys.APP_LAUNCH_COUNTS_JSON]),
+            mediaPlayerEnabled = prefs[Keys.MEDIA_PLAYER_ENABLED] ?: true,
+            mediaShowVinyl = prefs[Keys.MEDIA_SHOW_VINYL] ?: true,
+            mediaSpinVinyl = prefs[Keys.MEDIA_SPIN_VINYL] ?: true,
+            mediaShowProgress = prefs[Keys.MEDIA_SHOW_PROGRESS] ?: true,
+            mediaShowControls = prefs[Keys.MEDIA_SHOW_CONTROLS] ?: true,
+            mediaShowArtist = prefs[Keys.MEDIA_SHOW_ARTIST] ?: true,
+            mediaHasCustomAllowedApps = prefs[Keys.MEDIA_HAS_CUSTOM_ALLOWED_APPS] ?: false,
+            mediaAllowedPackages = prefs[Keys.MEDIA_ALLOWED_PACKAGES].orEmpty(),
             onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
             onboardingPage = (prefs[Keys.ONBOARDING_PAGE] ?: 0).coerceIn(0, 4)
         )
@@ -446,6 +462,56 @@ class PreferencesRepository(private val context: Context) {
             val counts = decodeLaunchCounts(prefs[Keys.APP_LAUNCH_COUNTS_JSON]).toMutableMap()
             counts[appKey] = (counts[appKey] ?: 0) + 1
             prefs[Keys.APP_LAUNCH_COUNTS_JSON] = encodeLaunchCounts(counts)
+        }
+    }
+
+    suspend fun setMediaPlayerEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs -> prefs[Keys.MEDIA_PLAYER_ENABLED] = enabled }
+    }
+
+    suspend fun setMediaShowVinyl(show: Boolean) {
+        context.dataStore.edit { prefs -> prefs[Keys.MEDIA_SHOW_VINYL] = show }
+    }
+
+    suspend fun setMediaSpinVinyl(spin: Boolean) {
+        context.dataStore.edit { prefs -> prefs[Keys.MEDIA_SPIN_VINYL] = spin }
+    }
+
+    suspend fun setMediaShowProgress(show: Boolean) {
+        context.dataStore.edit { prefs -> prefs[Keys.MEDIA_SHOW_PROGRESS] = show }
+    }
+
+    suspend fun setMediaShowControls(show: Boolean) {
+        context.dataStore.edit { prefs -> prefs[Keys.MEDIA_SHOW_CONTROLS] = show }
+    }
+
+    suspend fun setMediaShowArtist(show: Boolean) {
+        context.dataStore.edit { prefs -> prefs[Keys.MEDIA_SHOW_ARTIST] = show }
+    }
+
+    suspend fun setMediaAllowAllApps() {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.MEDIA_HAS_CUSTOM_ALLOWED_APPS] = false
+            prefs[Keys.MEDIA_ALLOWED_PACKAGES] = emptySet()
+        }
+    }
+
+    suspend fun toggleMediaAllowedPackage(packageName: String) {
+        if (packageName.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val hadCustom = prefs[Keys.MEDIA_HAS_CUSTOM_ALLOWED_APPS] ?: false
+            val updated = if (hadCustom) {
+                prefs[Keys.MEDIA_ALLOWED_PACKAGES].orEmpty().toMutableSet()
+            } else {
+                mutableSetOf()
+            }
+            if (packageName in updated) {
+                updated.remove(packageName)
+            } else {
+                updated.add(packageName)
+            }
+            prefs[Keys.MEDIA_HAS_CUSTOM_ALLOWED_APPS] = true
+            prefs[Keys.MEDIA_ALLOWED_PACKAGES] = updated
         }
     }
 

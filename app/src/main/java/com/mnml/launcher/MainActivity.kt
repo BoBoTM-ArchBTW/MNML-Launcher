@@ -7,6 +7,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ActivityInfo
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -113,6 +114,15 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // Automatically unlock landscape & portrait rotation on tablets (sw600dp+),
+        // while keeping phones cleanly portrait.
+        val isTablet = resources.configuration.smallestScreenWidthDp >= 600
+        requestedOrientation = if (isTablet) {
+            ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
@@ -163,6 +173,7 @@ class MainActivity : ComponentActivity() {
             viewModel.closeFavoritesPicker()
             viewModel.closeQuickSettingsPicker()
             viewModel.closePagesPicker()
+            viewModel.closeMediaAppsPicker()
             viewModel.closeWidgetPicker()
             viewModel.closeAppActions()
             homeResetEvents.tryEmit(Unit)
@@ -267,6 +278,7 @@ private fun MnmlLauncherRoot(
         state.isSearchTargetsPickerOpen ||
         state.isQuickSettingsPickerOpen ||
         state.isPagesPickerOpen ||
+        state.isMediaAppsPickerOpen ||
         state.isWidgetPickerOpen ||
         isGamesFullscreen
 
@@ -574,6 +586,7 @@ private fun MnmlLauncherRoot(
                     onOpenSearchTargetsPicker = viewModel::openSearchTargetsPicker,
                     onOpenQuickSettingsPicker = viewModel::openQuickSettingsPicker,
                     onOpenPagesPicker = viewModel::openPagesPicker,
+                    onOpenMediaAppsPicker = viewModel::openMediaAppsPicker,
                     onSelectWallpaper = viewModel::setSelectedWallpaperId,
                     onImportCustomWallpaper = viewModel::importCustomWallpaper,
                     onApplyWallpaper = viewModel::applyWallpaper,
@@ -599,6 +612,12 @@ private fun MnmlLauncherRoot(
                     onHideAlphabetChange = viewModel::setHideAlphabetOnHome,
                     onOpenAccessibilitySettings = viewModel::openAccessibilitySettings,
                     onOpenNotificationListenerSettings = viewModel::openNotificationListenerSettings,
+                    onMediaPlayerEnabledChange = viewModel::setMediaPlayerEnabled,
+                    onMediaShowVinylChange = viewModel::setMediaShowVinyl,
+                    onMediaSpinVinylChange = viewModel::setMediaSpinVinyl,
+                    onMediaShowProgressChange = viewModel::setMediaShowProgress,
+                    onMediaShowControlsChange = viewModel::setMediaShowControls,
+                    onMediaShowArtistChange = viewModel::setMediaShowArtist,
                     onLanguageChange = viewModel::setLanguage,
                     onUpdateChannelChange = viewModel::setUpdateChannel,
                     onCheckForUpdates = { viewModel.checkForUpdates() },
@@ -706,6 +725,26 @@ private fun MnmlLauncherRoot(
                     onCommitOrder = viewModel::commitLauncherPagesOrder,
                     onLoopChange = viewModel::setPagesLoopEnabled,
                     onClose = viewModel::closePagesPicker
+                )
+            }
+
+            // Allowed Media Player Apps Picker
+            AnimatedVisibility(
+                visible = state.isMediaAppsPickerOpen,
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(140))
+            ) {
+                com.mnml.launcher.ui.settings.MediaAppsPickerScreen(
+                    allApps = state.allApps,
+                    hasCustomFilter = state.preferences.mediaHasCustomAllowedApps,
+                    allowedPackages = state.preferences.mediaAllowedPackages,
+                    iconCacheKey = state.preferences.iconCacheKey,
+                    circularIcons = state.preferences.circularIcons,
+                    getCachedIcon = viewModel::getCachedIcon,
+                    loadIcon = viewModel::loadIcon,
+                    onAllowAllApps = viewModel::setMediaAllowAllApps,
+                    onTogglePackage = viewModel::toggleMediaAllowedApp,
+                    onClose = viewModel::closeMediaAppsPicker
                 )
             }
 

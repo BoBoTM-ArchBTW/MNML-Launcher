@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -54,6 +56,7 @@ import com.mnml.launcher.data.pages.CalculatorEngine
 import com.mnml.launcher.ui.theme.LocalStrings
 import com.mnml.launcher.ui.theme.MnmlColors
 import com.mnml.launcher.ui.theme.WallpaperTextShadow
+import com.mnml.launcher.ui.theme.rememberMnmlWindowLayout
 import kotlinx.coroutines.delay
 
 @Composable
@@ -61,6 +64,7 @@ fun CalculatorPageScreen(
     modifier: Modifier = Modifier
 ) {
     val isCz = LocalStrings.current.isCzech
+    val layout = rememberMnmlWindowLayout()
     val haptic = LocalHapticFeedback.current
     val clipboard = LocalClipboardManager.current
 
@@ -136,107 +140,18 @@ fun CalculatorPageScreen(
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 18.dp)
-            .padding(bottom = 14.dp)
-    ) {
-        // Centered header matching Widgets & Notes
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 14.dp, bottom = 14.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = if (isCz) "Kalkulačka" else "Calculator",
-                color = MnmlColors.PureWhite,
-                fontSize = 21.sp,
-                fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center
-            )
-            if (history.isNotEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MnmlColors.FrostedCard)
-                        .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(10.dp))
-                        .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            history = emptyList()
-                        }
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = null,
-                            tint = MnmlColors.MutedWhite,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = if (isCz) "Historie" else "Clear",
-                            color = MnmlColors.MutedWhite,
-                            fontSize = 12.sp
-                        )
-                    }
-                }
-            }
-        }
+    val keypadRows = remember {
+        listOf(
+            listOf("C", "()", "%", "÷"),
+            listOf("7", "8", "9", "×"),
+            listOf("4", "5", "6", "-"),
+            listOf("1", "2", "3", "+"),
+            listOf("0", ".", "DEL", "=")
+        )
+    }
 
-        // Compact history strip
-        if (history.isNotEmpty()) {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(0.9f),
-                reverseLayout = true,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                items(history) { item ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MnmlColors.FrostedCard.copy(alpha = 0.55f))
-                            .clickable {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                expression = item.result
-                                justEvaluated = true
-                            }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = item.expression,
-                            color = MnmlColors.MutedWhite,
-                            fontSize = 13.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "= ${item.result}",
-                            color = MnmlColors.SoftWhite,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
-                        )
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-        } else {
-            Spacer(modifier = Modifier.weight(0.55f))
-        }
-
-        // Display Card
+    @Composable
+    fun DisplayCard() {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -318,25 +233,19 @@ fun CalculatorPageScreen(
                 )
             }
         }
+    }
 
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // Keypad (5 rows x 4 cols)
-        val rows = listOf(
-            listOf("C", "()", "%", "÷"),
-            listOf("7", "8", "9", "×"),
-            listOf("4", "5", "6", "-"),
-            listOf("1", "2", "3", "+"),
-            listOf("0", ".", "DEL", "=")
-        )
-
+    @Composable
+    fun KeypadGrid(fillHeight: Boolean, modifier: Modifier = Modifier) {
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            rows.forEach { row ->
+            keypadRows.forEach { row ->
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (fillHeight) Modifier.weight(1f) else Modifier),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     row.forEach { key ->
@@ -357,7 +266,7 @@ fun CalculatorPageScreen(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(62.dp)
+                                .then(if (fillHeight) Modifier.fillMaxHeight() else Modifier.height(62.dp))
                                 .clip(RoundedCornerShape(18.dp))
                                 .background(bg)
                                 .border(
@@ -389,6 +298,191 @@ fun CalculatorPageScreen(
                 }
             }
         }
-        Spacer(modifier = Modifier.height(6.dp))
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = if (layout.isExpandedLandscape) 960.dp else 560.dp)
+                .fillMaxSize()
+                .padding(horizontal = if (layout.isExpandedLandscape) 24.dp else 18.dp)
+                .padding(bottom = 14.dp)
+        ) {
+            // Centered header matching Widgets & Notes
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 14.dp, bottom = 14.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (isCz) "Kalkulačka" else "Calculator",
+                    color = MnmlColors.PureWhite,
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center
+                )
+                if (history.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MnmlColors.FrostedCard)
+                            .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(10.dp))
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                history = emptyList()
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = null,
+                                tint = MnmlColors.MutedWhite,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (isCz) "Historie" else "Clear",
+                                color = MnmlColors.MutedWhite,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (layout.isExpandedLandscape) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(22.dp)
+                ) {
+                    // Left: History + Display
+                    Column(
+                        modifier = Modifier
+                            .weight(0.46f)
+                            .fillMaxHeight()
+                    ) {
+                        if (history.isNotEmpty()) {
+                            LazyColumn(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f),
+                                reverseLayout = true,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                items(history) { item ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(MnmlColors.FrostedCard.copy(alpha = 0.55f))
+                                            .clickable {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                expression = item.result
+                                                justEvaluated = true
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = item.expression,
+                                            color = MnmlColors.MutedWhite,
+                                            fontSize = 13.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = "= ${item.result}",
+                                            color = MnmlColors.SoftWhite,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(12.dp))
+                        } else {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                        DisplayCard()
+                    }
+
+                    // Right: Responsive full-height keypad
+                    KeypadGrid(
+                        fillHeight = true,
+                        modifier = Modifier
+                            .weight(0.54f)
+                            .fillMaxHeight()
+                    )
+                }
+            } else {
+                // Compact history strip
+                if (history.isNotEmpty()) {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(0.9f),
+                        reverseLayout = true,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        items(history) { item ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MnmlColors.FrostedCard.copy(alpha = 0.55f))
+                                    .clickable {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        expression = item.result
+                                        justEvaluated = true
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = item.expression,
+                                    color = MnmlColors.MutedWhite,
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "= ${item.result}",
+                                    color = MnmlColors.SoftWhite,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                } else {
+                    Spacer(modifier = Modifier.weight(0.55f))
+                }
+
+                DisplayCard()
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                KeypadGrid(fillHeight = false)
+                Spacer(modifier = Modifier.height(6.dp))
+            }
+        }
     }
 }

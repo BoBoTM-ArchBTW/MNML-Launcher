@@ -9,17 +9,21 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.rounded.Check
@@ -52,6 +56,7 @@ import com.mnml.launcher.data.pages.UnitConverterEngine
 import com.mnml.launcher.ui.theme.LocalStrings
 import com.mnml.launcher.ui.theme.MnmlColors
 import com.mnml.launcher.ui.theme.WallpaperTextShadow
+import com.mnml.launcher.ui.theme.rememberMnmlWindowLayout
 import kotlinx.coroutines.delay
 
 @Composable
@@ -59,6 +64,7 @@ fun ConverterPageScreen(
     modifier: Modifier = Modifier
 ) {
     val isCz = LocalStrings.current.isCzech
+    val layout = rememberMnmlWindowLayout()
     val haptic = LocalHapticFeedback.current
     val clipboard = LocalClipboardManager.current
 
@@ -115,62 +121,8 @@ fun ConverterPageScreen(
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 18.dp)
-            .padding(bottom = 14.dp)
-    ) {
-        Text(
-            text = if (isCz) "Převodník jednotek" else "Unit Converter",
-            color = MnmlColors.PureWhite,
-            fontSize = 21.sp,
-            fontWeight = FontWeight.SemiBold,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 14.dp, bottom = 14.dp)
-        )
-
-        // Category pills
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            ConverterCategory.entries.forEach { cat ->
-                val selected = cat == category
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(if (selected) MnmlColors.PureWhite else MnmlColors.FrostedCardStrong)
-                        .border(
-                            0.75.dp,
-                            if (selected) Color.Transparent else MnmlColors.SubtleBorder,
-                            RoundedCornerShape(12.dp)
-                        )
-                        .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            category = cat
-                        }
-                        .padding(horizontal = 13.dp, vertical = 8.dp)
-                ) {
-                    Text(
-                        text = cat.label(isCz),
-                        color = if (selected) MnmlColors.OnLight else MnmlColors.SoftWhite,
-                        fontSize = 13.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // From Card
+    @Composable
+    fun ConversionCards() {
         UnitCard(
             label = if (isCz) "Z" else "From",
             valueText = inputText,
@@ -183,7 +135,6 @@ fun ConverterPageScreen(
             }
         )
 
-        // Swap button
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -212,7 +163,6 @@ fun ConverterPageScreen(
             }
         }
 
-        // To Card (with copy)
         UnitCard(
             label = if (isCz) "Na" else "To",
             valueText = formattedOutput,
@@ -233,10 +183,10 @@ fun ConverterPageScreen(
                 toUnit = it
             }
         )
+    }
 
-        Spacer(modifier = Modifier.weight(1f))
-
-        // Built-in minimalist numeric keypad
+    @Composable
+    fun ConverterKeypad(fillHeight: Boolean, modifier: Modifier = Modifier) {
         val rows = listOf(
             listOf("7", "8", "9", "DEL"),
             listOf("4", "5", "6", "C"),
@@ -244,31 +194,34 @@ fun ConverterPageScreen(
             listOf("0", ".", "", "")
         )
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             rows.forEachIndexed { rowIdx, row ->
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (fillHeight) Modifier.weight(1f) else Modifier),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    val btnMod = if (fillHeight) Modifier.fillMaxHeight() else Modifier
                     if (rowIdx == 3) {
                         KeypadButton(
                             label = "0",
                             isAction = false,
-                            modifier = Modifier.weight(2f),
+                            modifier = btnMod.weight(2f),
                             onClick = { onKeypad("0") }
                         )
                         KeypadButton(
                             label = ".",
                             isAction = false,
-                            modifier = Modifier.weight(1f),
+                            modifier = btnMod.weight(1f),
                             onClick = { onKeypad(".") }
                         )
                         KeypadButton(
                             label = "100",
                             isAction = true,
-                            modifier = Modifier.weight(1f),
+                            modifier = btnMod.weight(1f),
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 inputText = "100"
@@ -280,7 +233,7 @@ fun ConverterPageScreen(
                             KeypadButton(
                                 label = key,
                                 isAction = isAction,
-                                modifier = Modifier.weight(1f),
+                                modifier = btnMod.weight(1f),
                                 onClick = { onKeypad(key) }
                             )
                         }
@@ -288,7 +241,100 @@ fun ConverterPageScreen(
                 }
             }
         }
-        Spacer(modifier = Modifier.height(6.dp))
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = if (layout.isExpandedLandscape) 960.dp else 560.dp)
+                .fillMaxSize()
+                .padding(horizontal = if (layout.isExpandedLandscape) 24.dp else 18.dp)
+                .padding(bottom = 14.dp)
+        ) {
+            Text(
+                text = if (isCz) "Převodník jednotek" else "Unit Converter",
+                color = MnmlColors.PureWhite,
+                fontSize = 21.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 14.dp, bottom = 14.dp)
+            )
+
+            // Category pills
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ConverterCategory.entries.forEach { cat ->
+                    val selected = cat == category
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (selected) MnmlColors.PureWhite else MnmlColors.FrostedCardStrong)
+                            .border(
+                                0.75.dp,
+                                if (selected) Color.Transparent else MnmlColors.SubtleBorder,
+                                RoundedCornerShape(12.dp)
+                            )
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                category = cat
+                            }
+                            .padding(horizontal = 13.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = cat.label(isCz),
+                            color = if (selected) MnmlColors.OnLight else MnmlColors.SoftWhite,
+                            fontSize = 13.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            if (layout.isExpandedLandscape) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(22.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(0.54f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        ConversionCards()
+                    }
+                    ConverterKeypad(
+                        fillHeight = true,
+                        modifier = Modifier
+                            .weight(0.46f)
+                            .fillMaxHeight()
+                    )
+                }
+            } else {
+                ConversionCards()
+                Spacer(modifier = Modifier.weight(1f))
+                ConverterKeypad(fillHeight = false)
+                Spacer(modifier = Modifier.height(6.dp))
+            }
+        }
     }
 }
 
@@ -399,7 +445,7 @@ private fun KeypadButton(
 ) {
     Box(
         modifier = modifier
-            .height(52.dp)
+            .heightIn(min = 52.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(if (isAction) MnmlColors.ElevatedSurface.copy(alpha = 0.88f) else MnmlColors.FrostedCardStrong)
             .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(14.dp))

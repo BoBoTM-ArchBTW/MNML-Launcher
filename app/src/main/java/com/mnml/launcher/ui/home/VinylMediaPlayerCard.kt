@@ -61,6 +61,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -74,10 +75,13 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /**
- * Minimalist B&W Media Player card shown above Favorites whenever media is active on the device.
- * Uses a balanced editorial layout: larger spinning vinyl disc on the left, full-width Track Title,
- * Artist + source app badge, live interactive progress bar with timestamps, larger Prev/Play-Pause/Next
- * controls, tap-anywhere-outside-controls to open the playing app, and sideways swipe-to-dismiss.
+ * Minimalist B&W Media Player card shown on Home whenever an allowed media session is active.
+ * Fully customizable from Settings:
+ * - Toggle spinning vinyl disc (or keep it static / hide it completely)
+ * - Toggle artist subtitle
+ * - Toggle live interactive progress bar with timestamps
+ * - Toggle playback control buttons (Prev / Play-Pause / Next)
+ * - Cleanly omits source app name; tap anywhere outside controls opens the playing app
  */
 @Composable
 fun VinylMediaPlayerCard(
@@ -89,6 +93,12 @@ fun VinylMediaPlayerCard(
     onSeekTo: (Long) -> Unit,
     onDismiss: () -> Unit,
     onSwipingChanged: (Boolean) -> Unit = {},
+    showVinyl: Boolean = true,
+    spinVinyl: Boolean = true,
+    showProgress: Boolean = true,
+    showControls: Boolean = true,
+    showArtist: Boolean = true,
+    interactive: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val rotation = remember { Animatable(0f) }
@@ -115,6 +125,8 @@ fun VinylMediaPlayerCard(
     }
 
     LaunchedEffect(
+        interactive,
+        showProgress,
         media.isPlaying,
         media.durationMs,
         media.positionMs,
@@ -123,7 +135,7 @@ fun VinylMediaPlayerCard(
         lifecycleOwner
     ) {
         livePositionMs = media.currentPositionMs()
-        if (media.isPlaying && media.durationMs > 0L) {
+        if (interactive && showProgress && media.isPlaying && media.durationMs > 0L) {
             lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 while (true) {
                     livePositionMs = media.currentPositionMs()
@@ -133,8 +145,8 @@ fun VinylMediaPlayerCard(
         }
     }
 
-    LaunchedEffect(media.isPlaying, lifecycleOwner) {
-        if (media.isPlaying) {
+    LaunchedEffect(showVinyl, spinVinyl, media.isPlaying, lifecycleOwner) {
+        if (showVinyl && spinVinyl && media.isPlaying) {
             lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 while (true) {
                     val start = rotation.value % 360f
@@ -150,11 +162,16 @@ fun VinylMediaPlayerCard(
             }
         } else {
             rotation.stop()
+            if (!spinVinyl) {
+                rotation.snapTo(0f)
+            }
         }
     }
 
     val swipeAlpha = (1f - (abs(swipeOffsetX.value) / fadeDistancePx) * 0.80f).coerceIn(0.15f, 1f)
     val latestIsScrubbing by rememberUpdatedState(isScrubbingProgress)
+    val hasVisibleProgress = showProgress && media.durationMs > 0L
+    val centerTextMode = !showVinyl
 
     Row(
         modifier = modifier
@@ -163,195 +180,195 @@ fun VinylMediaPlayerCard(
                 translationX = swipeOffsetX.value
                 alpha = swipeAlpha
             }
-            .pointerInput(media.packageName, media.title, dismissThresholdPx) {
-                val touchSlop = viewConfiguration.touchSlop
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    val startX = down.position.x
-                    val startY = down.position.y
-                    var swiping = false
-                    var totalDx = 0f
+            .then(
+                if (interactive) {
+                    Modifier.pointerInput(media.packageName, media.title, dismissThresholdPx) {
+                        val touchSlop = viewConfiguration.touchSlop
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val startX = down.position.x
+                            val startY = down.position.y
+                            var swiping = false
+                            var totalDx = 0f
 
-                    try {
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (latestIsScrubbing) {
-                                // Progress bar owns this horizontal gesture
-                                break
-                            }
-                            if (!change.pressed) {
-                                if (swiping) {
-                                    change.consume()
-                                    if (abs(totalDx) >= dismissThresholdPx) {
-                                        val dir = if (totalDx >= 0f) 1f else -1f
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        scope.launch {
-                                            swipeOffsetX.animateTo(
-                                                targetValue = dir * flingOffPx,
-                                                animationSpec = tween(150)
-                                            )
-                                            onDismiss()
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (latestIsScrubbing) {
+                                        break
+                                    }
+                                    if (!change.pressed) {
+                                        if (swiping) {
+                                            change.consume()
+                                            if (abs(totalDx) >= dismissThresholdPx) {
+                                                val dir = if (totalDx >= 0f) 1f else -1f
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                scope.launch {
+                                                    swipeOffsetX.animateTo(
+                                                        targetValue = dir * flingOffPx,
+                                                        animationSpec = tween(150)
+                                                    )
+                                                    onDismiss()
+                                                }
+                                            } else {
+                                                scope.launch {
+                                                    swipeOffsetX.animateTo(
+                                                        targetValue = 0f,
+                                                        animationSpec = spring(
+                                                            dampingRatio = 0.72f,
+                                                            stiffness = Spring.StiffnessMedium
+                                                        )
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        break
+                                    }
+
+                                    if (!swiping && change.isConsumed) {
+                                        break
+                                    }
+
+                                    val dx = change.position.x - startX
+                                    val dy = change.position.y - startY
+
+                                    if (!swiping) {
+                                        if (abs(dy) > touchSlop && abs(dy) > abs(dx) * 1.1f) {
+                                            break
+                                        }
+                                        if (abs(dx) > touchSlop && abs(dx) > abs(dy) * 1.15f) {
+                                            swiping = true
+                                            onSwipingChanged(true)
+                                            totalDx = dx
+                                            change.consume()
+                                            scope.launch { swipeOffsetX.snapTo(totalDx) }
                                         }
                                     } else {
-                                        scope.launch {
-                                            swipeOffsetX.animateTo(
-                                                targetValue = 0f,
-                                                animationSpec = spring(
-                                                    dampingRatio = 0.72f,
-                                                    stiffness = Spring.StiffnessMedium
-                                                )
-                                            )
-                                        }
+                                        change.consume()
+                                        totalDx = dx
+                                        scope.launch { swipeOffsetX.snapTo(totalDx) }
                                     }
                                 }
-                                break
-                            }
-
-                            if (!swiping && change.isConsumed) {
-                                break
-                            }
-
-                            val dx = change.position.x - startX
-                            val dy = change.position.y - startY
-
-                            if (!swiping) {
-                                if (abs(dy) > touchSlop && abs(dy) > abs(dx) * 1.1f) {
-                                    break
+                            } finally {
+                                if (swiping) {
+                                    onSwipingChanged(false)
                                 }
-                                if (abs(dx) > touchSlop && abs(dx) > abs(dy) * 1.15f) {
-                                    swiping = true
-                                    onSwipingChanged(true)
-                                    totalDx = dx
-                                    change.consume()
-                                    scope.launch { swipeOffsetX.snapTo(totalDx) }
-                                }
-                            } else {
-                                change.consume()
-                                totalDx = dx
-                                scope.launch { swipeOffsetX.snapTo(totalDx) }
                             }
-                        }
-                    } finally {
-                        if (swiping) {
-                            onSwipingChanged(false)
                         }
                     }
+                } else {
+                    Modifier
                 }
-            }
+            )
             .clip(RoundedCornerShape(24.dp))
             .background(MnmlColors.FrostedCardStrong)
             .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(24.dp))
-            .clickable(onClick = onOpenMediaApp)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .then(if (interactive) Modifier.clickable(onClick = onOpenMediaApp) else Modifier)
+            .padding(
+                horizontal = if (showVinyl) 14.dp else 18.dp,
+                vertical = if (!showVinyl && !showControls && !hasVisibleProgress) 14.dp else 12.dp
+            ),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Larger Spinning Vinyl Record Disc with Album Art + Center Spindle Hole
-        Box(
-            modifier = Modifier
-                .size(82.dp)
-                .graphicsLayer { rotationZ = rotation.value }
-                .clip(CircleShape)
-                .background(Color(0xFF0A0A0C))
-                .border(1.dp, Color(0x32FFFFFF), CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val r = size.minDimension / 2f
-                drawCircle(
-                    color = Color(0x20FFFFFF),
-                    radius = r * 0.91f,
-                    style = Stroke(width = 1.2f)
-                )
-                drawCircle(
-                    color = Color(0x16FFFFFF),
-                    radius = r * 0.82f,
-                    style = Stroke(width = 1f)
-                )
-            }
-
-            val art = media.albumArt
-            if (art != null) {
-                Image(
-                    bitmap = art,
-                    contentDescription = media.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(58.dp)
-                        .clip(CircleShape)
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(58.dp)
-                        .clip(CircleShape)
-                        .background(MnmlColors.ElevatedSurface),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.MusicNote,
-                        contentDescription = null,
-                        tint = MnmlColors.MutedWhite,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            }
+        if (showVinyl) {
+            val discSize = if (showControls || hasVisibleProgress) 82.dp else 56.dp
+            val artSize = if (showControls || hasVisibleProgress) 58.dp else 40.dp
+            val holeSize = if (showControls || hasVisibleProgress) 12.dp else 9.dp
 
             Box(
                 modifier = Modifier
-                    .size(12.dp)
+                    .size(discSize)
+                    .graphicsLayer { rotationZ = rotation.value }
                     .clip(CircleShape)
-                    .background(Color(0xFF0B0B0D))
-                    .border(1.dp, Color(0x5AFFFFFF), CircleShape)
-            )
-        }
-
-        Spacer(modifier = Modifier.width(14.dp))
-
-        // Full-width editorial column: Title + App badge, Artist, Live Progress Bar, Spread Controls
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.Center
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+                    .background(Color(0xFF0A0A0C))
+                    .border(1.dp, Color(0x32FFFFFF), CircleShape),
+                contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = media.title,
-                    color = MnmlColors.PureWhite,
-                    fontSize = 15.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                if (media.appName.isNotBlank()) {
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = media.appName,
-                        color = MnmlColors.MutedWhite.copy(alpha = 0.82f),
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val r = size.minDimension / 2f
+                    drawCircle(
+                        color = Color(0x20FFFFFF),
+                        radius = r * 0.91f,
+                        style = Stroke(width = 1.2f)
+                    )
+                    drawCircle(
+                        color = Color(0x16FFFFFF),
+                        radius = r * 0.82f,
+                        style = Stroke(width = 1f)
                     )
                 }
+
+                val art = media.albumArt
+                if (art != null) {
+                    Image(
+                        bitmap = art,
+                        contentDescription = media.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(artSize)
+                            .clip(CircleShape)
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(artSize)
+                            .clip(CircleShape)
+                            .background(MnmlColors.ElevatedSurface),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MusicNote,
+                            contentDescription = null,
+                            tint = MnmlColors.MutedWhite,
+                            modifier = Modifier.size(if (showControls || hasVisibleProgress) 24.dp else 18.dp)
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(holeSize)
+                        .clip(CircleShape)
+                        .background(Color(0xFF0B0B0D))
+                        .border(1.dp, Color(0x5AFFFFFF), CircleShape)
+                )
             }
 
-            if (media.artist.isNotBlank()) {
+            Spacer(modifier = Modifier.width(14.dp))
+        }
+
+        // Track Title, optional Artist, optional Live Progress Bar, optional Transport Controls
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = if (centerTextMode) Alignment.CenterHorizontally else Alignment.Start
+        ) {
+            Text(
+                text = media.title,
+                color = MnmlColors.PureWhite,
+                fontSize = 15.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = if (centerTextMode) TextAlign.Center else TextAlign.Start,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            if (showArtist && media.artist.isNotBlank()) {
                 Spacer(modifier = Modifier.height(1.dp))
                 Text(
                     text = media.artist,
                     color = MnmlColors.MutedWhite,
                     fontSize = 12.5.sp,
+                    textAlign = if (centerTextMode) TextAlign.Center else TextAlign.Start,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
 
-            if (media.durationMs > 0L) {
+            if (hasVisibleProgress) {
                 Spacer(modifier = Modifier.height(7.dp))
                 val displayedMs = if (isScrubbingProgress) {
                     (scrubFraction * media.durationMs).toLong().coerceIn(0L, media.durationMs)
@@ -368,7 +385,7 @@ fun VinylMediaPlayerCard(
                     progress = progress,
                     elapsedText = formatMediaTime(displayedMs),
                     durationText = formatMediaTime(media.durationMs),
-                    canSeek = media.canSeek,
+                    canSeek = interactive && media.canSeek,
                     isScrubbing = isScrubbingProgress,
                     onScrubStart = { fraction ->
                         isScrubbingProgress = true
@@ -390,51 +407,54 @@ fun VinylMediaPlayerCard(
                         onSwipingChanged(false)
                     }
                 )
-                Spacer(modifier = Modifier.height(5.dp))
-            } else {
-                Spacer(modifier = Modifier.height(10.dp))
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                MediaControlButton(
-                    sizeDp = 36,
-                    onClick = onPrevious
+            if (showControls) {
+                Spacer(modifier = Modifier.height(if (hasVisibleProgress) 5.dp else 10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.SkipPrevious,
-                        contentDescription = "Previous",
-                        tint = MnmlColors.SoftWhite,
-                        modifier = Modifier.size(23.dp)
-                    )
-                }
+                    MediaControlButton(
+                        sizeDp = 36,
+                        enabled = interactive,
+                        onClick = onPrevious
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SkipPrevious,
+                            contentDescription = "Previous",
+                            tint = MnmlColors.SoftWhite,
+                            modifier = Modifier.size(23.dp)
+                        )
+                    }
 
-                MediaControlButton(
-                    sizeDp = 40,
-                    bg = MnmlColors.PureWhite,
-                    onClick = onPlayPause
-                ) {
-                    Icon(
-                        imageVector = if (media.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (media.isPlaying) "Pause" else "Play",
-                        tint = MnmlColors.OnLight,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
+                    MediaControlButton(
+                        sizeDp = 40,
+                        bg = MnmlColors.PureWhite,
+                        enabled = interactive,
+                        onClick = onPlayPause
+                    ) {
+                        Icon(
+                            imageVector = if (media.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (media.isPlaying) "Pause" else "Play",
+                            tint = MnmlColors.OnLight,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
 
-                MediaControlButton(
-                    sizeDp = 36,
-                    onClick = onNext
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.SkipNext,
-                        contentDescription = "Next",
-                        tint = MnmlColors.SoftWhite,
-                        modifier = Modifier.size(23.dp)
-                    )
+                    MediaControlButton(
+                        sizeDp = 36,
+                        enabled = interactive,
+                        onClick = onNext
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SkipNext,
+                            contentDescription = "Next",
+                            tint = MnmlColors.SoftWhite,
+                            modifier = Modifier.size(23.dp)
+                        )
+                    }
                 }
             }
         }
@@ -539,7 +559,10 @@ private fun MediaProgressRow(
                     drawCircle(
                         color = MnmlColors.PureWhite,
                         radius = thumbRadius,
-                        center = Offset(fillW.coerceIn(thumbRadius, (size.width - thumbRadius).coerceAtLeast(thumbRadius)), cy)
+                        center = Offset(
+                            fillW.coerceIn(thumbRadius, (size.width - thumbRadius).coerceAtLeast(thumbRadius)),
+                            cy
+                        )
                     )
                 }
             }
@@ -572,6 +595,7 @@ private fun MediaControlButton(
     sizeDp: Int,
     onClick: () -> Unit,
     bg: Color = Color.Transparent,
+    enabled: Boolean = true,
     content: @Composable () -> Unit
 ) {
     Box(
@@ -579,7 +603,7 @@ private fun MediaControlButton(
             .size(sizeDp.dp)
             .clip(CircleShape)
             .background(bg)
-            .clickable(onClick = onClick),
+            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier),
         contentAlignment = Alignment.Center
     ) {
         content()
