@@ -8,6 +8,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,6 +21,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
+import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.Battery2Bar
+import androidx.compose.material.icons.rounded.Battery4Bar
+import androidx.compose.material.icons.rounded.Battery6Bar
+import androidx.compose.material.icons.rounded.BatteryAlert
+import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.BatteryFull
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.FilterDrama
@@ -49,6 +58,8 @@ import com.mnml.launcher.data.calendar.CalendarEvent
 import com.mnml.launcher.data.calendar.CalendarLogic
 import com.mnml.launcher.data.prefs.ClockStyle
 import com.mnml.launcher.data.prefs.TemperatureUnit
+import com.mnml.launcher.data.system.BatteryStatus
+import com.mnml.launcher.data.system.ClockStatusLogic
 import com.mnml.launcher.data.weather.WeatherCondition
 import com.mnml.launcher.data.weather.WeatherSnapshot
 import com.mnml.launcher.ui.theme.LocalStrings
@@ -59,7 +70,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun AtAGlanceHeader(
     nowMillis: Long,
@@ -69,10 +80,14 @@ fun AtAGlanceHeader(
     clockCentered: Boolean,
     showWeather: Boolean,
     showCalendar: Boolean,
+    showBattery: Boolean,
+    showNextAlarm: Boolean,
     temperatureUnit: TemperatureUnit,
     weather: WeatherSnapshot?,
     weatherNeedsPermission: Boolean,
     weatherNeedsManualCity: Boolean,
+    batteryStatus: BatteryStatus?,
+    nextAlarmTriggerMillis: Long?,
     nextEvent: CalendarEvent?,
     calendarNeedsPermission: Boolean,
     showDefaultHomeBanner: Boolean,
@@ -80,6 +95,8 @@ fun AtAGlanceHeader(
     onClockLongClick: () -> Unit,
     onDateClick: () -> Unit,
     onWeatherClick: () -> Unit,
+    onBatteryClick: () -> Unit,
+    onAlarmClick: () -> Unit,
     onEventClick: (CalendarEvent) -> Unit,
     onRequestCalendarPermission: () -> Unit,
     onSetDefaultHomeClick: () -> Unit,
@@ -104,8 +121,24 @@ fun AtAGlanceHeader(
         zonedNow.format(DateTimeFormatter.ofPattern("EEE, d MMM", locale))
     }
 
+    val formattedAlarm = remember(nextAlarmTriggerMillis, nowMillis, use24HourClock, strings.isCzech) {
+        nextAlarmTriggerMillis?.let { trigger ->
+            ClockStatusLogic.formatNextAlarm(
+                triggerTimeMillis = trigger,
+                nowMillis = nowMillis,
+                use24Hour = use24HourClock,
+                isCzech = strings.isCzech
+            )
+        }
+    }
+
     val colAlignment = if (clockCentered) Alignment.CenterHorizontally else Alignment.Start
     val rowArrangement = if (clockCentered) Arrangement.Center else Arrangement.Start
+    val flowArrangement = if (clockCentered) {
+        Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)
+    } else {
+        Arrangement.spacedBy(12.dp, Alignment.Start)
+    }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -205,97 +238,160 @@ fun AtAGlanceHeader(
 
         Spacer(modifier = Modifier.height(4.dp))
 
-        // Date + Weather row
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = rowArrangement,
-            modifier = Modifier.fillMaxWidth()
+        // Lock-screen style At-a-Glance strip: Date · Weather + Battery + Next Alarm
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = flowArrangement,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Text(
-                text = dateText,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .clickable(onClick = onDateClick)
-                    .padding(vertical = 3.dp),
-                style = TextStyle(
-                    fontFamily = appFont,
-                    color = MnmlColors.SoftWhite,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Normal,
-                    shadow = WallpaperTextShadow
+            // Date + Weather kept cleanly together so the middot never dangles on wrap
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = dateText,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(onClick = onDateClick)
+                        .padding(vertical = 3.dp),
+                    style = TextStyle(
+                        fontFamily = appFont,
+                        color = MnmlColors.SoftWhite,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Normal,
+                        shadow = WallpaperTextShadow
+                    )
                 )
-            )
 
-            if (showWeather) {
-                if (weather != null) {
-                    Text(
-                        text = "  ·  ",
-                        style = TextStyle(
-                            fontFamily = appFont,
-                            color = MnmlColors.MutedWhite,
-                            fontSize = 15.sp,
-                            shadow = WallpaperTextShadow
-                        )
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable(onClick = onWeatherClick)
-                            .padding(vertical = 3.dp, horizontal = 2.dp)
-                    ) {
-                        Icon(
-                            imageVector = weatherIconFor(weather.condition),
-                            contentDescription = null,
-                            tint = MnmlColors.SoftWhite,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
+                if (showWeather) {
+                    if (weather != null) {
                         Text(
-                            text = weather.formattedTemperature(temperatureUnit),
-                            style = TextStyle(
-                                fontFamily = appFont,
-                                color = MnmlColors.SoftWhite,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Normal,
-                                shadow = WallpaperTextShadow
-                            )
-                        )
-                    }
-                } else if (weatherNeedsPermission || weatherNeedsManualCity) {
-                    Text(
-                        text = "  ·  ",
-                        style = TextStyle(
-                            fontFamily = appFont,
-                            color = MnmlColors.MutedWhite,
-                            fontSize = 15.sp,
-                            shadow = WallpaperTextShadow
-                        )
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable(onClick = onWeatherClick)
-                            .padding(vertical = 3.dp, horizontal = 2.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.LocationOn,
-                            contentDescription = null,
-                            tint = MnmlColors.MutedWhite,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = strings.setWeather,
+                            text = "  ·  ",
                             style = TextStyle(
                                 fontFamily = appFont,
                                 color = MnmlColors.MutedWhite,
-                                fontSize = 14.sp,
+                                fontSize = 15.sp,
                                 shadow = WallpaperTextShadow
                             )
                         )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(onClick = onWeatherClick)
+                                .padding(vertical = 3.dp, horizontal = 2.dp)
+                        ) {
+                            Icon(
+                                imageVector = weatherIconFor(weather.condition),
+                                contentDescription = null,
+                                tint = MnmlColors.SoftWhite,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = weather.formattedTemperature(temperatureUnit),
+                                style = TextStyle(
+                                    fontFamily = appFont,
+                                    color = MnmlColors.SoftWhite,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Normal,
+                                    shadow = WallpaperTextShadow
+                                )
+                            )
+                        }
+                    } else if (weatherNeedsPermission || weatherNeedsManualCity) {
+                        Text(
+                            text = "  ·  ",
+                            style = TextStyle(
+                                fontFamily = appFont,
+                                color = MnmlColors.MutedWhite,
+                                fontSize = 15.sp,
+                                shadow = WallpaperTextShadow
+                            )
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(onClick = onWeatherClick)
+                                .padding(vertical = 3.dp, horizontal = 2.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.LocationOn,
+                                contentDescription = null,
+                                tint = MnmlColors.MutedWhite,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = strings.setWeather,
+                                style = TextStyle(
+                                    fontFamily = appFont,
+                                    color = MnmlColors.MutedWhite,
+                                    fontSize = 14.sp,
+                                    shadow = WallpaperTextShadow
+                                )
+                            )
+                        }
                     }
+                }
+            }
+
+            if (showBattery && batteryStatus != null) {
+                val isLow = !batteryStatus.isCharging && batteryStatus.percent <= 15
+                val tint = if (isLow) MnmlColors.BatteryLow else MnmlColors.SoftWhite
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(onClick = onBatteryClick)
+                        .padding(vertical = 3.dp, horizontal = 2.dp)
+                ) {
+                    Icon(
+                        imageVector = batteryIconFor(batteryStatus),
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text(
+                        text = "${batteryStatus.percent}%",
+                        style = TextStyle(
+                            fontFamily = appFont,
+                            color = tint,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.Normal,
+                            fontFeatureSettings = "tnum",
+                            shadow = WallpaperTextShadow
+                        )
+                    )
+                }
+            }
+
+            if (showNextAlarm && formattedAlarm != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(onClick = onAlarmClick)
+                        .padding(vertical = 3.dp, horizontal = 2.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Alarm,
+                        contentDescription = null,
+                        tint = MnmlColors.SoftWhite,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = formattedAlarm,
+                        style = TextStyle(
+                            fontFamily = appFont,
+                            color = MnmlColors.SoftWhite,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.Normal,
+                            fontFeatureSettings = "tnum",
+                            shadow = WallpaperTextShadow
+                        )
+                    )
                 }
             }
         }
@@ -463,4 +559,13 @@ fun weatherIconFor(condition: WeatherCondition): ImageVector = when (condition) 
     WeatherCondition.RAIN -> Icons.Rounded.WaterDrop
     WeatherCondition.SNOW -> Icons.Rounded.AcUnit
     WeatherCondition.STORM -> Icons.Rounded.Thunderstorm
+}
+
+private fun batteryIconFor(status: BatteryStatus): ImageVector = when {
+    status.isCharging -> Icons.Rounded.BatteryChargingFull
+    status.percent >= 92 -> Icons.Rounded.BatteryFull
+    status.percent >= 68 -> Icons.Rounded.Battery6Bar
+    status.percent >= 42 -> Icons.Rounded.Battery4Bar
+    status.percent >= 16 -> Icons.Rounded.Battery2Bar
+    else -> Icons.Rounded.BatteryAlert
 }

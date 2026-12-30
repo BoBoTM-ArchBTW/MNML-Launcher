@@ -45,6 +45,8 @@ fun ClockEditorSheet(
     onClock24hChange: (Boolean) -> Unit,
     onShowWeatherChange: (Boolean) -> Unit,
     onShowCalendarChange: (Boolean) -> Unit,
+    onShowBatteryChange: (Boolean) -> Unit,
+    onShowNextAlarmChange: (Boolean) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -154,7 +156,7 @@ fun ClockEditorSheet(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // 3. Compact quick toggles row
+            // 3. Layout & format quick toggles
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -169,7 +171,7 @@ fun ClockEditorSheet(
                     label = "24h",
                     selected = prefs.use24HourClock,
                     onClick = { onClock24hChange(!prefs.use24HourClock) },
-                    modifier = Modifier.weight(0.72f)
+                    modifier = Modifier.weight(0.78f)
                 )
                 CompactPill(
                     label = if (strings.isCzech) "Počasí" else "Weather",
@@ -177,10 +179,31 @@ fun ClockEditorSheet(
                     onClick = { onShowWeatherChange(!prefs.showWeather) },
                     modifier = Modifier.weight(1f)
                 )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // 4. Info badges toggles (Calendar, Battery, Next Alarm)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 CompactPill(
                     label = if (strings.isCzech) "Kalendář" else "Calendar",
                     selected = prefs.showCalendar,
                     onClick = { onShowCalendarChange(!prefs.showCalendar) },
+                    modifier = Modifier.weight(1f)
+                )
+                CompactPill(
+                    label = if (strings.isCzech) "Baterie" else "Battery",
+                    selected = prefs.showBattery,
+                    onClick = { onShowBatteryChange(!prefs.showBattery) },
+                    modifier = Modifier.weight(1f)
+                )
+                CompactPill(
+                    label = if (strings.isCzech) "Budík" else "Alarm",
+                    selected = prefs.showNextAlarm,
+                    onClick = { onShowNextAlarmChange(!prefs.showNextAlarm) },
                     modifier = Modifier.weight(1f)
                 )
             }

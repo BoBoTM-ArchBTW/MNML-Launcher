@@ -74,6 +74,8 @@ data class LauncherPreferences(
     val pagesLoopEnabled: Boolean = false,
     val showWeather: Boolean = true,
     val showCalendar: Boolean = true,
+    val showBattery: Boolean = true,
+    val showNextAlarm: Boolean = true,
     val hideAlphabetOnHome: Boolean = false,
     val dismissedHomeBanner: Boolean = false,
     val language: AppLanguage = AppLanguage.ENGLISH,

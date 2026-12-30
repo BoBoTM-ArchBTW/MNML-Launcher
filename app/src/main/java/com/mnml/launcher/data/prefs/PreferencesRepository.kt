@@ -52,6 +52,8 @@ class PreferencesRepository(private val context: Context) {
         val PAGES_LOOP_ENABLED = booleanPreferencesKey("pages_loop_enabled")
         val SHOW_WEATHER = booleanPreferencesKey("show_weather")
         val SHOW_CALENDAR = booleanPreferencesKey("show_calendar")
+        val SHOW_BATTERY = booleanPreferencesKey("show_battery")
+        val SHOW_NEXT_ALARM = booleanPreferencesKey("show_next_alarm")
         val HIDE_ALPHABET_ON_HOME = booleanPreferencesKey("hide_alphabet_on_home")
         val DISMISSED_HOME_BANNER = booleanPreferencesKey("dismissed_home_banner")
         val LANGUAGE = stringPreferencesKey("language")
@@ -174,6 +176,8 @@ class PreferencesRepository(private val context: Context) {
             pagesLoopEnabled = prefs[Keys.PAGES_LOOP_ENABLED] ?: false,
             showWeather = prefs[Keys.SHOW_WEATHER] ?: true,
             showCalendar = prefs[Keys.SHOW_CALENDAR] ?: true,
+            showBattery = prefs[Keys.SHOW_BATTERY] ?: true,
+            showNextAlarm = prefs[Keys.SHOW_NEXT_ALARM] ?: true,
             hideAlphabetOnHome = prefs[Keys.HIDE_ALPHABET_ON_HOME] ?: false,
             dismissedHomeBanner = prefs[Keys.DISMISSED_HOME_BANNER] ?: false,
             language = language,
@@ -384,6 +388,14 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setShowCalendar(show: Boolean) {
         context.dataStore.edit { prefs -> prefs[Keys.SHOW_CALENDAR] = show }
+    }
+
+    suspend fun setShowBattery(show: Boolean) {
+        context.dataStore.edit { prefs -> prefs[Keys.SHOW_BATTERY] = show }
+    }
+
+    suspend fun setShowNextAlarm(show: Boolean) {
+        context.dataStore.edit { prefs -> prefs[Keys.SHOW_NEXT_ALARM] = show }
     }
 
     suspend fun setDismissedHomeBanner(dismissed: Boolean) {

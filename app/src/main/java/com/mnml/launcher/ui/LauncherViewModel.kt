@@ -281,11 +281,32 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun onTimeTick() {
-        _uiState.update { it.copy(nowMillis = System.currentTimeMillis()) }
+        val app = getApplication<Application>()
+        _uiState.update {
+            it.copy(
+                nowMillis = System.currentTimeMillis(),
+                nextAlarmTriggerMillis = com.mnml.launcher.data.system.ClockStatusLogic.readNextAlarmTriggerMillis(app)
+            )
+        }
         val prefs = _uiState.value.preferences
         if (prefs.showCalendar) {
             refreshCalendar(prefs.selectedCalendarIds)
         }
+    }
+
+    fun onBatteryChanged(batteryIntent: Intent?) {
+        val battery = com.mnml.launcher.data.system.ClockStatusLogic.readBatteryStatus(
+            getApplication(),
+            batteryIntent
+        ) ?: return
+        _uiState.update { it.copy(batteryStatus = battery) }
+    }
+
+    fun onNextAlarmChanged() {
+        val nextAlarm = com.mnml.launcher.data.system.ClockStatusLogic.readNextAlarmTriggerMillis(
+            getApplication()
+        )
+        _uiState.update { it.copy(nextAlarmTriggerMillis = nextAlarm) }
     }
 
     fun refreshDynamicStatus() {
@@ -297,6 +318,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             val isA11yEnabled = MnmlAccessibilityService.isEnabled()
             val isMediaEnabled = MnmlMediaController.isListenerEnabled(app)
             val hasCalendarPerm = calendarRepo.hasCalendarPermission()
+            val batteryStatus = com.mnml.launcher.data.system.ClockStatusLogic.readBatteryStatus(app)
+            val nextAlarmTrigger = com.mnml.launcher.data.system.ClockStatusLogic.readNextAlarmTriggerMillis(app)
 
             if (isStarted) {
                 if (prefs.mediaPlayerEnabled) {
@@ -312,6 +335,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             _uiState.update {
                 it.copy(
                     nowMillis = System.currentTimeMillis(),
+                    batteryStatus = batteryStatus ?: it.batteryStatus,
+                    nextAlarmTriggerMillis = nextAlarmTrigger,
                     isDefaultHome = isDefaultHome,
                     isAccessibilityLockEnabled = isA11yEnabled,
                     isMediaListenerEnabled = isMediaEnabled,
@@ -1426,6 +1451,22 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun setShowCalendar(show: Boolean) {
         viewModelScope.launch { prefsRepo.setShowCalendar(show) }
+    }
+
+    fun setShowBattery(show: Boolean) {
+        viewModelScope.launch { prefsRepo.setShowBattery(show) }
+    }
+
+    fun setShowNextAlarm(show: Boolean) {
+        viewModelScope.launch { prefsRepo.setShowNextAlarm(show) }
+    }
+
+    fun openBatterySettings() {
+        com.mnml.launcher.data.system.ClockStatusLogic.openBatterySettings(getApplication())
+    }
+
+    fun openNextAlarm() {
+        com.mnml.launcher.data.system.ClockStatusLogic.openNextAlarm(getApplication())
     }
 
     fun dismissHomeBanner() {

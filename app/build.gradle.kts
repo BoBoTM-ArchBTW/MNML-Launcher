@@ -12,8 +12,8 @@ android {
         applicationId = "com.mnml.launcher"
         minSdk = 28
         targetSdk = 35
-        versionCode = 33
-        versionName = "1.5.0-beta.1"
+        versionCode = 34
+        versionName = "1.5.0-beta.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

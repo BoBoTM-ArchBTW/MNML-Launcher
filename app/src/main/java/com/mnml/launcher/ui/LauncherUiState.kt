@@ -83,6 +83,8 @@ data class LauncherUiState(
     val preferencesLoaded: Boolean = false,
     val isOnboardingPreviewOpen: Boolean = false,
     val nowMillis: Long = System.currentTimeMillis(),
+    val batteryStatus: com.mnml.launcher.data.system.BatteryStatus? = null,
+    val nextAlarmTriggerMillis: Long? = null,
     val preferences: LauncherPreferences = LauncherPreferences()
 ) {
     val activeLetters: List<Char>

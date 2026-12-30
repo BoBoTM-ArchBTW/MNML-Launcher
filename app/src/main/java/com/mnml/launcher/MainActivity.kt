@@ -107,7 +107,11 @@ class MainActivity : ComponentActivity() {
 
     private val timeTickReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            viewModel.onTimeTick()
+            when (intent?.action) {
+                Intent.ACTION_BATTERY_CHANGED -> viewModel.onBatteryChanged(intent)
+                android.app.AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED -> viewModel.onNextAlarmChanged()
+                else -> viewModel.onTimeTick()
+            }
         }
     }
 
@@ -145,6 +149,8 @@ class MainActivity : ComponentActivity() {
             addAction(Intent.ACTION_TIME_CHANGED)
             addAction(Intent.ACTION_TIMEZONE_CHANGED)
             addAction(Intent.ACTION_DATE_CHANGED)
+            addAction(Intent.ACTION_BATTERY_CHANGED)
+            addAction(android.app.AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED)
         }
         registerReceiver(timeTickReceiver, filter)
     }
@@ -433,6 +439,8 @@ private fun MnmlLauncherRoot(
                                     else -> viewModel.openWeatherPopup()
                                 }
                             },
+                            onBatteryClick = viewModel::openBatterySettings,
+                            onAlarmClick = viewModel::openNextAlarm,
                             onEventClick = viewModel::openCalendarEvent,
                             onRequestCalendarPermission = {
                                 calendarPermissionLauncher.launch(Manifest.permission.READ_CALENDAR)
@@ -541,6 +549,8 @@ private fun MnmlLauncherRoot(
                     onClock24hChange = viewModel::setUse24HourClock,
                     onShowWeatherChange = viewModel::setShowWeather,
                     onShowCalendarChange = viewModel::setShowCalendar,
+                    onShowBatteryChange = viewModel::setShowBattery,
+                    onShowNextAlarmChange = viewModel::setShowNextAlarm,
                     onDismiss = viewModel::closeClockEditor
                 )
             }
