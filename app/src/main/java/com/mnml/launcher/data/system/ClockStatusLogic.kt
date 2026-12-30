@@ -1,10 +1,12 @@
 package com.mnml.launcher.data.system
 
+import android.app.ActivityOptions
 import android.app.AlarmManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
+import android.os.Build
 import android.provider.AlarmClock
 import androidx.compose.runtime.Immutable
 import java.time.DayOfWeek
@@ -113,16 +115,27 @@ object ClockStatusLogic {
     }
 
     fun openNextAlarm(context: Context) {
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
-        val showIntent = runCatching { alarmManager?.nextAlarmClock?.showIntent }.getOrNull()
-        if (showIntent != null) {
-            val sent = runCatching { showIntent.send() }.isSuccess
-            if (sent) return
-        }
-        val fallback = Intent(AlarmClock.ACTION_SHOW_ALARMS).apply {
+        val alarmsIntent = Intent(AlarmClock.ACTION_SHOW_ALARMS).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        runCatching { context.startActivity(fallback) }
+        if (runCatching { context.startActivity(alarmsIntent) }.isSuccess) {
+            return
+        }
+
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+        val showIntent = runCatching { alarmManager?.nextAlarmClock?.showIntent }.getOrNull() ?: return
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val options = ActivityOptions.makeBasic()
+                    .setPendingIntentBackgroundActivityStartMode(
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                    )
+                    .toBundle()
+                showIntent.send(context, 0, null, null, null, null, options)
+            } else {
+                showIntent.send()
+            }
+        }
     }
 
     fun openBatterySettings(context: Context) {

@@ -147,9 +147,9 @@ fun AtAGlanceHeader(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = rowArrangement,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
+                    .clip(RoundedCornerShape(8.dp))
                     .clickable(onClick = onAlarmClick)
-                    .padding(vertical = 2.dp)
+                    .padding(horizontal = 4.dp, vertical = 4.dp)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Alarm,
