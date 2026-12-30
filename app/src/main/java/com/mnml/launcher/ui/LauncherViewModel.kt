@@ -282,9 +282,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun onTimeTick() {
         val app = getApplication<Application>()
+        val battery = com.mnml.launcher.data.system.ClockStatusLogic.readBatteryStatus(app)
         _uiState.update {
             it.copy(
                 nowMillis = System.currentTimeMillis(),
+                batteryStatus = battery ?: it.batteryStatus,
                 nextAlarmTriggerMillis = com.mnml.launcher.data.system.ClockStatusLogic.readNextAlarmTriggerMillis(app)
             )
         }

@@ -17,12 +17,13 @@ import java.util.Locale
 @Immutable
 data class BatteryStatus(
     val percent: Int,
-    val isCharging: Boolean
+    val isCharging: Boolean,
+    val chargeTimeRemainingMs: Long? = null
 )
 
 /**
- * Zero-permission helpers for reading and formatting Battery percentage and Next Alarm
- * for the Home clock header (just like the Android lock screen).
+ * Zero-permission helpers for reading and formatting Battery percentage, charge ETA,
+ * and Next Alarm for the Home clock header.
  */
 object ClockStatusLogic {
 
@@ -46,10 +47,34 @@ object ClockStatusLogic {
         val percent = computeBatteryPercent(level, scale) ?: return null
         val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
         val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
+        val isCharging = isChargingStatus(status, plugged)
+
+        val remainingMs = if (isCharging && percent < 100) {
+            val bm = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+            runCatching { bm?.computeChargeTimeRemaining() }
+                .getOrNull()
+                ?.takeIf { it > 0L }
+        } else {
+            null
+        }
+
         return BatteryStatus(
             percent = percent,
-            isCharging = isChargingStatus(status, plugged)
+            isCharging = isCharging,
+            chargeTimeRemainingMs = remainingMs
         )
+    }
+
+    fun formatChargeTimeRemaining(remainingMs: Long?): String? {
+        if (remainingMs == null || remainingMs <= 0L) return null
+        val totalMinutes = ((remainingMs + 59_999L) / 60_000L).coerceAtLeast(1L)
+        val hours = totalMinutes / 60L
+        val mins = totalMinutes % 60L
+        return when {
+            hours <= 0L -> "${mins}m"
+            mins == 0L -> "${hours}h"
+            else -> "${hours}h ${mins}m"
+        }
     }
 
     fun readNextAlarmTriggerMillis(context: Context): Long? {
@@ -74,7 +99,7 @@ object ClockStatusLogic {
 
         val dayDiff = ChronoUnit.DAYS.between(nowZoned.toLocalDate(), alarmZoned.toLocalDate())
         return when {
-            dayDiff <= 0L -> timeStr
+            dayDiff <= 1L -> timeStr
             dayDiff <= 6L -> "${shortWeekday(alarmZoned.dayOfWeek, isCzech)} $timeStr"
             else -> {
                 val dateStr = if (isCzech) {

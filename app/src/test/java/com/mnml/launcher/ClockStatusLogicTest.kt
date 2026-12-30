@@ -33,23 +33,36 @@ class ClockStatusLogicTest {
     }
 
     @Test
-    fun `formatNextAlarm returns time only for same day alarm`() {
-        // Wed 2026-12-30 06:00 -> alarm Wed 2026-12-30 07:30
-        val now = ZonedDateTime.of(2026, 12, 30, 6, 0, 0, 0, pragueZone).toInstant().toEpochMilli()
-        val alarm = ZonedDateTime.of(2026, 12, 30, 7, 30, 0, 0, pragueZone).toInstant().toEpochMilli()
-
-        assertEquals("07:30", ClockStatusLogic.formatNextAlarm(alarm, now, use24Hour = true, isCzech = true, zoneId = pragueZone))
-        assertEquals("7:30 AM", ClockStatusLogic.formatNextAlarm(alarm, now, use24Hour = false, isCzech = false, zoneId = pragueZone))
+    fun `formatChargeTimeRemaining formats minutes and hours cleanly`() {
+        assertNull(ClockStatusLogic.formatChargeTimeRemaining(null))
+        assertNull(ClockStatusLogic.formatChargeTimeRemaining(0L))
+        assertNull(ClockStatusLogic.formatChargeTimeRemaining(-1L))
+        assertEquals("1m", ClockStatusLogic.formatChargeTimeRemaining(30_000L))
+        assertEquals("45m", ClockStatusLogic.formatChargeTimeRemaining(45L * 60_000L))
+        assertEquals("2h", ClockStatusLogic.formatChargeTimeRemaining(120L * 60_000L))
+        assertEquals("1h 15m", ClockStatusLogic.formatChargeTimeRemaining(75L * 60_000L))
     }
 
     @Test
-    fun `formatNextAlarm includes short weekday for upcoming week`() {
-        // Wed 2026-12-30 22:00 -> alarm Thu 2026-12-31 06:45
-        val now = ZonedDateTime.of(2026, 12, 30, 22, 0, 0, 0, pragueZone).toInstant().toEpochMilli()
-        val alarm = ZonedDateTime.of(2026, 12, 31, 6, 45, 0, 0, pragueZone).toInstant().toEpochMilli()
+    fun `formatNextAlarm returns time only for today and tomorrow`() {
+        // Wed 2026-12-30 12:44 -> alarm Wed 18:00 (today) & Thu 07:20 (tomorrow)
+        val now = ZonedDateTime.of(2026, 12, 30, 12, 44, 0, 0, pragueZone).toInstant().toEpochMilli()
+        val todayAlarm = ZonedDateTime.of(2026, 12, 30, 18, 0, 0, 0, pragueZone).toInstant().toEpochMilli()
+        val tomorrowAlarm = ZonedDateTime.of(2026, 12, 31, 7, 20, 0, 0, pragueZone).toInstant().toEpochMilli()
 
-        assertEquals("Čt 06:45", ClockStatusLogic.formatNextAlarm(alarm, now, use24Hour = true, isCzech = true, zoneId = pragueZone))
-        assertEquals("Thu 06:45", ClockStatusLogic.formatNextAlarm(alarm, now, use24Hour = true, isCzech = false, zoneId = pragueZone))
+        assertEquals("18:00", ClockStatusLogic.formatNextAlarm(todayAlarm, now, use24Hour = true, isCzech = true, zoneId = pragueZone))
+        assertEquals("07:20", ClockStatusLogic.formatNextAlarm(tomorrowAlarm, now, use24Hour = true, isCzech = true, zoneId = pragueZone))
+        assertEquals("7:20 AM", ClockStatusLogic.formatNextAlarm(tomorrowAlarm, now, use24Hour = false, isCzech = false, zoneId = pragueZone))
+    }
+
+    @Test
+    fun `formatNextAlarm includes short weekday for day after tomorrow or later`() {
+        // Wed 2026-12-30 12:44 -> alarm Fri 2027-01-01 07:20 (2 days ahead)
+        val now = ZonedDateTime.of(2026, 12, 30, 12, 44, 0, 0, pragueZone).toInstant().toEpochMilli()
+        val twoDaysLater = ZonedDateTime.of(2027, 1, 1, 7, 20, 0, 0, pragueZone).toInstant().toEpochMilli()
+
+        assertEquals("Pá 07:20", ClockStatusLogic.formatNextAlarm(twoDaysLater, now, use24Hour = true, isCzech = true, zoneId = pragueZone))
+        assertEquals("Fri 07:20", ClockStatusLogic.formatNextAlarm(twoDaysLater, now, use24Hour = true, isCzech = false, zoneId = pragueZone))
     }
 
     @Test
