@@ -1,5 +1,6 @@
 package com.mnml.launcher.ui.search
 
+import android.graphics.Rect
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -103,7 +104,7 @@ fun SearchOverlay(
     getCachedIcon: (String) -> ImageBitmap?,
     loadIcon: suspend (AppInfo) -> ImageBitmap?,
     onQueryChange: (String) -> Unit,
-    onAppClick: (AppInfo) -> Unit,
+    onAppClick: (AppInfo, Rect?) -> Unit,
     onAppLongClick: (AppInfo) -> Unit,
     onInAppSearch: (SearchTarget, String) -> Unit,
     onOpenSettings: () -> Unit,
@@ -295,7 +296,7 @@ fun SearchOverlay(
                         onGo = {
                             val topApp = results.firstOrNull()
                             if (topApp != null) {
-                                onAppClick(topApp)
+                                onAppClick(topApp, null)
                             } else if (query.isNotBlank()) {
                                 inAppTargets.firstOrNull()?.let { onInAppSearch(it, query) }
                             }
@@ -363,7 +364,7 @@ fun SearchOverlay(
                     circularIcons = circularIcons,
                     cachedIcon = getCachedIcon(app.key),
                     loadIcon = loadIcon,
-                    onClick = { onAppClick(app) },
+                    onClickWithBounds = { bounds -> onAppClick(app, bounds) },
                     onLongClick = { onAppLongClick(app) },
                     trailingBadge = if (app.key in hiddenKeys) strings.hiddenBadge else null,
                     modifier = Modifier.animateItem(

@@ -65,6 +65,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val habitsAndGamesRepo = HabitsAndGamesRepository(application)
     private val updateRepo = GitHubUpdateRepository(application)
     private val quickSettingsController = QuickSettingsController(application, viewModelScope)
+    private val batteryHistoryRepo = com.mnml.launcher.data.system.BatteryHistoryRepository(application, viewModelScope)
     val widgetManager = LauncherWidgetManager(application)
 
     private val _uiState = MutableStateFlow(LauncherUiState(isDefaultHome = true))
@@ -91,8 +92,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         observeHabitsAndGames()
         observeMedia()
         observeQuickSettings()
+        observeBatteryHistory()
         observeCalendarProvider()
         refreshDynamicStatus()
+    }
+
+    private fun observeBatteryHistory() {
+        viewModelScope.launch {
+            batteryHistoryRepo.history.collect { hist ->
+                _uiState.update { it.copy(batteryHistory = hist) }
+            }
+        }
     }
 
     private fun observeHabitsAndGames() {
@@ -282,10 +292,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun onTimeTick() {
         val app = getApplication<Application>()
+        val now = System.currentTimeMillis()
         val battery = com.mnml.launcher.data.system.ClockStatusLogic.readBatteryStatus(app)
+        if (battery != null) {
+            batteryHistoryRepo.record(battery.percent, battery.isCharging, now)
+        }
         _uiState.update {
             it.copy(
-                nowMillis = System.currentTimeMillis(),
+                nowMillis = now,
                 batteryStatus = battery ?: it.batteryStatus,
                 nextAlarmTriggerMillis = com.mnml.launcher.data.system.ClockStatusLogic.readNextAlarmTriggerMillis(app)
             )
@@ -297,11 +311,24 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun onBatteryChanged(batteryIntent: Intent?) {
+        val now = System.currentTimeMillis()
         val battery = com.mnml.launcher.data.system.ClockStatusLogic.readBatteryStatus(
             getApplication(),
             batteryIntent
         ) ?: return
-        _uiState.update { it.copy(batteryStatus = battery) }
+        batteryHistoryRepo.record(battery.percent, battery.isCharging, now)
+        _uiState.update { it.copy(batteryStatus = battery, nowMillis = now) }
+    }
+
+    fun refreshBatteryLive() {
+        viewModelScope.launch(Dispatchers.Default) {
+            val now = System.currentTimeMillis()
+            val battery = com.mnml.launcher.data.system.ClockStatusLogic.readBatteryStatus(getApplication())
+            if (battery != null) {
+                batteryHistoryRepo.record(battery.percent, battery.isCharging, now)
+                _uiState.update { it.copy(batteryStatus = battery, nowMillis = now) }
+            }
+        }
     }
 
     fun onNextAlarmChanged() {
@@ -315,12 +342,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         dynamicStatusJob?.cancel()
         dynamicStatusJob = viewModelScope.launch(Dispatchers.Default) {
             val app = getApplication<Application>()
+            val now = System.currentTimeMillis()
             val prefs = _uiState.value.preferences
             val isDefaultHome = appRepo.isDefaultHomeApp()
             val isA11yEnabled = MnmlAccessibilityService.isEnabled()
             val isMediaEnabled = MnmlMediaController.isListenerEnabled(app)
             val hasCalendarPerm = calendarRepo.hasCalendarPermission()
             val batteryStatus = com.mnml.launcher.data.system.ClockStatusLogic.readBatteryStatus(app)
+            if (batteryStatus != null) {
+                batteryHistoryRepo.record(batteryStatus.percent, batteryStatus.isCharging, now)
+            }
             val nextAlarmTrigger = com.mnml.launcher.data.system.ClockStatusLogic.readNextAlarmTriggerMillis(app)
 
             if (isStarted) {
@@ -336,7 +367,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
             _uiState.update {
                 it.copy(
-                    nowMillis = System.currentTimeMillis(),
+                    nowMillis = now,
                     batteryStatus = batteryStatus ?: it.batteryStatus,
                     nextAlarmTriggerMillis = nextAlarmTrigger,
                     isDefaultHome = isDefaultHome,
@@ -505,7 +536,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun openSettings() {
         refreshCalendar(_uiState.value.preferences.selectedCalendarIds)
         appRepo.refreshIconPacks()
-        _uiState.update { it.copy(isSettingsOpen = true, isSearchOpen = false, isClockEditorOpen = false) }
+        _uiState.update {
+            it.copy(
+                isSettingsOpen = true,
+                isSearchOpen = false,
+                isClockEditorOpen = false,
+                isWeatherPopupOpen = false,
+                isBatteryPopupOpen = false
+            )
+        }
         val status = _uiState.value.updateStatus
         if (status is UpdateStatus.Idle || status is UpdateStatus.Error) {
             checkForUpdates()
@@ -513,7 +552,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun openClockEditor() {
-        _uiState.update { it.copy(isClockEditorOpen = true, isWeatherPopupOpen = false, isSearchOpen = false) }
+        _uiState.update {
+            it.copy(
+                isClockEditorOpen = true,
+                isWeatherPopupOpen = false,
+                isBatteryPopupOpen = false,
+                isSearchOpen = false
+            )
+        }
     }
 
     fun closeClockEditor() {
@@ -521,7 +567,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun openWeatherPopup() {
-        _uiState.update { it.copy(isWeatherPopupOpen = true, isClockEditorOpen = false, isSearchOpen = false) }
+        _uiState.update {
+            it.copy(
+                isWeatherPopupOpen = true,
+                isBatteryPopupOpen = false,
+                isClockEditorOpen = false,
+                isSearchOpen = false
+            )
+        }
         val w = _uiState.value.weather
         val needsFresh = w == null ||
             w.hourlyForecast.isEmpty() ||
@@ -534,6 +587,22 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun closeWeatherPopup() {
         _uiState.update { it.copy(isWeatherPopupOpen = false) }
+    }
+
+    fun openBatteryPopup() {
+        _uiState.update {
+            it.copy(
+                isBatteryPopupOpen = true,
+                isWeatherPopupOpen = false,
+                isClockEditorOpen = false,
+                isSearchOpen = false
+            )
+        }
+        refreshBatteryLive()
+    }
+
+    fun closeBatteryPopup() {
+        _uiState.update { it.copy(isBatteryPopupOpen = false) }
     }
 
     fun setSettingsPage(page: SettingsPage) {
@@ -634,6 +703,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             }
             s.isWeatherPopupOpen -> {
                 closeWeatherPopup()
+                true
+            }
+            s.isBatteryPopupOpen -> {
+                closeBatteryPopup()
                 true
             }
             s.isClockEditorOpen -> {
@@ -1280,8 +1353,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { habitsAndGamesRepo.recordMinesWinTime(seconds) }
     }
 
-    fun launchApp(app: AppInfo) {
-        appRepo.launchApp(app)
+    fun launchApp(
+        app: AppInfo,
+        sourceView: android.view.View? = null,
+        rootBounds: android.graphics.Rect? = null
+    ) {
+        appRepo.launchApp(app, sourceView, rootBounds)
         viewModelScope.launch { prefsRepo.incrementAppLaunchCount(app.key) }
         showFavorites()
     }

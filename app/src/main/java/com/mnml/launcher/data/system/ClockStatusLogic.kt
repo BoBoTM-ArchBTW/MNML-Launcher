@@ -20,12 +20,17 @@ import java.util.Locale
 data class BatteryStatus(
     val percent: Int,
     val isCharging: Boolean,
-    val chargeTimeRemainingMs: Long? = null
+    val chargeTimeRemainingMs: Long? = null,
+    val temperatureCelsius: Float? = null,
+    val voltageMv: Int? = null,
+    val powerWatts: Double? = null,
+    val healthCode: Int = BatteryManager.BATTERY_HEALTH_UNKNOWN,
+    val pluggedType: Int = 0
 )
 
 /**
- * Zero-permission helpers for reading and formatting Battery percentage, charge ETA,
- * and Next Alarm for the Home clock header.
+ * Zero-permission helpers for reading and formatting Battery percentage, live telemetry,
+ * charge ETA, and Next Alarm for the Home clock header and Battery popup.
  */
 object ClockStatusLogic {
 
@@ -51,8 +56,24 @@ object ClockStatusLogic {
         val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
         val isCharging = isChargingStatus(status, plugged)
 
+        val tempTenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
+        val temperatureCelsius = if (tempTenths != Int.MIN_VALUE && tempTenths in -400..1200) {
+            tempTenths / 10f
+        } else {
+            null
+        }
+
+        val rawVoltage = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1)
+        val voltageMv = when {
+            rawVoltage in 1..99 -> rawVoltage * 1000
+            rawVoltage in 1000..20000 -> rawVoltage
+            else -> null
+        }
+
+        val health = intent.getIntExtra(BatteryManager.EXTRA_HEALTH, BatteryManager.BATTERY_HEALTH_UNKNOWN)
+        val bm = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+
         val remainingMs = if (isCharging && percent < 100) {
-            val bm = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
             runCatching { bm?.computeChargeTimeRemaining() }
                 .getOrNull()
                 ?.takeIf { it > 0L }
@@ -60,10 +81,32 @@ object ClockStatusLogic {
             null
         }
 
+        val rawCurrent = runCatching {
+            val instant = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) ?: 0
+            if (instant != 0 && instant != Int.MIN_VALUE) {
+                instant
+            } else {
+                bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE) ?: 0
+            }
+        }.getOrDefault(0)
+
+        val watts = voltageMv?.let { mv ->
+            BatteryHistoryLogic.computeWatts(
+                voltageMv = mv,
+                currentRaw = rawCurrent,
+                isCharging = isCharging
+            )
+        }
+
         return BatteryStatus(
             percent = percent,
             isCharging = isCharging,
-            chargeTimeRemainingMs = remainingMs
+            chargeTimeRemainingMs = remainingMs,
+            temperatureCelsius = temperatureCelsius,
+            voltageMv = voltageMv,
+            powerWatts = watts,
+            healthCode = health,
+            pluggedType = plugged
         )
     }
 

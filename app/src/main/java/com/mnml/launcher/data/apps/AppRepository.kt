@@ -1,14 +1,17 @@
 package com.mnml.launcher.data.apps
 
+import android.app.ActivityOptions
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Process
 import android.os.UserHandle
 import android.provider.Settings
+import android.view.View
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.mnml.launcher.data.icons.IconPackManager
@@ -180,17 +183,51 @@ class AppRepository(
         }
     }
 
-    fun launchApp(app: AppInfo): Boolean {
+    fun launchApp(
+        app: AppInfo,
+        sourceView: View? = null,
+        rootBounds: Rect? = null
+    ): Boolean {
+        val validBounds = rootBounds?.takeIf { it.width() > 0 && it.height() > 0 }
+        val screenBounds = if (sourceView != null && validBounds != null) {
+            val loc = IntArray(2)
+            sourceView.getLocationOnScreen(loc)
+            Rect(
+                validBounds.left + loc[0],
+                validBounds.top + loc[1],
+                validBounds.right + loc[0],
+                validBounds.bottom + loc[1]
+            )
+        } else {
+            null
+        }
+        val animOptions = if (sourceView != null && validBounds != null) {
+            runCatching {
+                ActivityOptions.makeClipRevealAnimation(
+                    sourceView,
+                    validBounds.left.coerceAtLeast(0),
+                    validBounds.top.coerceAtLeast(0),
+                    validBounds.width(),
+                    validBounds.height()
+                ).toBundle()
+            }.getOrNull()
+        } else {
+            null
+        }
+
         return runCatching {
             val component = ComponentName(app.packageName, app.activityName)
-            launcherApps.startMainActivity(component, userHandle, null, null)
+            launcherApps.startMainActivity(component, userHandle, screenBounds, animOptions)
             true
         }.getOrElse {
             runCatching {
                 val launchIntent = context.packageManager.getLaunchIntentForPackage(app.packageName)
                 if (launchIntent != null) {
                     launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    context.startActivity(launchIntent)
+                    if (screenBounds != null) {
+                        launchIntent.sourceBounds = screenBounds
+                    }
+                    context.startActivity(launchIntent, animOptions)
                     true
                 } else {
                     false

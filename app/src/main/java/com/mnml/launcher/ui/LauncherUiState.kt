@@ -46,6 +46,7 @@ data class LauncherUiState(
     val settingsPage: SettingsPage = SettingsPage.MAIN,
     val isClockEditorOpen: Boolean = false,
     val isWeatherPopupOpen: Boolean = false,
+    val isBatteryPopupOpen: Boolean = false,
     val isFavoritesPickerOpen: Boolean = false,
     val isSearchTargetsPickerOpen: Boolean = false,
     val isQuickSettingsPickerOpen: Boolean = false,
@@ -84,6 +85,8 @@ data class LauncherUiState(
     val isOnboardingPreviewOpen: Boolean = false,
     val nowMillis: Long = System.currentTimeMillis(),
     val batteryStatus: com.mnml.launcher.data.system.BatteryStatus? = null,
+    val batteryHistory: com.mnml.launcher.data.system.BatteryHistorySnapshot =
+        com.mnml.launcher.data.system.BatteryHistorySnapshot(),
     val nextAlarmTriggerMillis: Long? = null,
     val preferences: LauncherPreferences = LauncherPreferences()
 ) {

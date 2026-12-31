@@ -36,12 +36,18 @@ import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -89,8 +95,8 @@ fun AtAGlanceHeader(
     onClockClick: () -> Unit,
     onClockLongClick: () -> Unit,
     onDateClick: () -> Unit,
-    onWeatherClick: () -> Unit,
-    onBatteryClick: () -> Unit,
+    onWeatherClick: (Offset?) -> Unit,
+    onBatteryClick: (Offset?) -> Unit,
     onAlarmClick: () -> Unit,
     onEventClick: (CalendarEvent) -> Unit,
     onRequestCalendarPermission: () -> Unit,
@@ -126,6 +132,9 @@ fun AtAGlanceHeader(
             )
         }
     }
+
+    var batteryAnchor by remember { mutableStateOf<Offset?>(null) }
+    var weatherAnchor by remember { mutableStateOf<Offset?>(null) }
 
     val colAlignment = if (clockCentered) Alignment.CenterHorizontally else Alignment.Start
     val rowArrangement = if (clockCentered) Arrangement.Center else Arrangement.Start
@@ -315,8 +324,11 @@ fun AtAGlanceHeader(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
+                            .onGloballyPositioned { coords ->
+                                batteryAnchor = coords.boundsInRoot().center
+                            }
                             .clip(RoundedCornerShape(6.dp))
-                            .clickable(onClick = onBatteryClick)
+                            .clickable { onBatteryClick(batteryAnchor) }
                             .padding(vertical = 3.dp, horizontal = 2.dp)
                     ) {
                         if (batteryStatus.isCharging) {
@@ -358,8 +370,11 @@ fun AtAGlanceHeader(
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
+                                .onGloballyPositioned { coords ->
+                                    weatherAnchor = coords.boundsInRoot().center
+                                }
                                 .clip(RoundedCornerShape(6.dp))
-                                .clickable(onClick = onWeatherClick)
+                                .clickable { onWeatherClick(weatherAnchor) }
                                 .padding(vertical = 3.dp, horizontal = 2.dp)
                         ) {
                             Icon(
@@ -395,8 +410,11 @@ fun AtAGlanceHeader(
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
+                                .onGloballyPositioned { coords ->
+                                    weatherAnchor = coords.boundsInRoot().center
+                                }
                                 .clip(RoundedCornerShape(6.dp))
-                                .clickable(onClick = onWeatherClick)
+                                .clickable { onWeatherClick(weatherAnchor) }
                                 .padding(vertical = 3.dp, horizontal = 2.dp)
                         ) {
                             Icon(

@@ -41,12 +41,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mnml.launcher.data.pages.LauncherPage
 import com.mnml.launcher.data.pages.PagerLoopMath
@@ -175,6 +177,8 @@ class MainActivity : ComponentActivity() {
             }
             viewModel.showFavorites()
             viewModel.closeClockEditor()
+            viewModel.closeWeatherPopup()
+            viewModel.closeBatteryPopup()
             viewModel.closeSettings()
             viewModel.closeFavoritesPicker()
             viewModel.closeQuickSettingsPicker()
@@ -269,12 +273,15 @@ private fun MnmlLauncherRoot(
     val currentActualPage = PagerLoopMath.actualPage(pagerState.currentPage, enabledPages)
 
     val context = LocalContext.current
+    val rootView = LocalView.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     var isScrubbingRail by remember { mutableStateOf(false) }
     var isDraggingWidget by remember { mutableStateOf(false) }
     var isSwipingMediaCard by remember { mutableStateOf(false) }
     var isGamesFullscreen by remember { mutableStateOf(false) }
+    var weatherAnchor by remember { mutableStateOf<Offset?>(null) }
+    var batteryAnchor by remember { mutableStateOf<Offset?>(null) }
     val gamesSession = remember { MiniGamesSessionState() }
 
     val hasFullscreenOverlay = state.showOnboarding ||
@@ -372,7 +379,9 @@ private fun MnmlLauncherRoot(
                         !isDraggingWidget &&
                         !isSwipingMediaCard &&
                         !hasFullscreenOverlay &&
-                        !state.isClockEditorOpen,
+                        !state.isClockEditorOpen &&
+                        !state.isWeatherPopupOpen &&
+                        !state.isBatteryPopupOpen,
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
@@ -403,7 +412,7 @@ private fun MnmlLauncherRoot(
                             state = state,
                             getCachedIcon = viewModel::getCachedIcon,
                             loadIcon = viewModel::loadIcon,
-                            onAppClick = viewModel::launchApp,
+                            onAppClick = { app, bounds -> viewModel.launchApp(app, rootView, bounds) },
                             onAppLongClick = viewModel::openAppActions,
                             onOpenNotesPage = { noteId ->
                                 if (noteId != null) viewModel.requestOpenNote(noteId)
@@ -427,7 +436,8 @@ private fun MnmlLauncherRoot(
                             onClockClick = viewModel::openClockApp,
                             onClockLongClick = viewModel::openClockEditor,
                             onDateClick = viewModel::openCalendarApp,
-                            onWeatherClick = {
+                            onWeatherClick = { anchor ->
+                                weatherAnchor = anchor
                                 when {
                                     state.weatherNeedsPermission &&
                                         state.preferences.weatherMode == WeatherMode.AUTO_GPS -> {
@@ -439,7 +449,10 @@ private fun MnmlLauncherRoot(
                                     else -> viewModel.openWeatherPopup()
                                 }
                             },
-                            onBatteryClick = viewModel::openBatterySettings,
+                            onBatteryClick = { anchor ->
+                                batteryAnchor = anchor
+                                viewModel.openBatteryPopup()
+                            },
                             onAlarmClick = viewModel::openNextAlarm,
                             onEventClick = viewModel::openCalendarEvent,
                             onRequestCalendarPermission = {
@@ -573,7 +586,7 @@ private fun MnmlLauncherRoot(
                     getCachedIcon = viewModel::getCachedIcon,
                     loadIcon = viewModel::loadIcon,
                     onQueryChange = viewModel::updateSearchQuery,
-                    onAppClick = viewModel::launchApp,
+                    onAppClick = { app, bounds -> viewModel.launchApp(app, rootView, bounds) },
                     onAppLongClick = viewModel::openAppActions,
                     onInAppSearch = viewModel::launchInAppSearch,
                     onOpenSettings = viewModel::openSettings,
@@ -772,19 +785,32 @@ private fun MnmlLauncherRoot(
                 )
             }
 
-            // 12-Hour Weather Forecast Popup (tap weather readout under Home clock)
-            if (state.isWeatherPopupOpen) {
-                com.mnml.launcher.ui.home.WeatherForecastDialog(
-                    weather = state.weather,
-                    temperatureUnit = state.preferences.temperatureUnit,
-                    use24HourClock = state.preferences.use24HourClock,
-                    isRefreshing = state.isWeatherRefreshing,
-                    errorMessage = state.weatherErrorMessage,
-                    onRefresh = { viewModel.refreshWeather(force = true) },
-                    onOpenSettings = viewModel::openSettings,
-                    onDismiss = viewModel::closeWeatherPopup
-                )
-            }
+            // 12-Hour / 5-Day Weather Forecast Popup (expands smoothly from tapped weather readout)
+            com.mnml.launcher.ui.home.WeatherForecastDialog(
+                visible = state.isWeatherPopupOpen,
+                anchorCenterInRoot = weatherAnchor,
+                weather = state.weather,
+                temperatureUnit = state.preferences.temperatureUnit,
+                use24HourClock = state.preferences.use24HourClock,
+                isRefreshing = state.isWeatherRefreshing,
+                errorMessage = state.weatherErrorMessage,
+                onRefresh = { viewModel.refreshWeather(force = true) },
+                onOpenSettings = viewModel::openSettings,
+                onDismiss = viewModel::closeWeatherPopup
+            )
+
+            // Battery Telemetry & 24h Usage Graph Popup (expands smoothly from tapped battery readout)
+            com.mnml.launcher.ui.home.BatteryDetailsPopup(
+                visible = state.isBatteryPopupOpen,
+                anchorCenterInRoot = batteryAnchor,
+                battery = state.batteryStatus,
+                history = state.batteryHistory,
+                temperatureUnit = state.preferences.temperatureUnit,
+                nowMillis = state.nowMillis,
+                onRefreshLive = viewModel::refreshBatteryLive,
+                onOpenBatterySettings = viewModel::openBatterySettings,
+                onDismiss = viewModel::closeBatteryPopup
+            )
 
             // Long-press App Actions Bottom Sheet
             val selectedApp = state.selectedAppForActions

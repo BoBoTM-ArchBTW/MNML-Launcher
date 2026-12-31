@@ -1,5 +1,6 @@
 package com.mnml.launcher.ui.home
 
+import android.graphics.Rect
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
@@ -75,6 +76,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -98,6 +101,7 @@ import com.mnml.launcher.ui.theme.MnmlWindowLayout
 import com.mnml.launcher.ui.theme.WallpaperTextShadow
 import com.mnml.launcher.ui.theme.rememberMnmlWindowLayout
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Pure math for smart Home auto-fit: shrinks top spacing above the clock toward [minTopOffsetDp]
@@ -122,7 +126,7 @@ fun NiagaraHomeScreen(
     state: LauncherUiState,
     getCachedIcon: (String) -> ImageBitmap?,
     loadIcon: suspend (AppInfo) -> ImageBitmap?,
-    onAppClick: (AppInfo) -> Unit,
+    onAppClick: (AppInfo, Rect?) -> Unit,
     onAppLongClick: (AppInfo) -> Unit,
     onOpenNotesPage: (noteId: String?) -> Unit,
     onSelectFavorites: () -> Unit,
@@ -135,8 +139,8 @@ fun NiagaraHomeScreen(
     onClockClick: () -> Unit,
     onClockLongClick: () -> Unit,
     onDateClick: () -> Unit,
-    onWeatherClick: () -> Unit,
-    onBatteryClick: () -> Unit,
+    onWeatherClick: (Offset?) -> Unit,
+    onBatteryClick: (Offset?) -> Unit,
     onAlarmClick: () -> Unit,
     onEventClick: (CalendarEvent) -> Unit,
     onRequestCalendarPermission: () -> Unit,
@@ -316,7 +320,7 @@ private fun FavoritesHomeContent(
     navBarBottomDp: Dp,
     getCachedIcon: (String) -> ImageBitmap?,
     loadIcon: suspend (AppInfo) -> ImageBitmap?,
-    onAppClick: (AppInfo) -> Unit,
+    onAppClick: (AppInfo, Rect?) -> Unit,
     onAppLongClick: (AppInfo) -> Unit,
     onOpenNotesPage: (noteId: String?) -> Unit,
     onOpenFavoritesPicker: () -> Unit,
@@ -325,8 +329,8 @@ private fun FavoritesHomeContent(
     onClockClick: () -> Unit,
     onClockLongClick: () -> Unit,
     onDateClick: () -> Unit,
-    onWeatherClick: () -> Unit,
-    onBatteryClick: () -> Unit,
+    onWeatherClick: (Offset?) -> Unit,
+    onBatteryClick: (Offset?) -> Unit,
     onAlarmClick: () -> Unit,
     onEventClick: (CalendarEvent) -> Unit,
     onRequestCalendarPermission: () -> Unit,
@@ -576,7 +580,7 @@ private fun FavoritesHomeContent(
                                         iconSize = prefs.iconSizeDp.dp,
                                         showIcon = displayMode == HomeAppDisplayMode.ICON_AND_TEXT,
                                         compactHitbox = true,
-                                        onClick = { onAppClick(app) },
+                                        onClickWithBounds = { bounds -> onAppClick(app, bounds) },
                                         onLongClick = { onAppLongClick(app) }
                                     )
                                 }
@@ -753,7 +757,7 @@ private fun FavoritesHomeContent(
                                         iconSize = prefs.iconSizeDp.dp,
                                         showIcon = displayMode == HomeAppDisplayMode.ICON_AND_TEXT,
                                         compactHitbox = true,
-                                        onClick = { onAppClick(app) },
+                                        onClickWithBounds = { bounds -> onAppClick(app, bounds) },
                                         onLongClick = { onAppLongClick(app) }
                                     )
                                 }
@@ -832,7 +836,7 @@ private fun HomeIconsOnlyGrid(
     circularIcons: Boolean,
     getCachedIcon: (String) -> ImageBitmap?,
     loadIcon: suspend (AppInfo) -> ImageBitmap?,
-    onAppClick: (AppInfo) -> Unit,
+    onAppClick: (AppInfo, Rect?) -> Unit,
     onAppLongClick: (AppInfo) -> Unit
 ) {
     // Dedicated spacious 2x4 grid (2 columns × up to 4 rows) of large crisp icons
@@ -866,10 +870,22 @@ private fun HomeIconsOnlyGrid(
                     ) {
                         value = getCachedIcon(app.key) ?: loadIcon(app)
                     }
+                    var tileBounds by remember(app.key) { mutableStateOf<Rect?>(null) }
 
                     Box(
                         modifier = Modifier
                             .size(tileSize)
+                            .onGloballyPositioned { coords ->
+                                val b = coords.boundsInRoot()
+                                if (b.width > 0f && b.height > 0f) {
+                                    tileBounds = Rect(
+                                        b.left.toInt(),
+                                        b.top.toInt(),
+                                        b.right.toInt(),
+                                        b.bottom.toInt()
+                                    )
+                                }
+                            }
                             .graphicsLayer {
                                 scaleX = pressScale
                                 scaleY = pressScale
@@ -880,7 +896,7 @@ private fun HomeIconsOnlyGrid(
                             .combinedClickable(
                                 interactionSource = interactionSource,
                                 indication = null,
-                                onClick = { onAppClick(app) },
+                                onClick = { onAppClick(app, tileBounds) },
                                 onLongClick = { onAppLongClick(app) }
                             ),
                         contentAlignment = Alignment.Center
@@ -1008,7 +1024,7 @@ private fun AlphabetAppsContent(
     showAppIcons: Boolean,
     getCachedIcon: (String) -> ImageBitmap?,
     loadIcon: suspend (AppInfo) -> ImageBitmap?,
-    onAppClick: (AppInfo) -> Unit,
+    onAppClick: (AppInfo, Rect?) -> Unit,
     onAppLongClick: (AppInfo) -> Unit
 ) {
     val listState = rememberLazyListState()
@@ -1077,7 +1093,7 @@ private fun AlphabetAppsContent(
                             loadIcon = loadIcon,
                             iconSize = iconSize,
                             showIcon = showAppIcons,
-                            onClick = { onAppClick(app) },
+                            onClickWithBounds = { bounds -> onAppClick(app, bounds) },
                             onLongClick = { onAppLongClick(app) },
                             modifier = Modifier.animateItem()
                         )
@@ -1097,7 +1113,7 @@ private fun AlphabetAppsContent(
                                     loadIcon = loadIcon,
                                     iconSize = iconSize,
                                     showIcon = showAppIcons,
-                                    onClick = { onAppClick(app) },
+                                    onClickWithBounds = { bounds -> onAppClick(app, bounds) },
                                     onLongClick = { onAppLongClick(app) },
                                     modifier = Modifier.weight(1f)
                                 )

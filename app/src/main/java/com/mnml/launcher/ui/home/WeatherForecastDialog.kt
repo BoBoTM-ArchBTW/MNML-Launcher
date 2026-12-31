@@ -26,9 +26,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Close
@@ -58,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -66,8 +69,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.mnml.launcher.data.prefs.TemperatureUnit
 import com.mnml.launcher.data.weather.CitySearchResult
 import com.mnml.launcher.data.weather.DailyForecastPoint
@@ -76,6 +77,7 @@ import com.mnml.launcher.data.weather.OpenMeteoClient
 import com.mnml.launcher.data.weather.WeatherCodeMapper
 import com.mnml.launcher.data.weather.WeatherCondition
 import com.mnml.launcher.data.weather.WeatherSnapshot
+import com.mnml.launcher.ui.components.OriginExpandingPopup
 import com.mnml.launcher.ui.theme.LocalStrings
 import com.mnml.launcher.ui.theme.MnmlColors
 import kotlinx.coroutines.Dispatchers
@@ -93,11 +95,13 @@ private enum class ForecastRangeTab {
 }
 
 /**
- * Pure B&W minimalist weather forecast popup with instant 12-hour / 5-day switcher
- * and inline city lookup so you can check any city's forecast without changing your Home location.
+ * Pure B&W minimalist weather forecast popup with instant 12-hour / 5-day switcher,
+ * inline city lookup, and smooth origin-expanding animation from the tapped weather readout.
  */
 @Composable
 fun WeatherForecastDialog(
+    visible: Boolean,
+    anchorCenterInRoot: Offset?,
     weather: WeatherSnapshot?,
     temperatureUnit: TemperatureUnit,
     use24HourClock: Boolean,
@@ -136,6 +140,14 @@ fun WeatherForecastDialog(
     var previewWeather by remember { mutableStateOf<WeatherSnapshot?>(null) }
     var isLoadingPreview by remember { mutableStateOf(false) }
     var previewError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(visible) {
+        if (!visible) {
+            isSearchOpen = false
+            searchQuery = ""
+            searchResults = emptyList()
+        }
+    }
 
     LaunchedEffect(searchQuery, isSearchOpen) {
         if (!isSearchOpen) {
@@ -189,9 +201,10 @@ fun WeatherForecastDialog(
     val activeRefreshing = if (previewCity != null) isLoadingPreview else isRefreshing
     val activeError = if (previewCity != null) previewError else errorMessage
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+    OriginExpandingPopup(
+        visible = visible,
+        anchorCenterInRoot = anchorCenterInRoot,
+        onDismiss = onDismiss
     ) {
         Column(
             modifier = Modifier
@@ -201,6 +214,7 @@ fun WeatherForecastDialog(
                 .clip(RoundedCornerShape(26.dp))
                 .background(MnmlColors.CardSurface)
                 .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(26.dp))
+                .verticalScroll(rememberScrollState())
                 .padding(top = 18.dp, bottom = 16.dp)
         ) {
             // Top bar: Location + Search City + Refresh + Close
