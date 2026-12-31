@@ -282,6 +282,7 @@ private fun MnmlLauncherRoot(
     var isGamesFullscreen by remember { mutableStateOf(false) }
     var weatherAnchor by remember { mutableStateOf<Offset?>(null) }
     var batteryAnchor by remember { mutableStateOf<Offset?>(null) }
+    var chargingCurveAnchor by remember { mutableStateOf<Offset?>(null) }
     val gamesSession = remember { MiniGamesSessionState() }
 
     val hasFullscreenOverlay = state.showOnboarding ||
@@ -381,7 +382,8 @@ private fun MnmlLauncherRoot(
                         !hasFullscreenOverlay &&
                         !state.isClockEditorOpen &&
                         !state.isWeatherPopupOpen &&
-                        !state.isBatteryPopupOpen,
+                        !state.isBatteryPopupOpen &&
+                        !state.isChargingCurvePopupOpen,
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
@@ -799,17 +801,31 @@ private fun MnmlLauncherRoot(
                 onDismiss = viewModel::closeWeatherPopup
             )
 
-            // Battery Telemetry & 24h Usage Graph Popup (expands smoothly from tapped battery readout)
+            // Battery Telemetry & Today's Interactive Graph Popup (expands smoothly from tapped battery readout)
             com.mnml.launcher.ui.home.BatteryDetailsPopup(
                 visible = state.isBatteryPopupOpen,
                 anchorCenterInRoot = batteryAnchor,
                 battery = state.batteryStatus,
                 history = state.batteryHistory,
                 temperatureUnit = state.preferences.temperatureUnit,
+                use24HourClock = state.preferences.use24HourClock,
                 nowMillis = state.nowMillis,
                 onRefreshLive = viewModel::refreshBatteryLive,
+                onOpenChargingCurve = { anchor ->
+                    chargingCurveAnchor = anchor
+                    viewModel.openChargingCurvePopup()
+                },
                 onOpenBatterySettings = viewModel::openBatterySettings,
                 onDismiss = viewModel::closeBatteryPopup
+            )
+
+            // Secondary Charging Watt Curve Popup (expands smoothly from tapped Power/Watts tile)
+            com.mnml.launcher.ui.home.ChargingCurvePopup(
+                visible = state.isChargingCurvePopupOpen,
+                anchorCenterInRoot = chargingCurveAnchor,
+                session = state.batteryHistory.lastChargingSession,
+                nowMillis = state.nowMillis,
+                onDismiss = viewModel::closeChargingCurvePopup
             )
 
             // Long-press App Actions Bottom Sheet

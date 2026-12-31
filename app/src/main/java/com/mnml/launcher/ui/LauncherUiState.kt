@@ -47,6 +47,7 @@ data class LauncherUiState(
     val isClockEditorOpen: Boolean = false,
     val isWeatherPopupOpen: Boolean = false,
     val isBatteryPopupOpen: Boolean = false,
+    val isChargingCurvePopupOpen: Boolean = false,
     val isFavoritesPickerOpen: Boolean = false,
     val isSearchTargetsPickerOpen: Boolean = false,
     val isQuickSettingsPickerOpen: Boolean = false,

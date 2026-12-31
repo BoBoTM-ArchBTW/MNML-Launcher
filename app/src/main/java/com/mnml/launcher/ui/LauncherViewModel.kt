@@ -295,7 +295,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val now = System.currentTimeMillis()
         val battery = com.mnml.launcher.data.system.ClockStatusLogic.readBatteryStatus(app)
         if (battery != null) {
-            batteryHistoryRepo.record(battery.percent, battery.isCharging, now)
+            batteryHistoryRepo.record(battery.percent, battery.isCharging, now, battery.powerWatts)
         }
         _uiState.update {
             it.copy(
@@ -316,7 +316,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             getApplication(),
             batteryIntent
         ) ?: return
-        batteryHistoryRepo.record(battery.percent, battery.isCharging, now)
+        batteryHistoryRepo.record(battery.percent, battery.isCharging, now, battery.powerWatts)
         _uiState.update { it.copy(batteryStatus = battery, nowMillis = now) }
     }
 
@@ -325,7 +325,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             val now = System.currentTimeMillis()
             val battery = com.mnml.launcher.data.system.ClockStatusLogic.readBatteryStatus(getApplication())
             if (battery != null) {
-                batteryHistoryRepo.record(battery.percent, battery.isCharging, now)
+                batteryHistoryRepo.record(battery.percent, battery.isCharging, now, battery.powerWatts)
                 _uiState.update { it.copy(batteryStatus = battery, nowMillis = now) }
             }
         }
@@ -350,7 +350,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             val hasCalendarPerm = calendarRepo.hasCalendarPermission()
             val batteryStatus = com.mnml.launcher.data.system.ClockStatusLogic.readBatteryStatus(app)
             if (batteryStatus != null) {
-                batteryHistoryRepo.record(batteryStatus.percent, batteryStatus.isCharging, now)
+                batteryHistoryRepo.record(batteryStatus.percent, batteryStatus.isCharging, now, batteryStatus.powerWatts)
             }
             val nextAlarmTrigger = com.mnml.launcher.data.system.ClockStatusLogic.readNextAlarmTriggerMillis(app)
 
@@ -602,7 +602,21 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun closeBatteryPopup() {
-        _uiState.update { it.copy(isBatteryPopupOpen = false) }
+        _uiState.update {
+            it.copy(
+                isBatteryPopupOpen = false,
+                isChargingCurvePopupOpen = false
+            )
+        }
+    }
+
+    fun openChargingCurvePopup() {
+        _uiState.update { it.copy(isChargingCurvePopupOpen = true) }
+        refreshBatteryLive()
+    }
+
+    fun closeChargingCurvePopup() {
+        _uiState.update { it.copy(isChargingCurvePopupOpen = false) }
     }
 
     fun setSettingsPage(page: SettingsPage) {
@@ -699,6 +713,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         return when {
             s.selectedAppForActions != null -> {
                 closeAppActions()
+                true
+            }
+            s.isChargingCurvePopupOpen -> {
+                closeChargingCurvePopup()
                 true
             }
             s.isWeatherPopupOpen -> {

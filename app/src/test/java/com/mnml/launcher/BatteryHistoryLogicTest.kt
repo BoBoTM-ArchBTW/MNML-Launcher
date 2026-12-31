@@ -2,32 +2,35 @@ package com.mnml.launcher
 
 import com.mnml.launcher.data.system.BatteryHistoryLogic
 import com.mnml.launcher.data.system.BatteryHistorySnapshot
+import com.mnml.launcher.data.system.BatterySample
+import com.mnml.launcher.data.system.ChargingWattPoint
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.ZoneId
+import java.time.ZonedDateTime
 
 class BatteryHistoryLogicTest {
 
+    private val pragueZone: ZoneId = ZoneId.of("Europe/Prague")
+
     @Test
     fun `computeWatts handles microamps and milliamps with charging sign`() {
-        // 4.2V * 3.0A (3,000,000 uA) = +12.6W charging
         val fastCharge = BatteryHistoryLogic.computeWatts(voltageMv = 4200, currentRaw = 3_000_000, isCharging = true)
         assertNotNull(fastCharge)
         assertEquals(12.6, fastCharge!!, 0.05)
 
-        // OEM reporting negative current in uA while charging -> still positive watts
         val invertedOemCharge = BatteryHistoryLogic.computeWatts(voltageMv = 4100, currentRaw = -2_000_000, isCharging = true)
         assertNotNull(invertedOemCharge)
         assertEquals(8.2, invertedOemCharge!!, 0.05)
 
-        // Discharging in mA (450 mA at 3.85V) = -1.73W
         val drainMa = BatteryHistoryLogic.computeWatts(voltageMv = 3850, currentRaw = 450, isCharging = false)
         assertNotNull(drainMa)
         assertEquals(-1.7325, drainMa!!, 0.05)
 
-        // Invalid readings return null
         assertNull(BatteryHistoryLogic.computeWatts(voltageMv = 0, currentRaw = 1_000_000, isCharging = true))
         assertNull(BatteryHistoryLogic.computeWatts(voltageMv = 4000, currentRaw = 0, isCharging = false))
         assertNull(BatteryHistoryLogic.computeWatts(voltageMv = 4000, currentRaw = Int.MIN_VALUE, isCharging = false))
@@ -43,61 +46,100 @@ class BatteryHistoryLogicTest {
     }
 
     @Test
-    fun `recordSample tracks sessions, deduplicates unchanged readings, and prunes beyond 24h`() {
+    fun `recordSample records charging watt curve and preserves last charging session after unplugging`() {
         val base = 1_700_000_000_000L
         var snap = BatteryHistorySnapshot()
 
-        // First discharging sample at 80%
-        snap = BatteryHistoryLogic.recordSample(snap, percent = 80, isCharging = false, nowMs = base)
-        assertEquals(1, snap.samples.size)
-        assertEquals(80, snap.sessionStartPercent)
-        assertEquals(base, snap.sessionStartTimeMs)
-        assertEquals(false, snap.sessionIsCharging)
+        // Discharging first -> no charging session yet
+        snap = BatteryHistoryLogic.recordSample(snap, percent = 40, isCharging = false, nowMs = base, powerWatts = -2.1)
+        assertNull(snap.lastChargingSession)
 
-        // Same % and state 2 minutes later -> deduplicated
-        snap = BatteryHistoryLogic.recordSample(snap, percent = 80, isCharging = false, nowMs = base + 2L * 60_000L)
-        assertEquals(1, snap.samples.size)
+        // Plug in at 35% with 30.0 W
+        val t1 = base + 30L * 60_000L
+        snap = BatteryHistoryLogic.recordSample(snap, percent = 35, isCharging = true, nowMs = t1, powerWatts = 30.0)
+        assertNotNull(snap.lastChargingSession)
+        assertTrue(snap.lastChargingSession!!.isActive)
+        assertEquals(35, snap.lastChargingSession!!.startPercent)
+        assertEquals(1, snap.lastChargingSession!!.points.size)
+        assertEquals(30.0, snap.lastChargingSession!!.points[0].watts, 0.05)
 
-        // Periodic sample after 10 minutes -> appended, session preserved
-        snap = BatteryHistoryLogic.recordSample(snap, percent = 80, isCharging = false, nowMs = base + 10L * 60_000L)
-        assertEquals(2, snap.samples.size)
-        assertEquals(base, snap.sessionStartTimeMs)
+        // Progress to 60% at 22.4 W and 85% at 11.2 W
+        val t2 = t1 + 15L * 60_000L
+        val t3 = t1 + 35L * 60_000L
+        snap = BatteryHistoryLogic.recordSample(snap, percent = 60, isCharging = true, nowMs = t2, powerWatts = 22.4)
+        snap = BatteryHistoryLogic.recordSample(snap, percent = 85, isCharging = true, nowMs = t3, powerWatts = 11.2)
+        assertEquals(3, snap.lastChargingSession!!.points.size)
+        assertEquals(listOf(35, 60, 85), snap.lastChargingSession!!.points.map { it.percent })
+        assertEquals(85, snap.lastChargingSession!!.endPercent)
 
-        // Plugged in at 72% -> starts new charging session
-        val chargeStart = base + 60L * 60_000L
-        snap = BatteryHistoryLogic.recordSample(snap, percent = 72, isCharging = true, nowMs = chargeStart)
-        assertEquals(3, snap.samples.size)
-        assertEquals(true, snap.sessionIsCharging)
-        assertEquals(72, snap.sessionStartPercent)
-        assertEquals(chargeStart, snap.sessionStartTimeMs)
-
-        // Charging progresses to 88% -> session start stays at 72%
-        val chargeMid = chargeStart + 20L * 60_000L
-        snap = BatteryHistoryLogic.recordSample(snap, percent = 88, isCharging = true, nowMs = chargeMid)
-        assertEquals(4, snap.samples.size)
-        assertEquals(72, snap.sessionStartPercent)
-        assertEquals(chargeStart, snap.sessionStartTimeMs)
-
-        // 25 hours after base -> base and base+10m are pruned, while chargeStart (base+1h) and chargeMid (base+1h20m) stay
-        val nextDay = base + 25L * 60L * 60L * 1000L
-        snap = BatteryHistoryLogic.recordSample(snap, percent = 64, isCharging = false, nowMs = nextDay)
-        assertTrue(snap.samples.all { it.timestampMs >= nextDay - BatteryHistoryLogic.WINDOW_MS })
-        assertEquals(3, snap.samples.size)
-        assertEquals(64, snap.samples.last().percent)
-
-        // 25 hours after nextDay -> all older samples are pruned, leaving only the new reading
-        val dayAfter = nextDay + 25L * 60L * 60L * 1000L
-        snap = BatteryHistoryLogic.recordSample(snap, percent = 55, isCharging = false, nowMs = dayAfter)
-        assertEquals(1, snap.samples.size)
-        assertEquals(55, snap.samples.first().percent)
+        // Unplug -> session is marked inactive but retained with full curve
+        val t4 = t3 + 5L * 60_000L
+        snap = BatteryHistoryLogic.recordSample(snap, percent = 84, isCharging = false, nowMs = t4, powerWatts = -1.5)
+        assertFalse(snap.lastChargingSession!!.isActive)
+        assertEquals(35, snap.lastChargingSession!!.startPercent)
+        assertEquals(85, snap.lastChargingSession!!.endPercent)
+        assertEquals(3, snap.lastChargingSession!!.points.size)
     }
 
     @Test
-    fun `encode and decode round trip preserves samples and session metadata`() {
+    fun `buildTodayPlotPoints anchors midnight and interpolateBatteryAt scrubs accurately`() {
+        val preMidnight = ZonedDateTime.of(2026, 12, 30, 23, 0, 0, 0, pragueZone).toInstant().toEpochMilli()
+        val morning = ZonedDateTime.of(2026, 12, 31, 1, 0, 0, 0, pragueZone).toInstant().toEpochMilli()
+        val noon = ZonedDateTime.of(2026, 12, 31, 12, 0, 0, 0, pragueZone).toInstant().toEpochMilli()
+        val samples = listOf(
+            BatterySample(preMidnight, 90, false),
+            BatterySample(morning, 80, false)
+        )
+
+        val points = BatteryHistoryLogic.buildTodayPlotPoints(
+            samples = samples,
+            currentPercent = 50,
+            currentIsCharging = false,
+            nowMs = noon,
+            zoneId = pragueZone
+        )
+
+        val (startOfDay, _) = BatteryHistoryLogic.todayWindowBounds(noon, pragueZone)
+        assertEquals(startOfDay, points.first().timestampMs)
+        // Halfway between 23:00 (90%) and 01:00 (80%) is 00:00 (85%)
+        assertEquals(85, points.first().percent)
+        assertEquals(noon, points.last().timestampMs)
+        assertEquals(50, points.last().percent)
+
+        // Halfway between 01:00 (80%) and 12:00 (50%) is 06:30 (65%)
+        val midTs = (morning + noon) / 2L
+        val scrubbed = BatteryHistoryLogic.interpolateBatteryAt(points, midTs)
+        assertNotNull(scrubbed)
+        assertEquals(65, scrubbed!!.second)
+    }
+
+    @Test
+    fun `interpolateWattsAt and niceWattCeiling support smooth charging curve scrubbing`() {
+        val pts = listOf(
+            ChargingWattPoint(20, 40.0, 1000L),
+            ChargingWattPoint(60, 20.0, 2000L),
+            ChargingWattPoint(90, 8.0, 3000L)
+        )
+        val mid = BatteryHistoryLogic.interpolateWattsAt(pts, 40f)
+        assertNotNull(mid)
+        assertEquals(40, mid!!.first)
+        assertEquals(30.0, mid.second, 0.05)
+
+        // Clamps to ends cleanly
+        assertEquals(20, BatteryHistoryLogic.interpolateWattsAt(pts, 5f)!!.first)
+        assertEquals(90, BatteryHistoryLogic.interpolateWattsAt(pts, 99f)!!.first)
+
+        assertEquals(60, BatteryHistoryLogic.niceWattCeiling(45.0))
+        assertEquals(16, BatteryHistoryLogic.niceWattCeiling(12.0))
+    }
+
+    @Test
+    fun `encode and decode round trip preserves samples and charging curve`() {
         val t0 = 1_700_000_000_000L
         var snap = BatteryHistorySnapshot()
-        snap = BatteryHistoryLogic.recordSample(snap, percent = 45, isCharging = true, nowMs = t0)
-        snap = BatteryHistoryLogic.recordSample(snap, percent = 62, isCharging = true, nowMs = t0 + 15L * 60_000L)
+        snap = BatteryHistoryLogic.recordSample(snap, percent = 25, isCharging = true, nowMs = t0, powerWatts = 35.2)
+        snap = BatteryHistoryLogic.recordSample(snap, percent = 50, isCharging = true, nowMs = t0 + 15L * 60_000L, powerWatts = 24.8)
+        snap = BatteryHistoryLogic.recordSample(snap, percent = 50, isCharging = false, nowMs = t0 + 16L * 60_000L, powerWatts = -1.2)
 
         val encoded = BatteryHistoryLogic.encode(snap)
         val decoded = BatteryHistoryLogic.decode(encoded)

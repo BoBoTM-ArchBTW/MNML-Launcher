@@ -5,14 +5,18 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.HorizontalDivider
@@ -31,7 +36,12 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,8 +53,14 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -55,17 +71,23 @@ import com.mnml.launcher.data.system.BatteryHistoryLogic
 import com.mnml.launcher.data.system.BatteryHistorySnapshot
 import com.mnml.launcher.data.system.BatterySample
 import com.mnml.launcher.data.system.BatteryStatus
+import com.mnml.launcher.data.system.ChargingSessionRecord
+import com.mnml.launcher.data.system.ChargingWattPoint
 import com.mnml.launcher.data.system.ClockStatusLogic
 import com.mnml.launcher.ui.components.OriginExpandingPopup
 import com.mnml.launcher.ui.theme.LocalStrings
 import com.mnml.launcher.ui.theme.MnmlColors
 import kotlinx.coroutines.delay
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
- * Pure B&W minimalist Battery telemetry & 24-hour history popup that smoothly expands
- * from the tapped Battery percentage readout on Home.
+ * Pure B&W minimalist Battery telemetry & today's (0:00-24:00) interactive history popup
+ * that smoothly expands from the tapped Battery percentage readout on Home.
  */
 @Composable
 fun BatteryDetailsPopup(
@@ -74,13 +96,16 @@ fun BatteryDetailsPopup(
     battery: BatteryStatus?,
     history: BatteryHistorySnapshot,
     temperatureUnit: TemperatureUnit,
+    use24HourClock: Boolean,
     nowMillis: Long,
     onRefreshLive: () -> Unit,
+    onOpenChargingCurve: (Offset?) -> Unit,
     onOpenBatterySettings: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val isCz = LocalStrings.current.isCzech
     val lifecycleOwner = LocalLifecycleOwner.current
+    var powerTileAnchor by remember { mutableStateOf<Offset?>(null) }
 
     // Live-poll Watts & temperature every 2s strictly while this popup is visible & RESUMED
     LaunchedEffect(visible, lifecycleOwner) {
@@ -126,9 +151,8 @@ fun BatteryDetailsPopup(
                         overflow = TextOverflow.Ellipsis
                     )
                     if (battery != null) {
-                        val subtitle = batterySourceLabel(battery, isCz)
                         Text(
-                            text = subtitle,
+                            text = batterySourceLabel(battery, isCz),
                             color = MnmlColors.MutedWhite,
                             fontSize = 12.sp,
                             maxLines = 1,
@@ -170,7 +194,7 @@ fun BatteryDetailsPopup(
             } else {
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Hero readout: Percentage + Charging ETA + Session summary
+                // Hero readout: Percentage + Current/Last Charging session summary only
                 val isLow = !battery.isCharging && battery.percent <= 15
                 val chargeEta = remember(battery) {
                     if (battery.isCharging) {
@@ -179,8 +203,8 @@ fun BatteryDetailsPopup(
                         null
                     }
                 }
-                val sessionSummary = remember(battery, history, nowMillis, isCz) {
-                    buildSessionSummary(battery, history, nowMillis, isCz)
+                val chargingSummary = remember(battery, history.lastChargingSession, nowMillis, isCz) {
+                    buildChargingSessionSummary(battery, history.lastChargingSession, nowMillis, isCz)
                 }
 
                 Row(
@@ -225,12 +249,19 @@ fun BatteryDetailsPopup(
                                 fontWeight = FontWeight.Medium
                             )
                         }
-                        if (sessionSummary != null) {
+                        if (chargingSummary != null) {
                             Text(
-                                text = sessionSummary,
+                                text = chargingSummary.first,
                                 color = MnmlColors.MutedWhite,
-                                fontSize = 12.5.sp,
-                                lineHeight = 17.sp,
+                                fontSize = 11.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = chargingSummary.second,
+                                color = MnmlColors.SoftWhite,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
                                 style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
                             )
                         }
@@ -239,12 +270,12 @@ fun BatteryDetailsPopup(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // 3-column live telemetry tiles (Power W / Temperature / Voltage & Health)
+                // 2-column live telemetry tiles (Power W [clickable -> Charging curve] & Temperature)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 18.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     val powerLabel = battery.powerWatts?.let { w ->
                         val sign = if (w >= 0) "+" else "−"
@@ -258,32 +289,31 @@ fun BatteryDetailsPopup(
                         }
                     } ?: "—"
 
-                    val voltLabel = battery.voltageMv?.let { mv ->
-                        String.format(Locale.US, "%.2f V", mv / 1000.0)
-                    } ?: "—"
-
-                    val healthSub = batteryHealthLabel(battery.healthCode, isCz)
-
                     TelemetryStatTile(
                         label = if (isCz) "VÝKON" else "POWER",
                         value = powerLabel,
                         sublabel = if (battery.isCharging) {
-                            if (isCz) "Příkon" else "Input"
+                            if (isCz) "Příkon · křivka" else "Input · curve"
                         } else {
-                            if (isCz) "Odběr" else "Drain"
+                            if (isCz) "Odběr · křivka" else "Drain · curve"
                         },
-                        modifier = Modifier.weight(1f)
+                        showChartHint = true,
+                        onClick = { onOpenChargingCurve(powerTileAnchor) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .onGloballyPositioned { coords ->
+                                val b = coords.boundsInRoot()
+                                if (b.width > 0f && b.height > 0f) {
+                                    powerTileAnchor = b.center
+                                }
+                            }
                     )
                     TelemetryStatTile(
                         label = if (isCz) "TEPLOTA" else "TEMP",
                         value = tempLabel,
                         sublabel = batteryTempNote(battery.temperatureCelsius, isCz),
-                        modifier = Modifier.weight(1f)
-                    )
-                    TelemetryStatTile(
-                        label = if (isCz) "NAPĚTÍ" else "VOLTAGE",
-                        value = voltLabel,
-                        sublabel = healthSub,
+                        showChartHint = false,
+                        onClick = null,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -293,43 +323,15 @@ fun BatteryDetailsPopup(
                     color = MnmlColors.Divider,
                     modifier = Modifier.padding(horizontal = 18.dp)
                 )
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
-                // 24-Hour Minimalist Battery Graph
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (isCz) "PRŮBĚH ZA 24 HODIN" else "24-HOUR HISTORY",
-                        color = MnmlColors.MutedWhite,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.8.sp
-                    )
-                    if (history.samples.size >= 2) {
-                        val minPct = history.samples.minOf { it.percent }
-                        val maxPct = history.samples.maxOf { it.percent }
-                        Text(
-                            text = "$minPct% – $maxPct%",
-                            color = MnmlColors.MutedWhite,
-                            fontSize = 11.5.sp,
-                            style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                BatteryHistoryGraph(
+                // Today's interactive 0:00-24:00 Battery Graph with left 0-100% axis & finger scrubbing
+                TodayBatteryGraph(
                     samples = history.samples,
                     currentPercent = battery.percent,
                     currentIsCharging = battery.isCharging,
                     nowMillis = nowMillis,
-                    isCzech = isCz,
+                    use24HourClock = use24HourClock,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 18.dp)
@@ -372,11 +374,176 @@ fun BatteryDetailsPopup(
     }
 }
 
+/**
+ * Secondary Pure B&W popup opened by tapping the Power (Watts) tile in [BatteryDetailsPopup].
+ * Displays the charging power curve (Watts vs Battery %) of the current or last charging session
+ * with interactive finger scrubbing.
+ */
+@Composable
+fun ChargingCurvePopup(
+    visible: Boolean,
+    anchorCenterInRoot: Offset?,
+    session: ChargingSessionRecord?,
+    nowMillis: Long,
+    onDismiss: () -> Unit
+) {
+    val isCz = LocalStrings.current.isCzech
+
+    OriginExpandingPopup(
+        visible = visible,
+        anchorCenterInRoot = anchorCenterInRoot,
+        onDismiss = onDismiss
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 540.dp)
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .clip(RoundedCornerShape(26.dp))
+                .background(MnmlColors.CardSurface)
+                .border(0.75.dp, MnmlColors.SubtleBorder, RoundedCornerShape(26.dp))
+                .verticalScroll(rememberScrollState())
+                .padding(top = 18.dp, bottom = 18.dp)
+        ) {
+            // Header
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isCz) "Nabíjecí křivka" else "Charging curve",
+                        color = MnmlColors.PureWhite,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val subtitle = remember(session, nowMillis, isCz) {
+                        if (session == null) {
+                            if (isCz) "Poslední nabíjení" else "Last charging session"
+                        } else {
+                            val endMs = if (session.isActive) maxOf(nowMillis, session.endTimeMs) else session.endTimeMs
+                            val dur = BatteryHistoryLogic.formatDuration(endMs - session.startTimeMs)
+                            val prefix = if (session.isActive) {
+                                if (isCz) "Aktuální nabíjení" else "Active charge"
+                            } else {
+                                if (isCz) "Poslední nabíjení" else "Last charge"
+                            }
+                            "$prefix · ${session.startPercent}% → ${session.endPercent}% ($dur)"
+                        }
+                    }
+                    Text(
+                        text = subtitle,
+                        color = MnmlColors.MutedWhite,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(MnmlColors.ElevatedSurface)
+                        .clickable(onClick = onDismiss),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = if (isCz) "Zavřít" else "Close",
+                        tint = MnmlColors.SoftWhite,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+
+            val points = session?.points.orEmpty()
+
+            if (session == null || points.isEmpty()) {
+                Spacer(modifier = Modifier.height(16.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MnmlColors.ElevatedSurface)
+                        .border(0.6.dp, MnmlColors.SubtleBorder, RoundedCornerShape(16.dp))
+                        .padding(horizontal = 18.dp, vertical = 28.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (isCz) {
+                            "Zatím nebylo zaznamenáno žádné nabíjení. Křivka výkonu (W) podle procent se uloží automaticky při příštím nabíjení."
+                        } else {
+                            "No charging session recorded yet. The Watt-by-percent curve will be captured automatically next time you charge."
+                        },
+                        color = MnmlColors.MutedWhite,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            } else {
+                val peakPoint = remember(points) { points.maxBy { it.watts } }
+                val avgWatts = remember(points) { points.map { it.watts }.average() }
+                val gained = (session.endPercent - session.startPercent).coerceAtLeast(0)
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    TelemetryStatTile(
+                        label = if (isCz) "ŠPIČKA" else "PEAK",
+                        value = String.format(Locale.US, "%.1f W", peakPoint.watts),
+                        sublabel = if (isCz) "při ${peakPoint.percent}%" else "at ${peakPoint.percent}%",
+                        showChartHint = false,
+                        onClick = null,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TelemetryStatTile(
+                        label = if (isCz) "PRŮMĚR" else "AVERAGE",
+                        value = String.format(Locale.US, "%.1f W", avgWatts),
+                        sublabel = "+$gained% (${points.size} ${if (isCz) "bodů" else "pts"})",
+                        showChartHint = false,
+                        onClick = null,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+                HorizontalDivider(
+                    color = MnmlColors.Divider,
+                    modifier = Modifier.padding(horizontal = 18.dp)
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
+                ChargingWattGraph(
+                    points = points,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp)
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun TelemetryStatTile(
     label: String,
     value: String,
     sublabel: String?,
+    showChartHint: Boolean,
+    onClick: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -384,21 +551,36 @@ private fun TelemetryStatTile(
             .clip(RoundedCornerShape(16.dp))
             .background(MnmlColors.ElevatedSurface)
             .border(0.6.dp, MnmlColors.SubtleBorder, RoundedCornerShape(16.dp))
-            .padding(horizontal = 11.dp, vertical = 10.dp)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 13.dp, vertical = 11.dp)
     ) {
-        Text(
-            text = label,
-            color = MnmlColors.MutedWhite,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.7.sp,
-            maxLines = 1
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = label,
+                color = MnmlColors.MutedWhite,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.7.sp,
+                maxLines = 1
+            )
+            if (showChartHint) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ShowChart,
+                    contentDescription = null,
+                    tint = MnmlColors.MutedWhite,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+        }
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = value,
             color = MnmlColors.PureWhite,
-            fontSize = 15.5.sp,
+            fontSize = 17.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -418,183 +600,568 @@ private fun TelemetryStatTile(
 }
 
 @Composable
-private fun BatteryHistoryGraph(
+private fun TodayBatteryGraph(
     samples: List<BatterySample>,
     currentPercent: Int,
     currentIsCharging: Boolean,
     nowMillis: Long,
-    isCzech: Boolean,
+    use24HourClock: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val windowMs = BatteryHistoryLogic.WINDOW_MS
-    val startMs = nowMillis - windowMs
+    val zone = remember { ZoneId.systemDefault() }
+    val (startOfDay, endOfDay) = remember(nowMillis, zone) {
+        BatteryHistoryLogic.todayWindowBounds(nowMillis, zone)
+    }
+    val daySpanMs = (endOfDay - startOfDay).coerceAtLeast(1L)
 
-    val plotPoints = remember(samples, currentPercent, currentIsCharging, nowMillis) {
-        val valid = samples.filter { it.timestampMs in startMs..nowMillis }.sortedBy { it.timestampMs }
-        val last = valid.lastOrNull()
-        if (last == null || nowMillis - last.timestampMs > 30_000L || last.percent != currentPercent) {
-            valid + BatterySample(nowMillis, currentPercent, currentIsCharging)
-        } else {
-            valid
-        }
+    val plotPoints = remember(samples, currentPercent, currentIsCharging, nowMillis, zone) {
+        BatteryHistoryLogic.buildTodayPlotPoints(
+            samples = samples,
+            currentPercent = currentPercent,
+            currentIsCharging = currentIsCharging,
+            nowMs = nowMillis,
+            zoneId = zone
+        )
     }
 
+    val timeFormatter = remember(use24HourClock) {
+        DateTimeFormatter.ofPattern(if (use24HourClock) "HH:mm" else "h:mm a", Locale.US)
+    }
+
+    var scrubFraction by remember { mutableStateOf<Float?>(null) }
+    var plotWidthPx by remember { mutableFloatStateOf(0f) }
+    var tooltipWidthPx by remember { mutableIntStateOf(0) }
+
+    val scrubbedPoint = remember(scrubFraction, plotPoints, startOfDay, daySpanMs) {
+        val frac = scrubFraction ?: return@remember null
+        val targetTs = startOfDay + (frac * daySpanMs).toLong()
+        BatteryHistoryLogic.interpolateBatteryAt(plotPoints, targetTs)
+    }
+
+    val yAxisWidth = 34.dp
+    val yAxisGap = 8.dp
+    val graphHeight = 144.dp
+    val verticalInset = 8.dp
+
     Column(modifier = modifier) {
+        // Floating scrub readout above the vertical cursor line (fixed height so layout never jumps)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(112.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(MnmlColors.ElevatedSurface)
-                .border(0.6.dp, MnmlColors.SubtleBorder, RoundedCornerShape(16.dp))
-                .padding(horizontal = 12.dp, vertical = 12.dp)
+                .padding(start = yAxisWidth + yAxisGap)
+                .height(22.dp),
+            contentAlignment = Alignment.CenterStart
         ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val w = size.width
-                val h = size.height
-                val dash = PathEffect.dashPathEffect(floatArrayOf(6f, 6f))
+            if (scrubbedPoint != null && plotWidthPx > 0f) {
+                val (ts, pct) = scrubbedPoint
+                val timeStr = remember(ts, timeFormatter, zone) {
+                    Instant.ofEpochMilli(ts).atZone(zone).format(timeFormatter)
+                }
+                val cursorX = (((ts - startOfDay).toFloat() / daySpanMs.toFloat()).coerceIn(0f, 1f)) * plotWidthPx
+                val maxOffset = (plotWidthPx - tooltipWidthPx).coerceAtLeast(0f)
+                val offsetX = (cursorX - tooltipWidthPx / 2f).coerceIn(0f, maxOffset)
 
-                // Subtle 100% / 50% / 0% reference lines
-                listOf(0f, 0.5f, 1f).forEach { frac ->
-                    val y = h * frac
-                    drawLine(
-                        color = Color(0x20FFFFFF),
-                        start = Offset(0f, y),
-                        end = Offset(w, y),
-                        strokeWidth = 1.dp.toPx(),
-                        pathEffect = if (frac == 0.5f) dash else null
+                Text(
+                    text = "$pct%  $timeStr",
+                    color = MnmlColors.PureWhite,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+                    modifier = Modifier
+                        .onSizeChanged { tooltipWidthPx = it.width }
+                        .offset { IntOffset(offsetX.roundToInt(), 0) }
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(2.dp))
+
+        // Left Y-axis labels (100, 75, 50, 25, 0%) + Interactive Canvas
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(graphHeight),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier
+                    .width(yAxisWidth)
+                    .fillMaxHeight()
+                    .padding(vertical = 1.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.End
+            ) {
+                listOf("100%", "75%", "50%", "25%", "0%").forEach { lbl ->
+                    Text(
+                        text = lbl,
+                        color = MnmlColors.MutedWhite,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
                     )
                 }
+            }
 
-                fun xFor(ts: Long): Float {
-                    val f = ((ts - startMs).toFloat() / windowMs.toFloat()).coerceIn(0f, 1f)
-                    return f * w
-                }
+            Spacer(modifier = Modifier.width(yAxisGap))
 
-                fun yFor(pct: Int): Float {
-                    val f = (pct.coerceIn(0, 100) / 100f)
-                    return h - f * h
-                }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .onSizeChanged { plotWidthPx = it.width.toFloat() }
+                    .pointerInput(plotPoints) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            if (size.width > 0) {
+                                scrubFraction = (down.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                            }
+                            var pointerId = down.id
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == pointerId }
+                                    ?: event.changes.firstOrNull()
+                                if (change == null || !change.pressed) {
+                                    scrubFraction = null
+                                    break
+                                }
+                                pointerId = change.id
+                                if (size.width > 0) {
+                                    scrubFraction = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                }
+                                change.consume()
+                            }
+                        }
+                    }
+            ) {
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(vertical = verticalInset)
+                ) {
+                    val w = size.width
+                    val h = size.height
+                    val dash = PathEffect.dashPathEffect(floatArrayOf(5f, 5f))
 
-                if (plotPoints.size >= 2) {
-                    val linePath = Path()
-                    val areaPath = Path()
+                    // 100%, 75%, 50%, 25%, 0% horizontal reference lines
+                    listOf(0f, 0.25f, 0.5f, 0.75f, 1f).forEach { frac ->
+                        val y = h * frac
+                        drawLine(
+                            color = if (frac == 0f || frac == 1f) Color(0x28FFFFFF) else Color(0x1CFFFFFF),
+                            start = Offset(0f, y),
+                            end = Offset(w, y),
+                            strokeWidth = 1.dp.toPx(),
+                            pathEffect = if (frac == 0.5f) dash else null
+                        )
+                    }
 
-                    plotPoints.forEachIndexed { idx, pt ->
-                        val px = xFor(pt.timestampMs)
-                        val py = yFor(pt.percent)
-                        if (idx == 0) {
-                            linePath.moveTo(px, py)
-                            areaPath.moveTo(px, h)
-                            areaPath.lineTo(px, py)
-                        } else {
-                            linePath.lineTo(px, py)
-                            areaPath.lineTo(px, py)
+                    fun xFor(ts: Long): Float {
+                        val f = ((ts - startOfDay).toFloat() / daySpanMs.toFloat()).coerceIn(0f, 1f)
+                        return f * w
+                    }
+
+                    fun yFor(pct: Int): Float {
+                        val f = pct.coerceIn(0, 100) / 100f
+                        return h - f * h
+                    }
+
+                    if (plotPoints.size >= 2) {
+                        val linePath = Path()
+                        val areaPath = Path()
+
+                        plotPoints.forEachIndexed { idx, pt ->
+                            val px = xFor(pt.timestampMs)
+                            val py = yFor(pt.percent)
+                            if (idx == 0) {
+                                linePath.moveTo(px, py)
+                                areaPath.moveTo(px, h)
+                                areaPath.lineTo(px, py)
+                            } else {
+                                linePath.lineTo(px, py)
+                                areaPath.lineTo(px, py)
+                            }
+                        }
+
+                        val lastX = xFor(plotPoints.last().timestampMs)
+                        areaPath.lineTo(lastX, h)
+                        areaPath.close()
+
+                        drawPath(
+                            path = areaPath,
+                            brush = Brush.verticalGradient(
+                                colors = listOf(Color(0x32FFFFFF), Color(0x04FFFFFF))
+                            )
+                        )
+
+                        drawPath(
+                            path = linePath,
+                            color = Color.White,
+                            style = Stroke(
+                                width = 2.dp.toPx(),
+                                cap = StrokeCap.Round,
+                                join = StrokeJoin.Round
+                            )
+                        )
+
+                        // Slightly thicker stroke for charging intervals
+                        for (i in 1 until plotPoints.size) {
+                            val a = plotPoints[i - 1]
+                            val b = plotPoints[i]
+                            if (a.isCharging && b.isCharging) {
+                                drawLine(
+                                    color = Color.White,
+                                    start = Offset(xFor(a.timestampMs), yFor(a.percent)),
+                                    end = Offset(xFor(b.timestampMs), yFor(b.percent)),
+                                    strokeWidth = 3.2.dp.toPx(),
+                                    cap = StrokeCap.Round
+                                )
+                            }
                         }
                     }
 
-                    val lastX = xFor(plotPoints.last().timestampMs)
-                    areaPath.lineTo(lastX, h)
-                    areaPath.close()
-
-                    drawPath(
-                        path = areaPath,
-                        brush = Brush.verticalGradient(
-                            colors = listOf(Color(0x36FFFFFF), Color(0x04FFFFFF))
+                    val activeScrub = scrubbedPoint
+                    if (activeScrub != null) {
+                        val cx = xFor(activeScrub.first)
+                        val cy = yFor(activeScrub.second)
+                        drawLine(
+                            color = Color(0xCCFFFFFF),
+                            start = Offset(cx, 0f),
+                            end = Offset(cx, h),
+                            strokeWidth = 1.25.dp.toPx()
                         )
-                    )
-
-                    drawPath(
-                        path = linePath,
-                        color = Color.White,
-                        style = Stroke(
-                            width = 2.dp.toPx(),
-                            cap = StrokeCap.Round,
-                            join = StrokeJoin.Round
+                        drawCircle(
+                            color = Color(0x44FFFFFF),
+                            radius = 7.dp.toPx(),
+                            center = Offset(cx, cy)
                         )
-                    )
-
-                    // Highlight charging segments subtly brighter/thicker
-                    for (i in 1 until plotPoints.size) {
-                        val a = plotPoints[i - 1]
-                        val b = plotPoints[i]
-                        if (a.isCharging && b.isCharging) {
-                            drawLine(
+                        drawCircle(
+                            color = Color.White,
+                            radius = 3.6.dp.toPx(),
+                            center = Offset(cx, cy)
+                        )
+                    } else {
+                        val lastPt = plotPoints.lastOrNull()
+                        if (lastPt != null) {
+                            val cx = xFor(lastPt.timestampMs)
+                            val cy = yFor(lastPt.percent)
+                            drawCircle(
+                                color = Color(0x38FFFFFF),
+                                radius = 6.dp.toPx(),
+                                center = Offset(cx, cy)
+                            )
+                            drawCircle(
                                 color = Color.White,
-                                start = Offset(xFor(a.timestampMs), yFor(a.percent)),
-                                end = Offset(xFor(b.timestampMs), yFor(b.percent)),
-                                strokeWidth = 3.2.dp.toPx(),
-                                cap = StrokeCap.Round
+                                radius = 3.2.dp.toPx(),
+                                center = Offset(cx, cy)
                             )
                         }
                     }
                 }
-
-                // Current point glowing dot
-                val lastPt = plotPoints.lastOrNull()
-                if (lastPt != null) {
-                    val cx = xFor(lastPt.timestampMs)
-                    val cy = yFor(lastPt.percent)
-                    drawCircle(
-                        color = Color(0x38FFFFFF),
-                        radius = 6.dp.toPx(),
-                        center = Offset(cx, cy)
-                    )
-                    drawCircle(
-                        color = Color.White,
-                        radius = 3.2.dp.toPx(),
-                        center = Offset(cx, cy)
-                    )
-                }
             }
         }
 
-        Spacer(modifier = Modifier.height(5.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
+        // Bottom X-axis labels aligned with plot area (00:00 - 12:00 - 24:00)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp),
+                .padding(start = yAxisWidth + yAxisGap),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text("-24h", color = MnmlColors.MutedWhite, fontSize = 10.5.sp)
-            Text("-12h", color = MnmlColors.MutedWhite, fontSize = 10.5.sp)
-            Text(if (isCzech) "Teď" else "Now", color = MnmlColors.SoftWhite, fontSize = 10.5.sp)
-        }
-
-        if (samples.size < 2) {
-            Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = if (isCzech) {
-                    "Graf se postupně naplní během dne podle změn baterie."
-                } else {
-                    "Graph fills in automatically through the day as battery level changes."
-                },
+                text = if (use24HourClock) "00:00" else "12 AM",
                 color = MnmlColors.MutedWhite,
-                fontSize = 11.sp
+                fontSize = 10.5.sp,
+                style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
+            )
+            Text(
+                text = if (use24HourClock) "12:00" else "12 PM",
+                color = MnmlColors.MutedWhite,
+                fontSize = 10.5.sp,
+                style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
+            )
+            Text(
+                text = if (use24HourClock) "24:00" else "12 AM",
+                color = MnmlColors.MutedWhite,
+                fontSize = 10.5.sp,
+                style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
             )
         }
     }
 }
 
-private fun buildSessionSummary(
+@Composable
+private fun ChargingWattGraph(
+    points: List<ChargingWattPoint>,
+    modifier: Modifier = Modifier
+) {
+    val sorted = remember(points) { points.sortedBy { it.percent } }
+    val ceilingW = remember(sorted) {
+        val peak = sorted.maxOfOrNull { it.watts } ?: 10.0
+        BatteryHistoryLogic.niceWattCeiling(peak)
+    }
+
+    var scrubFraction by remember { mutableStateOf<Float?>(null) }
+    var plotWidthPx by remember { mutableFloatStateOf(0f) }
+    var tooltipWidthPx by remember { mutableIntStateOf(0) }
+
+    val scrubbedPoint = remember(scrubFraction, sorted) {
+        val frac = scrubFraction ?: return@remember null
+        val targetPct = frac * 100f
+        BatteryHistoryLogic.interpolateWattsAt(sorted, targetPct)
+    }
+
+    val yAxisWidth = 40.dp
+    val yAxisGap = 8.dp
+    val graphHeight = 152.dp
+    val verticalInset = 8.dp
+
+    val yLabels = remember(ceilingW) {
+        listOf(
+            "${ceilingW}W",
+            "${(ceilingW * 3) / 4}W",
+            "${ceilingW / 2}W",
+            "${ceilingW / 4}W",
+            "0W"
+        )
+    }
+
+    Column(modifier = modifier) {
+        // Floating scrub readout above vertical cursor line
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = yAxisWidth + yAxisGap)
+                .height(22.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            if (scrubbedPoint != null && plotWidthPx > 0f) {
+                val (pct, watts) = scrubbedPoint
+                val cursorX = (pct / 100f).coerceIn(0f, 1f) * plotWidthPx
+                val maxOffset = (plotWidthPx - tooltipWidthPx).coerceAtLeast(0f)
+                val offsetX = (cursorX - tooltipWidthPx / 2f).coerceIn(0f, maxOffset)
+
+                Text(
+                    text = String.format(Locale.US, "%.1f W  ·  %d%%", watts, pct),
+                    color = MnmlColors.PureWhite,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+                    modifier = Modifier
+                        .onSizeChanged { tooltipWidthPx = it.width }
+                        .offset { IntOffset(offsetX.roundToInt(), 0) }
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(2.dp))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(graphHeight),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier
+                    .width(yAxisWidth)
+                    .fillMaxHeight()
+                    .padding(vertical = 1.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.End
+            ) {
+                yLabels.forEach { lbl ->
+                    Text(
+                        text = lbl,
+                        color = MnmlColors.MutedWhite,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(yAxisGap))
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .onSizeChanged { plotWidthPx = it.width.toFloat() }
+                    .pointerInput(sorted) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            if (size.width > 0) {
+                                scrubFraction = (down.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                            }
+                            var pointerId = down.id
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == pointerId }
+                                    ?: event.changes.firstOrNull()
+                                if (change == null || !change.pressed) {
+                                    scrubFraction = null
+                                    break
+                                }
+                                pointerId = change.id
+                                if (size.width > 0) {
+                                    scrubFraction = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                }
+                                change.consume()
+                            }
+                        }
+                    }
+            ) {
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(vertical = verticalInset)
+                ) {
+                    val w = size.width
+                    val h = size.height
+                    val dash = PathEffect.dashPathEffect(floatArrayOf(5f, 5f))
+
+                    listOf(0f, 0.25f, 0.5f, 0.75f, 1f).forEach { frac ->
+                        val y = h * frac
+                        drawLine(
+                            color = if (frac == 0f || frac == 1f) Color(0x28FFFFFF) else Color(0x1CFFFFFF),
+                            start = Offset(0f, y),
+                            end = Offset(w, y),
+                            strokeWidth = 1.dp.toPx(),
+                            pathEffect = if (frac == 0.5f) dash else null
+                        )
+                    }
+
+                    fun xFor(pct: Int): Float = (pct.coerceIn(0, 100) / 100f) * w
+                    fun yFor(watts: Double): Float {
+                        val f = (watts / ceilingW.toDouble()).toFloat().coerceIn(0f, 1f)
+                        return h - f * h
+                    }
+
+                    if (sorted.size >= 2) {
+                        val linePath = Path()
+                        val areaPath = Path()
+
+                        sorted.forEachIndexed { idx, pt ->
+                            val px = xFor(pt.percent)
+                            val py = yFor(pt.watts)
+                            if (idx == 0) {
+                                linePath.moveTo(px, py)
+                                areaPath.moveTo(px, h)
+                                areaPath.lineTo(px, py)
+                            } else {
+                                linePath.lineTo(px, py)
+                                areaPath.lineTo(px, py)
+                            }
+                        }
+
+                        val lastX = xFor(sorted.last().percent)
+                        areaPath.lineTo(lastX, h)
+                        areaPath.close()
+
+                        drawPath(
+                            path = areaPath,
+                            brush = Brush.verticalGradient(
+                                colors = listOf(Color(0x36FFFFFF), Color(0x04FFFFFF))
+                            )
+                        )
+
+                        drawPath(
+                            path = linePath,
+                            color = Color.White,
+                            style = Stroke(
+                                width = 2.2.dp.toPx(),
+                                cap = StrokeCap.Round,
+                                join = StrokeJoin.Round
+                            )
+                        )
+                    }
+
+                    val activeScrub = scrubbedPoint
+                    if (activeScrub != null) {
+                        val cx = xFor(activeScrub.first)
+                        val cy = yFor(activeScrub.second)
+                        drawLine(
+                            color = Color(0xCCFFFFFF),
+                            start = Offset(cx, 0f),
+                            end = Offset(cx, h),
+                            strokeWidth = 1.25.dp.toPx()
+                        )
+                        drawCircle(
+                            color = Color(0x44FFFFFF),
+                            radius = 7.dp.toPx(),
+                            center = Offset(cx, cy)
+                        )
+                        drawCircle(
+                            color = Color.White,
+                            radius = 3.6.dp.toPx(),
+                            center = Offset(cx, cy)
+                        )
+                    } else if (sorted.isNotEmpty()) {
+                        val lastPt = sorted.last()
+                        val cx = xFor(lastPt.percent)
+                        val cy = yFor(lastPt.watts)
+                        drawCircle(
+                            color = Color(0x38FFFFFF),
+                            radius = 6.dp.toPx(),
+                            center = Offset(cx, cy)
+                        )
+                        drawCircle(
+                            color = Color.White,
+                            radius = 3.2.dp.toPx(),
+                            center = Offset(cx, cy)
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        // Bottom X-axis: Battery % (0%, 25%, 50%, 75%, 100%)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = yAxisWidth + yAxisGap),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            listOf("0%", "25%", "50%", "75%", "100%").forEach { lbl ->
+                Text(
+                    text = lbl,
+                    color = MnmlColors.MutedWhite,
+                    fontSize = 10.5.sp,
+                    style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
+                )
+            }
+        }
+    }
+}
+
+private fun buildChargingSessionSummary(
     battery: BatteryStatus,
-    history: BatteryHistorySnapshot,
+    session: ChargingSessionRecord?,
     nowMillis: Long,
     isCzech: Boolean
-): String? {
-    val startMs = history.sessionStartTimeMs ?: return null
-    val startPct = history.sessionStartPercent ?: return null
-    if (history.sessionIsCharging != battery.isCharging) return null
-    val elapsed = (nowMillis - startMs).coerceAtLeast(0L)
-    val dur = BatteryHistoryLogic.formatDuration(elapsed)
-
-    return if (battery.isCharging) {
-        val gained = (battery.percent - startPct).coerceAtLeast(0)
-        if (isCzech) "Nabíjí se $dur · +$gained%" else "Charging $dur · +$gained%"
+): Pair<String, String>? {
+    if (session == null) return null
+    val endMs = if (battery.isCharging && session.isActive) {
+        maxOf(nowMillis, session.endTimeMs)
     } else {
-        val used = (startPct - battery.percent).coerceAtLeast(0)
-        if (isCzech) "Na baterii $dur · −$used%" else "On battery $dur · −$used%"
+        session.endTimeMs
+    }
+    val elapsed = (endMs - session.startTimeMs).coerceAtLeast(0L)
+    val dur = BatteryHistoryLogic.formatDuration(elapsed)
+    val endPct = if (battery.isCharging && session.isActive) battery.percent else session.endPercent
+    val gained = (endPct - session.startPercent).coerceAtLeast(0)
+
+    return if (battery.isCharging && session.isActive) {
+        val label = if (isCzech) "Nabíjení" else "Charging"
+        label to "$dur · +$gained%"
+    } else {
+        val label = if (isCzech) "Poslední nabíjení" else "Last charge"
+        label to "$dur · +$gained%"
     }
 }
 
@@ -609,15 +1176,6 @@ private fun batterySourceLabel(battery: BatteryStatus, isCzech: Boolean): String
         else -> if (isCzech) "nabíječka" else "Plugged in"
     }
     return if (isCzech) "Nabíjení · $via" else "Charging · $via"
-}
-
-private fun batteryHealthLabel(health: Int, isCzech: Boolean): String = when (health) {
-    BatteryManager.BATTERY_HEALTH_GOOD -> if (isCzech) "Stav dobrý" else "Good health"
-    BatteryManager.BATTERY_HEALTH_OVERHEAT -> if (isCzech) "Přehřátá" else "Overheat"
-    BatteryManager.BATTERY_HEALTH_COLD -> if (isCzech) "Studená" else "Cold"
-    BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE -> if (isCzech) "Přepětí" else "Over-voltage"
-    BatteryManager.BATTERY_HEALTH_DEAD -> if (isCzech) "Vadná" else "Dead"
-    else -> if (isCzech) "Baterie" else "Battery"
 }
 
 private fun batteryTempNote(tempC: Float?, isCzech: Boolean): String? {
