@@ -143,29 +143,41 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var isTimeTickReceiverRegistered = false
+
     override fun onStart() {
         super.onStart()
         viewModel.onStart()
-        val filter = IntentFilter().apply {
-            addAction(Intent.ACTION_TIME_TICK)
-            addAction(Intent.ACTION_TIME_CHANGED)
-            addAction(Intent.ACTION_TIMEZONE_CHANGED)
-            addAction(Intent.ACTION_DATE_CHANGED)
-            addAction(Intent.ACTION_BATTERY_CHANGED)
-            addAction(android.app.AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED)
-        }
-        registerReceiver(timeTickReceiver, filter)
     }
 
     override fun onResume() {
         super.onResume()
         viewModel.onResume()
+        if (!isTimeTickReceiverRegistered) {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_TIME_TICK)
+                addAction(Intent.ACTION_TIME_CHANGED)
+                addAction(Intent.ACTION_TIMEZONE_CHANGED)
+                addAction(Intent.ACTION_DATE_CHANGED)
+                addAction(Intent.ACTION_BATTERY_CHANGED)
+                addAction(android.app.AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED)
+            }
+            registerReceiver(timeTickReceiver, filter)
+            isTimeTickReceiverRegistered = true
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (isTimeTickReceiverRegistered) {
+            runCatching { unregisterReceiver(timeTickReceiver) }
+            isTimeTickReceiverRegistered = false
+        }
     }
 
     override fun onStop() {
         super.onStop()
         viewModel.onStop()
-        runCatching { unregisterReceiver(timeTickReceiver) }
     }
 
     override fun onNewIntent(intent: Intent) {

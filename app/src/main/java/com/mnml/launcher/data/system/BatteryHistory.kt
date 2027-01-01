@@ -54,7 +54,7 @@ data class BatteryHistorySnapshot(
 object BatteryHistoryLogic {
 
     const val RETENTION_MS: Long = 48L * 60L * 60L * 1000L
-    const val PERIODIC_SAMPLE_MS: Long = 10L * 60L * 1000L
+    const val PERIODIC_SAMPLE_MS: Long = 30L * 60L * 1000L
     const val MAX_SAMPLES: Int = 360
 
     /**

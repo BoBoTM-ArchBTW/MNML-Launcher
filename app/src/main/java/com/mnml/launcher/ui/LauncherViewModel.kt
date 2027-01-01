@@ -293,14 +293,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun onTimeTick() {
         val app = getApplication<Application>()
         val now = System.currentTimeMillis()
-        val battery = com.mnml.launcher.data.system.ClockStatusLogic.readBatteryStatus(app)
-        if (battery != null) {
-            batteryHistoryRepo.record(battery.percent, battery.isCharging, now, battery.powerWatts)
-        }
         _uiState.update {
             it.copy(
                 nowMillis = now,
-                batteryStatus = battery ?: it.batteryStatus,
                 nextAlarmTriggerMillis = com.mnml.launcher.data.system.ClockStatusLogic.readNextAlarmTriggerMillis(app)
             )
         }
@@ -311,19 +306,36 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun onBatteryChanged(batteryIntent: Intent?) {
+        val state = _uiState.value
+        val popupOpen = state.isBatteryPopupOpen || state.isChargingCurvePopupOpen
+        val prev = state.batteryStatus
+
+        // Fast-path filter: Android fires ACTION_BATTERY_CHANGED on every tiny 0.1°C / 1mV fluctuation.
+        // Unless the popup is open, ignore broadcasts where neither % nor charging state changed!
+        if (!popupOpen && prev != null) {
+            val basic = com.mnml.launcher.data.system.ClockStatusLogic.extractBasicBatteryState(batteryIntent)
+            if (basic != null && basic.first == prev.percent && basic.second == prev.isCharging) {
+                return
+            }
+        }
+
         val now = System.currentTimeMillis()
         val battery = com.mnml.launcher.data.system.ClockStatusLogic.readBatteryStatus(
-            getApplication(),
-            batteryIntent
+            context = getApplication(),
+            batteryIntent = batteryIntent,
+            includePowerWatts = popupOpen
         ) ?: return
         batteryHistoryRepo.record(battery.percent, battery.isCharging, now, battery.powerWatts)
-        _uiState.update { it.copy(batteryStatus = battery, nowMillis = now) }
+        _uiState.update { it.copy(batteryStatus = battery) }
     }
 
     fun refreshBatteryLive() {
         viewModelScope.launch(Dispatchers.Default) {
             val now = System.currentTimeMillis()
-            val battery = com.mnml.launcher.data.system.ClockStatusLogic.readBatteryStatus(getApplication())
+            val battery = com.mnml.launcher.data.system.ClockStatusLogic.readBatteryStatus(
+                context = getApplication(),
+                includePowerWatts = true
+            )
             if (battery != null) {
                 batteryHistoryRepo.record(battery.percent, battery.isCharging, now, battery.powerWatts)
                 _uiState.update { it.copy(batteryStatus = battery, nowMillis = now) }
@@ -343,12 +355,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         dynamicStatusJob = viewModelScope.launch(Dispatchers.Default) {
             val app = getApplication<Application>()
             val now = System.currentTimeMillis()
-            val prefs = _uiState.value.preferences
+            val state = _uiState.value
+            val prefs = state.preferences
+            val popupOpen = state.isBatteryPopupOpen || state.isChargingCurvePopupOpen
             val isDefaultHome = appRepo.isDefaultHomeApp()
             val isA11yEnabled = MnmlAccessibilityService.isEnabled()
             val isMediaEnabled = MnmlMediaController.isListenerEnabled(app)
             val hasCalendarPerm = calendarRepo.hasCalendarPermission()
-            val batteryStatus = com.mnml.launcher.data.system.ClockStatusLogic.readBatteryStatus(app)
+            val batteryStatus = com.mnml.launcher.data.system.ClockStatusLogic.readBatteryStatus(
+                context = app,
+                includePowerWatts = popupOpen
+            )
             if (batteryStatus != null) {
                 batteryHistoryRepo.record(batteryStatus.percent, batteryStatus.isCharging, now, batteryStatus.powerWatts)
             }

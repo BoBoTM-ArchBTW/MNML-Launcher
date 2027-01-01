@@ -44,7 +44,26 @@ object ClockStatusLogic {
             (status == BatteryManager.BATTERY_STATUS_FULL && plugged != 0)
     }
 
-    fun readBatteryStatus(context: Context, batteryIntent: Intent? = null): BatteryStatus? {
+    /**
+     * Zero-IPC extractor reading only battery percentage and charging state directly from
+     * an [Intent.ACTION_BATTERY_CHANGED] broadcast. Used to filter out high-frequency
+     * voltage/temperature-only broadcasts without waking BatteryManager or triggering recompositions.
+     */
+    fun extractBasicBatteryState(intent: Intent?): Pair<Int, Boolean>? {
+        if (intent == null) return null
+        val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+        val percent = computeBatteryPercent(level, scale) ?: return null
+        val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+        val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
+        return percent to isChargingStatus(status, plugged)
+    }
+
+    fun readBatteryStatus(
+        context: Context,
+        batteryIntent: Intent? = null,
+        includePowerWatts: Boolean = true
+    ): BatteryStatus? {
         val intent = batteryIntent ?: runCatching {
             context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         }.getOrNull() ?: return null
@@ -71,7 +90,12 @@ object ClockStatusLogic {
         }
 
         val health = intent.getIntExtra(BatteryManager.EXTRA_HEALTH, BatteryManager.BATTERY_HEALTH_UNKNOWN)
-        val bm = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+        val needsBatteryManager = (isCharging && percent < 100) || includePowerWatts || isCharging
+        val bm = if (needsBatteryManager) {
+            context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+        } else {
+            null
+        }
 
         val remainingMs = if (isCharging && percent < 100) {
             runCatching { bm?.computeChargeTimeRemaining() }
@@ -81,21 +105,22 @@ object ClockStatusLogic {
             null
         }
 
-        val rawCurrent = runCatching {
-            val instant = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) ?: 0
-            if (instant != 0 && instant != Int.MIN_VALUE) {
-                instant
-            } else {
-                bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE) ?: 0
-            }
-        }.getOrDefault(0)
-
-        val watts = voltageMv?.let { mv ->
+        val watts = if ((includePowerWatts || isCharging) && voltageMv != null && bm != null) {
+            val rawCurrent = runCatching {
+                val instant = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
+                if (instant != 0 && instant != Int.MIN_VALUE) {
+                    instant
+                } else {
+                    bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE)
+                }
+            }.getOrDefault(0)
             BatteryHistoryLogic.computeWatts(
-                voltageMv = mv,
+                voltageMv = voltageMv,
                 currentRaw = rawCurrent,
                 isCharging = isCharging
             )
+        } else {
+            null
         }
 
         return BatteryStatus(

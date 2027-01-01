@@ -1,6 +1,9 @@
 package com.mnml.launcher.ui.home
 
 import android.os.BatteryManager
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -53,6 +56,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -107,13 +111,13 @@ fun BatteryDetailsPopup(
     val lifecycleOwner = LocalLifecycleOwner.current
     var powerTileAnchor by remember { mutableStateOf<Offset?>(null) }
 
-    // Live-poll Watts & temperature every 2s strictly while this popup is visible & RESUMED
+    // Live-poll Watts & temperature every 3s strictly while this popup is visible & RESUMED
     LaunchedEffect(visible, lifecycleOwner) {
         if (!visible) return@LaunchedEffect
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
                 onRefreshLive()
-                delay(2_000L)
+                delay(3_000L)
             }
         }
     }
@@ -332,6 +336,7 @@ fun BatteryDetailsPopup(
                     currentIsCharging = battery.isCharging,
                     nowMillis = nowMillis,
                     use24HourClock = use24HourClock,
+                    animateReveal = visible,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 18.dp)
@@ -528,6 +533,7 @@ fun ChargingCurvePopup(
 
                 ChargingWattGraph(
                     points = points,
+                    animateReveal = visible,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 18.dp)
@@ -606,6 +612,7 @@ private fun TodayBatteryGraph(
     currentIsCharging: Boolean,
     nowMillis: Long,
     use24HourClock: Boolean,
+    animateReveal: Boolean,
     modifier: Modifier = Modifier
 ) {
     val zone = remember { ZoneId.systemDefault() }
@@ -622,6 +629,18 @@ private fun TodayBatteryGraph(
             nowMs = nowMillis,
             zoneId = zone
         )
+    }
+
+    val drawProgress = remember { Animatable(0f) }
+    LaunchedEffect(animateReveal) {
+        if (animateReveal) {
+            drawProgress.snapTo(0f)
+            delay(110L)
+            drawProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing)
+            )
+        }
     }
 
     val timeFormatter = remember(use24HourClock) {
@@ -710,26 +729,31 @@ private fun TodayBatteryGraph(
                     .weight(1f)
                     .fillMaxHeight()
                     .onSizeChanged { plotWidthPx = it.width.toFloat() }
-                    .pointerInput(plotPoints) {
+                    // Keyed on Unit so live telemetry refreshes never cancel an active finger scrub
+                    .pointerInput(Unit) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
+                            down.consume()
                             if (size.width > 0) {
                                 scrubFraction = (down.position.x / size.width.toFloat()).coerceIn(0f, 1f)
                             }
                             var pointerId = down.id
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == pointerId }
-                                    ?: event.changes.firstOrNull()
-                                if (change == null || !change.pressed) {
-                                    scrubFraction = null
-                                    break
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == pointerId }
+                                        ?: event.changes.firstOrNull()
+                                    if (change == null || !change.pressed) {
+                                        break
+                                    }
+                                    pointerId = change.id
+                                    if (size.width > 0) {
+                                        scrubFraction = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                    }
+                                    change.consume()
                                 }
-                                pointerId = change.id
-                                if (size.width > 0) {
-                                    scrubFraction = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
-                                }
-                                change.consume()
+                            } finally {
+                                scrubFraction = null
                             }
                         }
                     }
@@ -765,6 +789,8 @@ private fun TodayBatteryGraph(
                         return h - f * h
                     }
 
+                    val reveal = drawProgress.value.coerceIn(0f, 1f)
+
                     if (plotPoints.size >= 2) {
                         val linePath = Path()
                         val areaPath = Path()
@@ -782,39 +808,50 @@ private fun TodayBatteryGraph(
                             }
                         }
 
+                        val firstX = xFor(plotPoints.first().timestampMs)
                         val lastX = xFor(plotPoints.last().timestampMs)
                         areaPath.lineTo(lastX, h)
                         areaPath.close()
 
-                        drawPath(
-                            path = areaPath,
-                            brush = Brush.verticalGradient(
-                                colors = listOf(Color(0x32FFFFFF), Color(0x04FFFFFF))
-                            )
-                        )
+                        val revealRight = firstX + (lastX - firstX) * reveal
+                        val pad = 4.dp.toPx()
 
-                        drawPath(
-                            path = linePath,
-                            color = Color.White,
-                            style = Stroke(
-                                width = 2.dp.toPx(),
-                                cap = StrokeCap.Round,
-                                join = StrokeJoin.Round
-                            )
-                        )
-
-                        // Slightly thicker stroke for charging intervals
-                        for (i in 1 until plotPoints.size) {
-                            val a = plotPoints[i - 1]
-                            val b = plotPoints[i]
-                            if (a.isCharging && b.isCharging) {
-                                drawLine(
-                                    color = Color.White,
-                                    start = Offset(xFor(a.timestampMs), yFor(a.percent)),
-                                    end = Offset(xFor(b.timestampMs), yFor(b.percent)),
-                                    strokeWidth = 3.2.dp.toPx(),
-                                    cap = StrokeCap.Round
+                        clipRect(
+                            left = -pad,
+                            top = -pad,
+                            right = revealRight + 2.dp.toPx(),
+                            bottom = h + pad
+                        ) {
+                            drawPath(
+                                path = areaPath,
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(Color(0x32FFFFFF), Color(0x04FFFFFF))
                                 )
+                            )
+
+                            drawPath(
+                                path = linePath,
+                                color = Color.White,
+                                style = Stroke(
+                                    width = 2.dp.toPx(),
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round
+                                )
+                            )
+
+                            // Slightly thicker stroke for charging intervals
+                            for (i in 1 until plotPoints.size) {
+                                val a = plotPoints[i - 1]
+                                val b = plotPoints[i]
+                                if (a.isCharging && b.isCharging) {
+                                    drawLine(
+                                        color = Color.White,
+                                        start = Offset(xFor(a.timestampMs), yFor(a.percent)),
+                                        end = Offset(xFor(b.timestampMs), yFor(b.percent)),
+                                        strokeWidth = 3.2.dp.toPx(),
+                                        cap = StrokeCap.Round
+                                    )
+                                }
                             }
                         }
                     }
@@ -841,16 +878,21 @@ private fun TodayBatteryGraph(
                         )
                     } else {
                         val lastPt = plotPoints.lastOrNull()
-                        if (lastPt != null) {
+                        val dotAlpha = if (plotPoints.size >= 2) {
+                            ((reveal - 0.85f) / 0.15f).coerceIn(0f, 1f)
+                        } else {
+                            reveal
+                        }
+                        if (lastPt != null && dotAlpha > 0.01f) {
                             val cx = xFor(lastPt.timestampMs)
                             val cy = yFor(lastPt.percent)
                             drawCircle(
-                                color = Color(0x38FFFFFF),
+                                color = Color(0x38FFFFFF).copy(alpha = 0.22f * dotAlpha),
                                 radius = 6.dp.toPx(),
                                 center = Offset(cx, cy)
                             )
                             drawCircle(
-                                color = Color.White,
+                                color = Color.White.copy(alpha = dotAlpha),
                                 radius = 3.2.dp.toPx(),
                                 center = Offset(cx, cy)
                             )
@@ -894,12 +936,25 @@ private fun TodayBatteryGraph(
 @Composable
 private fun ChargingWattGraph(
     points: List<ChargingWattPoint>,
+    animateReveal: Boolean,
     modifier: Modifier = Modifier
 ) {
     val sorted = remember(points) { points.sortedBy { it.percent } }
     val ceilingW = remember(sorted) {
         val peak = sorted.maxOfOrNull { it.watts } ?: 10.0
         BatteryHistoryLogic.niceWattCeiling(peak)
+    }
+
+    val drawProgress = remember { Animatable(0f) }
+    LaunchedEffect(animateReveal) {
+        if (animateReveal) {
+            drawProgress.snapTo(0f)
+            delay(110L)
+            drawProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing)
+            )
+        }
     }
 
     var scrubFraction by remember { mutableStateOf<Float?>(null) }
@@ -990,26 +1045,30 @@ private fun ChargingWattGraph(
                     .weight(1f)
                     .fillMaxHeight()
                     .onSizeChanged { plotWidthPx = it.width.toFloat() }
-                    .pointerInput(sorted) {
+                    .pointerInput(Unit) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
+                            down.consume()
                             if (size.width > 0) {
                                 scrubFraction = (down.position.x / size.width.toFloat()).coerceIn(0f, 1f)
                             }
                             var pointerId = down.id
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == pointerId }
-                                    ?: event.changes.firstOrNull()
-                                if (change == null || !change.pressed) {
-                                    scrubFraction = null
-                                    break
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == pointerId }
+                                        ?: event.changes.firstOrNull()
+                                    if (change == null || !change.pressed) {
+                                        break
+                                    }
+                                    pointerId = change.id
+                                    if (size.width > 0) {
+                                        scrubFraction = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                    }
+                                    change.consume()
                                 }
-                                pointerId = change.id
-                                if (size.width > 0) {
-                                    scrubFraction = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
-                                }
-                                change.consume()
+                            } finally {
+                                scrubFraction = null
                             }
                         }
                     }
@@ -1040,6 +1099,8 @@ private fun ChargingWattGraph(
                         return h - f * h
                     }
 
+                    val reveal = drawProgress.value.coerceIn(0f, 1f)
+
                     if (sorted.size >= 2) {
                         val linePath = Path()
                         val areaPath = Path()
@@ -1057,26 +1118,37 @@ private fun ChargingWattGraph(
                             }
                         }
 
+                        val firstX = xFor(sorted.first().percent)
                         val lastX = xFor(sorted.last().percent)
                         areaPath.lineTo(lastX, h)
                         areaPath.close()
 
-                        drawPath(
-                            path = areaPath,
-                            brush = Brush.verticalGradient(
-                                colors = listOf(Color(0x36FFFFFF), Color(0x04FFFFFF))
-                            )
-                        )
+                        val revealRight = firstX + (lastX - firstX) * reveal
+                        val pad = 4.dp.toPx()
 
-                        drawPath(
-                            path = linePath,
-                            color = Color.White,
-                            style = Stroke(
-                                width = 2.2.dp.toPx(),
-                                cap = StrokeCap.Round,
-                                join = StrokeJoin.Round
+                        clipRect(
+                            left = -pad,
+                            top = -pad,
+                            right = revealRight + 2.dp.toPx(),
+                            bottom = h + pad
+                        ) {
+                            drawPath(
+                                path = areaPath,
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(Color(0x36FFFFFF), Color(0x04FFFFFF))
+                                )
                             )
-                        )
+
+                            drawPath(
+                                path = linePath,
+                                color = Color.White,
+                                style = Stroke(
+                                    width = 2.2.dp.toPx(),
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round
+                                )
+                            )
+                        }
                     }
 
                     val activeScrub = scrubbedPoint
@@ -1100,19 +1172,26 @@ private fun ChargingWattGraph(
                             center = Offset(cx, cy)
                         )
                     } else if (sorted.isNotEmpty()) {
-                        val lastPt = sorted.last()
-                        val cx = xFor(lastPt.percent)
-                        val cy = yFor(lastPt.watts)
-                        drawCircle(
-                            color = Color(0x38FFFFFF),
-                            radius = 6.dp.toPx(),
-                            center = Offset(cx, cy)
-                        )
-                        drawCircle(
-                            color = Color.White,
-                            radius = 3.2.dp.toPx(),
-                            center = Offset(cx, cy)
-                        )
+                        val dotAlpha = if (sorted.size >= 2) {
+                            ((reveal - 0.85f) / 0.15f).coerceIn(0f, 1f)
+                        } else {
+                            reveal
+                        }
+                        if (dotAlpha > 0.01f) {
+                            val lastPt = sorted.last()
+                            val cx = xFor(lastPt.percent)
+                            val cy = yFor(lastPt.watts)
+                            drawCircle(
+                                color = Color(0x38FFFFFF).copy(alpha = 0.22f * dotAlpha),
+                                radius = 6.dp.toPx(),
+                                center = Offset(cx, cy)
+                            )
+                            drawCircle(
+                                color = Color.White.copy(alpha = dotAlpha),
+                                radius = 3.2.dp.toPx(),
+                                center = Offset(cx, cy)
+                            )
+                        }
                     }
                 }
             }
