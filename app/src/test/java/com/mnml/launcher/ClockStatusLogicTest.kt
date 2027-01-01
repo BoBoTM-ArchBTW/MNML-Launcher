@@ -44,6 +44,21 @@ class ClockStatusLogicTest {
     }
 
     @Test
+    fun `formatChargeCompletionTime formats exact finish time in 24h and 12h modes`() {
+        val now = ZonedDateTime.of(2027, 1, 1, 15, 48, 0, 0, pragueZone).toInstant().toEpochMilli()
+        assertEquals(
+            "16:30",
+            ClockStatusLogic.formatChargeCompletionTime(now, 42L * 60_000L, use24Hour = true, zoneId = pragueZone)
+        )
+        assertEquals(
+            "4:30 PM",
+            ClockStatusLogic.formatChargeCompletionTime(now, 42L * 60_000L, use24Hour = false, zoneId = pragueZone)
+        )
+        assertNull(ClockStatusLogic.formatChargeCompletionTime(now, null, use24Hour = true, zoneId = pragueZone))
+        assertNull(ClockStatusLogic.formatChargeCompletionTime(now, 0L, use24Hour = true, zoneId = pragueZone))
+    }
+
+    @Test
     fun `formatNextAlarm returns time only for today and tomorrow`() {
         // Wed 2026-12-30 12:44 -> alarm Wed 18:00 (today) & Thu 07:20 (tomorrow)
         val now = ZonedDateTime.of(2026, 12, 30, 12, 44, 0, 0, pragueZone).toInstant().toEpochMilli()

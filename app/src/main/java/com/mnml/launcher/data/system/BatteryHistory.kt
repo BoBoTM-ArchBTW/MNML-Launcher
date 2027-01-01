@@ -37,7 +37,9 @@ data class ChargingSessionRecord(
     val startPercent: Int,
     val endPercent: Int,
     val isActive: Boolean,
-    val points: List<ChargingWattPoint> = emptyList()
+    val points: List<ChargingWattPoint> = emptyList(),
+    val peakPercent: Int = endPercent,
+    val peakReachedTimeMs: Long = endTimeMs
 )
 
 @Immutable
@@ -56,6 +58,10 @@ object BatteryHistoryLogic {
     const val RETENTION_MS: Long = 48L * 60L * 60L * 1000L
     const val PERIODIC_SAMPLE_MS: Long = 30L * 60L * 1000L
     const val MAX_SAMPLES: Int = 360
+    val CHARGE_LIMIT_STOPS: Set<Int> = setOf(70, 80, 90, 100)
+    const val CHARGE_LIMIT_HOLD_MS: Long = 8L * 60L * 1000L
+    const val CHARGE_LIMIT_TRICKLE_HOLD_MS: Long = 2L * 60L * 1000L
+    const val CHARGE_LIMIT_TRICKLE_WATTS: Double = 1.0
 
     /**
      * Computes instantaneous battery power in Watts (positive when charging, negative when discharging).
@@ -212,6 +218,51 @@ object BatteryHistoryLogic {
         return candidates.firstOrNull { it >= target } ?: (((target / 40.0).toInt() + 1) * 40)
     }
 
+    /**
+     * Detects when a charging session has parked at a standard charge limit (70%, 80%, 90%, or 100%):
+     * - At 100%: immediately stops counting once 100% is reached.
+     * - At 70%, 80%, or 90%: stops counting once the battery stays at that peak percentage without
+     *   rising for [CHARGE_LIMIT_HOLD_MS] (8 min), OR for [CHARGE_LIMIT_TRICKLE_HOLD_MS] (2 min)
+     *   when live charging power has dropped below [CHARGE_LIMIT_TRICKLE_WATTS] (1 W).
+     */
+    fun isChargeLimitStopped(
+        session: ChargingSessionRecord,
+        nowMs: Long,
+        currentWatts: Double? = null
+    ): Boolean {
+        val peak = session.peakPercent
+        if (peak !in CHARGE_LIMIT_STOPS) return false
+        if (peak == 100) return true
+        val refTime = if (session.isActive) maxOf(nowMs, session.endTimeMs) else session.endTimeMs
+        val heldMs = (refTime - session.peakReachedTimeMs).coerceAtLeast(0L)
+        if (heldMs >= CHARGE_LIMIT_HOLD_MS) return true
+        if (session.isActive && heldMs >= CHARGE_LIMIT_TRICKLE_HOLD_MS &&
+            currentWatts != null && currentWatts < CHARGE_LIMIT_TRICKLE_WATTS
+        ) {
+            return true
+        }
+        return false
+    }
+
+    /**
+     * Returns the effective active charging duration, freezing at [ChargingSessionRecord.peakReachedTimeMs]
+     * whenever the session has stopped at a 70/80/90/100% charge limit.
+     */
+    fun effectiveChargingDurationMs(
+        session: ChargingSessionRecord,
+        nowMs: Long,
+        currentWatts: Double? = null
+    ): Long {
+        val endMs = if (isChargeLimitStopped(session, nowMs, currentWatts)) {
+            session.peakReachedTimeMs
+        } else if (session.isActive) {
+            maxOf(nowMs, session.endTimeMs)
+        } else {
+            session.endTimeMs
+        }
+        return (endMs - session.startTimeMs).coerceAtLeast(0L)
+    }
+
     fun recordSample(
         snapshot: BatteryHistorySnapshot,
         percent: Int,
@@ -250,7 +301,9 @@ object BatteryHistoryLogic {
                     isActive = true,
                     points = positiveWatts?.let {
                         listOf(ChargingWattPoint(clampedPct, it, nowMs))
-                    } ?: emptyList()
+                    } ?: emptyList(),
+                    peakPercent = clampedPct,
+                    peakReachedTimeMs = nowMs
                 )
             } else {
                 val updatedPoints = if (positiveWatts != null) {
@@ -263,18 +316,28 @@ object BatteryHistoryLogic {
                 } else {
                     existingSession.endTimeMs
                 }
+                val reachedNewPeak = clampedPct > existingSession.peakPercent
                 existingSession.copy(
                     endTimeMs = newEndTime,
                     endPercent = clampedPct,
                     isActive = true,
-                    points = updatedPoints
+                    points = updatedPoints,
+                    peakPercent = if (reachedNewPeak) clampedPct else existingSession.peakPercent,
+                    peakReachedTimeMs = if (reachedNewPeak) nowMs else existingSession.peakReachedTimeMs
                 )
             }
         } else {
             if (existingSession?.isActive == true) {
+                val stoppedAtLimit = isChargeLimitStopped(existingSession, nowMs, currentWatts = null)
+                val finalEndMs = if (stoppedAtLimit) {
+                    existingSession.peakReachedTimeMs
+                } else {
+                    maxOf(existingSession.endTimeMs, nowMs)
+                }
                 existingSession.copy(
                     isActive = false,
-                    endTimeMs = maxOf(existingSession.endTimeMs, nowMs)
+                    endTimeMs = finalEndMs,
+                    endPercent = maxOf(existingSession.endPercent, existingSession.peakPercent)
                 )
             } else {
                 existingSession
@@ -329,6 +392,8 @@ object BatteryHistoryLogic {
                 put("endTimeMs", sess.endTimeMs)
                 put("startPercent", sess.startPercent)
                 put("endPercent", sess.endPercent)
+                put("peakPercent", sess.peakPercent)
+                put("peakReachedTimeMs", sess.peakReachedTimeMs)
                 put("isActive", sess.isActive)
                 val ptsArr = JSONArray()
                 sess.points.forEach { pt ->
@@ -372,6 +437,8 @@ object BatteryHistoryLogic {
                 val et = sessObj.optLong("endTimeMs", st)
                 val sp = sessObj.optInt("startPercent", -1)
                 val ep = sessObj.optInt("endPercent", sp)
+                val peakPct = sessObj.optInt("peakPercent", maxOf(sp, ep)).coerceIn(0, 100)
+                val peakTime = sessObj.optLong("peakReachedTimeMs", et).coerceAtLeast(st)
                 val active = sessObj.optBoolean("isActive", false)
                 val ptsArr = sessObj.optJSONArray("points")
                 val pts = buildList {
@@ -394,7 +461,9 @@ object BatteryHistoryLogic {
                         startPercent = sp,
                         endPercent = ep,
                         isActive = active,
-                        points = pts
+                        points = pts,
+                        peakPercent = peakPct,
+                        peakReachedTimeMs = peakTime
                     )
                 } else {
                     null
@@ -406,13 +475,17 @@ object BatteryHistoryLogic {
                 val oldPct = root.optInt("sessionStartPercent", -1)
                 if (oldIsCharging && oldStart > 0L && oldPct in 0..100) {
                     val lastSample = list.lastOrNull()
+                    val endMs = lastSample?.timestampMs?.coerceAtLeast(oldStart) ?: oldStart
+                    val endPct = lastSample?.percent ?: oldPct
                     ChargingSessionRecord(
                         startTimeMs = oldStart,
-                        endTimeMs = lastSample?.timestampMs?.coerceAtLeast(oldStart) ?: oldStart,
+                        endTimeMs = endMs,
                         startPercent = oldPct,
-                        endPercent = lastSample?.percent ?: oldPct,
+                        endPercent = endPct,
                         isActive = true,
-                        points = emptyList()
+                        points = emptyList(),
+                        peakPercent = maxOf(oldPct, endPct),
+                        peakReachedTimeMs = endMs
                     )
                 } else {
                     null

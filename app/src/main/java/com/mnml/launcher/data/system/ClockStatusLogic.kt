@@ -147,6 +147,19 @@ object ClockStatusLogic {
         }
     }
 
+    fun formatChargeCompletionTime(
+        nowMillis: Long,
+        remainingMs: Long?,
+        use24Hour: Boolean,
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ): String? {
+        if (remainingMs == null || remainingMs <= 0L) return null
+        val roundedRemainingMs = ((remainingMs + 59_999L) / 60_000L).coerceAtLeast(1L) * 60_000L
+        val targetZoned = Instant.ofEpochMilli(nowMillis + roundedRemainingMs).atZone(zoneId)
+        val pattern = if (use24Hour) "HH:mm" else "h:mm a"
+        return targetZoned.format(DateTimeFormatter.ofPattern(pattern, Locale.US))
+    }
+
     fun readNextAlarmTriggerMillis(context: Context): Long? {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return null
         val info = runCatching { alarmManager.nextAlarmClock }.getOrNull() ?: return null

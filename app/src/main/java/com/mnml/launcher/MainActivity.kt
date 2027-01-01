@@ -837,6 +837,7 @@ private fun MnmlLauncherRoot(
                 anchorCenterInRoot = chargingCurveAnchor,
                 session = state.batteryHistory.lastChargingSession,
                 nowMillis = state.nowMillis,
+                currentWatts = state.batteryStatus?.powerWatts,
                 onDismiss = viewModel::closeChargingCurvePopup
             )
 

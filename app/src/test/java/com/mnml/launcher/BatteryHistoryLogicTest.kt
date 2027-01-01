@@ -148,4 +148,44 @@ class BatteryHistoryLogicTest {
         assertEquals(BatteryHistorySnapshot(), BatteryHistoryLogic.decode(null))
         assertEquals(BatteryHistorySnapshot(), BatteryHistoryLogic.decode("{invalid"))
     }
+
+    @Test
+    fun `charge limit stops at 70, 80, 90, and 100 freeze duration at peak reached time`() {
+        val t0 = 1_700_000_000_000L
+        var snap = BatteryHistorySnapshot()
+
+        // Start charging at 30%
+        snap = BatteryHistoryLogic.recordSample(snap, percent = 30, isCharging = true, nowMs = t0, powerWatts = 35.0)
+        // Reach 90% after 40 minutes
+        val tPeak = t0 + 40L * 60_000L
+        snap = BatteryHistoryLogic.recordSample(snap, percent = 90, isCharging = true, nowMs = tPeak, powerWatts = 12.0)
+
+        // 3 minutes later at 90% with active 8W -> NOT stopped yet (still climbing/topping off)
+        val tStillCharging = tPeak + 3L * 60_000L
+        assertFalse(BatteryHistoryLogic.isChargeLimitStopped(snap.lastChargingSession!!, tStillCharging, currentWatts = 8.0))
+        assertEquals(43L * 60_000L, BatteryHistoryLogic.effectiveChargingDurationMs(snap.lastChargingSession!!, tStillCharging, currentWatts = 8.0))
+
+        // 3 minutes later at 90% with trickle <1W -> stopped at peak (40m)!
+        assertTrue(BatteryHistoryLogic.isChargeLimitStopped(snap.lastChargingSession!!, tStillCharging, currentWatts = 0.2))
+        assertEquals(40L * 60_000L, BatteryHistoryLogic.effectiveChargingDurationMs(snap.lastChargingSession!!, tStillCharging, currentWatts = 0.2))
+
+        // 6 hours later overnight, still plugged in at 90% -> stopped at peak (40m)!
+        val tMorning = tPeak + 6L * 60L * 60_000L
+        assertTrue(BatteryHistoryLogic.isChargeLimitStopped(snap.lastChargingSession!!, tMorning, currentWatts = null))
+        assertEquals(40L * 60_000L, BatteryHistoryLogic.effectiveChargingDurationMs(snap.lastChargingSession!!, tMorning, currentWatts = null))
+
+        // Unplugging in the morning snaps endTimeMs to tPeak -> Last charge stays 40m!
+        snap = BatteryHistoryLogic.recordSample(snap, percent = 90, isCharging = false, nowMs = tMorning, powerWatts = -1.1)
+        assertFalse(snap.lastChargingSession!!.isActive)
+        assertEquals(40L * 60_000L, BatteryHistoryLogic.effectiveChargingDurationMs(snap.lastChargingSession!!, tMorning + 30L * 60_000L))
+        assertEquals(90, snap.lastChargingSession!!.endPercent)
+
+        // Charging to 100% stops immediately upon hitting 100%
+        val t2Start = tMorning + 12L * 60L * 60_000L
+        var snap100 = BatteryHistoryLogic.recordSample(BatteryHistorySnapshot(), percent = 50, isCharging = true, nowMs = t2Start, powerWatts = 25.0)
+        val t2Full = t2Start + 50L * 60_000L
+        snap100 = BatteryHistoryLogic.recordSample(snap100, percent = 100, isCharging = true, nowMs = t2Full, powerWatts = 2.0)
+        assertTrue(BatteryHistoryLogic.isChargeLimitStopped(snap100.lastChargingSession!!, t2Full + 3L * 60L * 60_000L))
+        assertEquals(50L * 60_000L, BatteryHistoryLogic.effectiveChargingDurationMs(snap100.lastChargingSession!!, t2Full + 3L * 60L * 60_000L))
+    }
 }

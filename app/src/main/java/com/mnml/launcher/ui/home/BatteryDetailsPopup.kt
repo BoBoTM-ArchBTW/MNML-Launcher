@@ -198,17 +198,35 @@ fun BatteryDetailsPopup(
             } else {
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Hero readout: Percentage + Current/Last Charging session summary only
+                // Hero readout: Percentage + Full-in ETA (with clock time) + Current/Last Charging session
                 val isLow = !battery.isCharging && battery.percent <= 15
-                val chargeEta = remember(battery) {
-                    if (battery.isCharging) {
+                val activeSession = history.lastChargingSession
+                val limitStopped = remember(battery, activeSession, nowMillis) {
+                    battery.isCharging &&
+                        activeSession != null &&
+                        activeSession.isActive &&
+                        BatteryHistoryLogic.isChargeLimitStopped(activeSession, nowMillis, battery.powerWatts)
+                }
+                val chargeEta = remember(battery, limitStopped) {
+                    if (battery.isCharging && !limitStopped) {
                         ClockStatusLogic.formatChargeTimeRemaining(battery.chargeTimeRemainingMs)
                     } else {
                         null
                     }
                 }
-                val chargingSummary = remember(battery, history.lastChargingSession, nowMillis, isCz) {
-                    buildChargingSessionSummary(battery, history.lastChargingSession, nowMillis, isCz)
+                val chargeCompletionTime = remember(battery, nowMillis, use24HourClock, limitStopped) {
+                    if (battery.isCharging && !limitStopped) {
+                        ClockStatusLogic.formatChargeCompletionTime(
+                            nowMillis = nowMillis,
+                            remainingMs = battery.chargeTimeRemainingMs,
+                            use24Hour = use24HourClock
+                        )
+                    } else {
+                        null
+                    }
+                }
+                val chargingSummary = remember(battery, activeSession, nowMillis, isCz) {
+                    buildChargingSessionSummary(battery, activeSession, nowMillis, isCz)
                 }
 
                 Row(
@@ -238,8 +256,13 @@ fun BatteryDetailsPopup(
 
                     Column(modifier = Modifier.weight(1f)) {
                         if (chargeEta != null) {
+                            val etaWithTime = if (chargeCompletionTime != null) {
+                                "$chargeEta ($chargeCompletionTime)"
+                            } else {
+                                chargeEta
+                            }
                             Text(
-                                text = if (isCz) "Do plna za $chargeEta" else "Full in $chargeEta",
+                                text = if (isCz) "Do plna za $etaWithTime" else "Full in $etaWithTime",
                                 color = MnmlColors.PureWhite,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium,
@@ -251,6 +274,18 @@ fun BatteryDetailsPopup(
                                 color = MnmlColors.PureWhite,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium
+                            )
+                        } else if (limitStopped && activeSession != null) {
+                            Text(
+                                text = if (isCz) {
+                                    "Limit nabíjení (${activeSession.peakPercent}%)"
+                                } else {
+                                    "Charge limit (${activeSession.peakPercent}%)"
+                                },
+                                color = MnmlColors.PureWhite,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
                             )
                         }
                         if (chargingSummary != null) {
@@ -390,6 +425,7 @@ fun ChargingCurvePopup(
     anchorCenterInRoot: Offset?,
     session: ChargingSessionRecord?,
     nowMillis: Long,
+    currentWatts: Double? = null,
     onDismiss: () -> Unit
 ) {
     val isCz = LocalStrings.current.isCzech
@@ -426,18 +462,20 @@ fun ChargingCurvePopup(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    val subtitle = remember(session, nowMillis, isCz) {
+                    val subtitle = remember(session, nowMillis, currentWatts, isCz) {
                         if (session == null) {
                             if (isCz) "Poslední nabíjení" else "Last charging session"
                         } else {
-                            val endMs = if (session.isActive) maxOf(nowMillis, session.endTimeMs) else session.endTimeMs
-                            val dur = BatteryHistoryLogic.formatDuration(endMs - session.startTimeMs)
+                            val dur = BatteryHistoryLogic.formatDuration(
+                                BatteryHistoryLogic.effectiveChargingDurationMs(session, nowMillis, currentWatts)
+                            )
+                            val topPct = maxOf(session.endPercent, session.peakPercent)
                             val prefix = if (session.isActive) {
                                 if (isCz) "Aktuální nabíjení" else "Active charge"
                             } else {
                                 if (isCz) "Poslední nabíjení" else "Last charge"
                             }
-                            "$prefix · ${session.startPercent}% → ${session.endPercent}% ($dur)"
+                            "$prefix · ${session.startPercent}% → $topPct% ($dur)"
                         }
                     }
                     Text(
@@ -1225,22 +1263,31 @@ private fun buildChargingSessionSummary(
     isCzech: Boolean
 ): Pair<String, String>? {
     if (session == null) return null
-    val endMs = if (battery.isCharging && session.isActive) {
-        maxOf(nowMillis, session.endTimeMs)
-    } else {
-        session.endTimeMs
-    }
-    val elapsed = (endMs - session.startTimeMs).coerceAtLeast(0L)
+    val active = battery.isCharging && session.isActive
+    val currentWatts = if (active) battery.powerWatts else null
+    val limitStopped = active && BatteryHistoryLogic.isChargeLimitStopped(session, nowMillis, currentWatts)
+    val elapsed = BatteryHistoryLogic.effectiveChargingDurationMs(session, nowMillis, currentWatts)
     val dur = BatteryHistoryLogic.formatDuration(elapsed)
-    val endPct = if (battery.isCharging && session.isActive) battery.percent else session.endPercent
-    val gained = (endPct - session.startPercent).coerceAtLeast(0)
-
-    return if (battery.isCharging && session.isActive) {
-        val label = if (isCzech) "Nabíjení" else "Charging"
-        label to "$dur · +$gained%"
+    val topPct = if (active) {
+        maxOf(battery.percent, session.peakPercent)
     } else {
-        val label = if (isCzech) "Poslední nabíjení" else "Last charge"
-        label to "$dur · +$gained%"
+        maxOf(session.endPercent, session.peakPercent)
+    }
+    val gained = (topPct - session.startPercent).coerceAtLeast(0)
+
+    return when {
+        active && limitStopped -> {
+            val label = if (isCzech) "Nabíjelo se" else "Charged in"
+            label to "$dur · +$gained%"
+        }
+        active -> {
+            val label = if (isCzech) "Nabíjení" else "Charging"
+            label to "$dur · +$gained%"
+        }
+        else -> {
+            val label = if (isCzech) "Poslední nabíjení" else "Last charge"
+            label to "$dur · +$gained%"
+        }
     }
 }
 
